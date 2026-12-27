@@ -1,42 +1,54 @@
-# API Discovery Development Plan
+# Quality Asset Discovery Development Plan
 
-## Confirmed scope
+## Goal
 
-The first release implements the language-agnostic discovery core and a Java Spring MVC source adapter for the checked-out RuoYi SB3 project. Python FastAPI, PHP frameworks and OpenAPI document adapters are extension points only.
+Build the trusted quality-asset foundation for the AI-driven software quality engineering platform. The current scope is Java Spring MVC and RuoYi Spring Boot 3; other adapters remain future extension points.
 
-## Phases and acceptance
+## Baseline
 
-### P0 — Architecture contract
-- Package layout and dependency configuration.
-- Technology-neutral project, API asset, discovery result and evidence models.
-- Adapter protocol and canonical model documentation.
+The Java Spring MVC Controller scanner is implemented and has passed the RuoYi source-fixture verification baseline. The verified baseline recorded 14 endpoints for SysUserController and 147 endpoints across 24 controllers in the fixture. This is source scanning, not runtime HTTP verification.
 
-### P1 — Core framework
-- Adapter registry and dispatcher.
-- Explicit failure for unsupported or ambiguous adapter selection.
-- Normalization boundary and unit tests.
+## Work packages
 
-### P2 — Java Spring MVC adapter
-- Read-only discovery of controller mappings, HTTP methods, method names and permission annotations.
-- Source file/line evidence and confidence/warnings.
-- No execution or importing of target project code.
+### D0 — Discovery contract and API scanner (implemented baseline)
+- Technology-neutral project, API asset, discovery result, and Evidence models.
+- Adapter protocol, registry, dispatcher, normalization boundary.
+- Java Spring MVC route, method, explicit permission, and deprecation extraction.
+- Unit tests and RuoYi source-fixture comparison.
 
-### P3 — Verification
-- Unit tests for annotation/path parsing.
-- Integration scan against local RuoYi checkout.
-- Compare discovered results with the manually reviewed API inventory.
+### D1 — DTO/schema scanner
+- Discover DTO classes and fields.
+- Resolve declared types, nested object/collection references, and parent classes.
+- Extract field annotations from fields and getters where applicable.
+- Extract Bean Validation constraints and groups.
+- Extract Jackson read/write access, ignore/include behavior, and date formats.
+- Preserve evidence and unknowns.
 
-### P4 — CLI and output
-- CLI entry point, JSON serialization and schema validation.
-- Clear exit codes and actionable error messages.
+**Acceptance:** compare selected RuoYi DTOs, including SysUser and BaseEntity, against a manually reviewed field/constraint/serialization baseline.
 
-### P5 — Documentation and delivery
-- Usage and architecture docs, test evidence and GitHub commits.
+### D2 — Effective schema and relationship discovery
+- Preserve source inheritance and compute an effective field view without losing declaration provenance.
+- Resolve API method parameters, request bodies, return types, and wrapper types.
+- Associate API operations with reusable request/response schema assets.
+- Record relationship evidence and ambiguity warnings.
 
-## Completion criteria
+**Acceptance:** selected APIs expose correct request/response schema references and inherited fields with traceable evidence.
 
-A user can install the package, scan RuoYi source, receive a structured API inventory, inspect evidence for each result, and run automated tests for the discovery tool itself.
+### D3 — Discovery snapshots
+- Bind discovery results to project revision.
+- Define stable asset identity and versioned snapshot serialization.
+- Persist snapshots only after schema/version contracts are reviewed.
 
-## Scope guard
+**Acceptance:** repeated scans of the same revision produce deterministic asset identities and comparable snapshots.
 
-No FastAPI/PHP/OpenAPI parser, UI automation, requirement parser, LLM-based discovery, runtime traffic discovery or test execution engine is included in this delivery.
+## Non-goals for this plan
+
+AI analysis, test generation, test execution, CI integration, and quality governance are downstream capabilities. They are covered by the platform roadmap and must not be pulled into the scanner as hidden responsibilities.
+
+## Verification
+
+- Unit tests for supported syntax and explicit unsupported cases.
+- Reviewed RuoYi fixture baselines for API and DTO/schema facts.
+- Evidence checks for source locations and extraction methods.
+- No target source import, build, or execution.
+- Unknown semantics are reported, not guessed.
