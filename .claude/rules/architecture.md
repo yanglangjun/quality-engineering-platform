@@ -1,41 +1,50 @@
-# Architecture Rules
+# Verification Scope and Architecture Facts
 
-## Product boundary
+This file provides read-only context for validation. It does not authorize implementation changes.
 
-The MVP covers backend source-driven API quality engineering only. UI automation, browser automation, mobile automation, frontend testing, runtime traffic discovery, LLM discovery, and requirements-only analysis are out of scope.
+## Product scope
 
-## API Discovery boundary
+The MVP is backend source-driven API quality engineering. UI/browser/mobile automation, frontend testing, runtime traffic discovery, LLM discovery, and requirements-only analysis are out of scope.
 
-- Keep the discovery core language- and framework-independent.
-- Put source-language/framework parsing in adapters.
-- Java Spring MVC is the first real adapter.
-- FastAPI and Laravel are future placeholders, not current implementation targets.
-- OpenAPI/document discovery is a separate future source adapter.
-- Adapters inspect source; they do not build or execute the target application.
+## API Discovery architecture
 
-## Canonical domain concepts
+- API Discovery is a standalone Python package under `api-discovery/`.
+- Core domain contracts are language/framework agnostic.
+- Language/framework-specific source inspection belongs in adapters.
+- Java Spring MVC is the first implemented adapter.
+- FastAPI and Laravel are future extension points only.
+- OpenAPI/document discovery is a separate future adapter category.
+- Discovery adapters inspect untrusted source files read-only. They must not execute target code or project build scripts.
+- Discovery, test design, test execution, and quality-gate policy are separate concerns.
+- Preserve evidence for extracted facts; do not infer unsupported permissions, deprecation reasons, replacements, or schema constraints.
 
-The agreed core concepts include `ProjectDescriptor`, `ApiAsset`, `DiscoveryResult`, and `Evidence`. Preserve a normalized API asset contract across adapters.
+## API lifecycle facts
 
-Keep these concerns distinct:
-- endpoint and operation identity
-- parameter binding
-- DTO/object schema and field constraints
-- security/authentication/permissions
-- lifecycle/deprecation
-- source evidence and confidence
-- test design and execution policy
+- Initial lifecycle values are `active` and `deprecated`.
+- Java `@Deprecated` or Javadoc `@deprecated` can be evidence of deprecation.
+- HTTP `DELETE` is an HTTP method, not a deprecation state.
+- Discovery preserves deprecated API assets; execution policy decides whether to execute them.
+- A single source snapshot cannot prove an API was deleted in a prior revision.
 
-Do not put first-class domain concepts solely in a generic metadata dictionary.
+## Known RuoYi validation baseline
 
-## Evidence and uncertainty
+The local read-only fixture is expected at `.workspace/ruoyi`.
 
-Every extracted fact should retain its source location and extraction evidence where feasible. Distinguish confirmed facts from unknown or inferred values. Never fabricate permission rules, deprecation reasons, replacements, parameter constraints, or response schemas.
+The manually verified `SysUserController` baseline contains 13 controller methods and 14 API endpoints. The `getInfo` method maps to two separate endpoints:
 
-## Lifecycle
+- GET `/system/user/list`
+- POST `/system/user/export`
+- POST `/system/user/importData`
+- POST `/system/user/importTemplate`
+- GET `/system/user/`
+- GET `/system/user/{userId}`
+- POST `/system/user`
+- PUT `/system/user`
+- DELETE `/system/user/{userIds}`
+- PUT `/system/user/resetPwd`
+- PUT `/system/user/changeStatus`
+- GET `/system/user/authRole/{userId}`
+- PUT `/system/user/authRole`
+- GET `/system/user/deptTree`
 
-- Initial lifecycle states: `active`, `deprecated`.
-- Source annotations/documentation such as Java `@Deprecated` or Javadoc `@deprecated` may support deprecation.
-- HTTP `DELETE` is a request method, not a lifecycle state.
-- Discovery preserves deprecated assets; execution and quality-gate policy decide whether to run them.
-- Detecting APIs removed between revisions requires revision comparison; a single source snapshot cannot prove a deleted API existed.
+DTO validation must eventually account for inherited fields, getter-level validation annotations, and Jackson read/write behavior.
