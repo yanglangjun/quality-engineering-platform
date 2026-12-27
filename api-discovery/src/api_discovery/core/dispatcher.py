@@ -5,11 +5,17 @@ from uuid import uuid4
 from api_discovery.core.exceptions import UnsupportedProjectError
 from api_discovery.core.registry import AdapterRegistry
 from api_discovery.models import DiscoveryResult, ProjectDescriptor
+from api_discovery.normalization.normalizer import ApiAssetNormalizer
 
 
 class DiscoveryDispatcher:
-    def __init__(self, registry: AdapterRegistry) -> None:
+    def __init__(
+        self,
+        registry: AdapterRegistry,
+        normalizer: ApiAssetNormalizer | None = None,
+    ) -> None:
         self._registry = registry
+        self._normalizer = normalizer or ApiAssetNormalizer()
 
     def discover(self, project: ProjectDescriptor) -> DiscoveryResult:
         matches = self._registry.find_supporting(project)
@@ -24,7 +30,8 @@ class DiscoveryDispatcher:
         adapter = matches[0]
         result = DiscoveryResult(str(uuid4()), project.project_id, adapter.adapter_name)
         try:
-            result.assets.extend(adapter.discover(project))
+            discovered = adapter.discover(project)
+            result.assets.extend(self._normalizer.normalize(discovered))
         except Exception as exc:
             result.errors.append(f"{type(exc).__name__}: {exc}")
         result.finish()
