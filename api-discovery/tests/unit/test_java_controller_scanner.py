@@ -45,7 +45,7 @@ def test_scanner_expands_routes_extracts_permissions_and_deprecation(tmp_path):
     assert ("GET", "/system/user/{userId}") in by_key
     assert ("POST", "/system/user/export") in by_key
     assert ("DELETE", "/system/user/{userId}") in by_key
-    assert by_key[("GET", "/system/user/")].security.permissions == ("@ss.hasPermi('system:user:query')",)
+    assert by_key[("GET", "/system/user/")].security.permissions == ("system:user:query",)
     assert by_key[("DELETE", "/system/user/{userId}")].lifecycle_status == "deprecated"
 
 
