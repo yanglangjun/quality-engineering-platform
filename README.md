@@ -31,6 +31,16 @@ The script clones the official `springboot3` branch into `.workspace/ruoyi-vue`,
 
 Requirements: Git and network access to Gitee. Use `--help` to see the supported options. The script refuses to overwrite an existing destination.
 
+## Start the local RuoYi dependencies
+
+After running `./scripts/bootstrap-ruoyi.sh`, copy `.env.example` to `.env`, set a local MySQL root password, and run:
+
+```bash
+bash scripts/start-infra.sh
+```
+
+This starts MySQL and Redis in Docker and stages the checked-out RuoYi SQL files for MySQL's first initialization. See [Docker environment guide](docs/DOCKER_ENVIRONMENT.md) for ports, persistence, and reset behavior. The RuoYi application container is the next implementation stage.
+
 ## Planned technology direction
 
 | Area | Initial choice |
