@@ -25,6 +25,10 @@ Populate from the actual checkout. Do not guess versions or commit identifiers.
 - Redis version/configuration: TBD
 - Runtime image tags and configuration: TBD
 
+## Automated bootstrap
+
+Run `./scripts/bootstrap-ruoyi.sh` from the repository root to clone the official `springboot3` branch into `.workspace/ruoyi-vue`. The script records the exact commit SHA in `.workspace/ruoyi-baseline.txt`. This downloaded upstream source is local workspace content and must not be committed into this repository.
+
 ## Environment principles
 1. Run a local instance; do not execute write tests against a public demo.
 2. Use a dedicated test database and test accounts.
