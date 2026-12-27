@@ -47,6 +47,13 @@ If a validation command would modify maintained project assets, do not run it. R
 - After validation, run `git status --short` and inspect any changes. Temporary artifacts must remain untracked/ignored and must never be staged or committed. Report unexpected changes to maintained files; do not clean or revert them.
 - Report the exact commit SHA validated.
 
+## Verification scripts and executable permissions
+
+- Use the standard workflow through the `/verify-commit` skill.
+- Shell scripts under `scripts/verification/` must be committed with Git mode `100755` when intended to be directly executable.
+- Invoke scripts through `bash path/to/script.sh` in the skill so validation does not depend on local executable-bit behavior.
+- When adding or changing executable scripts, ChatGPT must verify the Git tree mode is `100755`; Claude Code must only inspect/report it and must not change project file modes.
+
 ## Validation workflow
 
 1. Read this file and applicable rules under `.claude/rules/`.
