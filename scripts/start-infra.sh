@@ -17,7 +17,11 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
-./scripts/prepare-db-init.sh
+set -a
+source .env
+set +a
+
+bash ./scripts/prepare-db-init.sh
 
 echo "Starting MySQL and Redis..."
 docker compose up -d --wait --wait-timeout 150 mysql redis
