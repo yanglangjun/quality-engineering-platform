@@ -1,42 +1,78 @@
-# Project Charter
+# Product Charter
 
 ## Vision
-Develop practical test-development capability by independently designing, implementing, testing, and publishing a reproducible quality-engineering project. This is an engineering portfolio and learning project, not a commercial product or enterprise compliance platform.
 
-## Mission
-Connect the workflow: system under test → test requirements and acceptance criteria → test scenarios and cases → automated execution → isolated runner → result analysis → report → quality gate → CI.
+Build an AI-driven software quality engineering platform that helps engineering teams understand what their software exposes, how it changes, what may break, what should be tested, and what the real verification results show.
+
+## Product positioning
+
+The platform is built on software quality assets, centered on version change and risk analysis, powered by a replaceable AI quality engineer, and closed by platform-managed verification execution and quality governance.
+
+It is not a chat interface wrapped around a coding agent, a source scanner alone, or a generic test runner. Its differentiated value is the persistent, traceable relationship between software structure, changes, risks, tests, execution evidence, and quality history.
+
+## Primary users
+
+- Test developers and quality engineers.
+- Backend developers.
+- Engineering leads responsible for release confidence.
+
+## Core product responsibilities
+
+1. Discover software quality facts from source and supported project artifacts.
+2. Maintain reusable and versioned quality assets and their relationships.
+3. Compare revisions and identify affected APIs, schemas, and tests.
+4. Use AI to analyze risks, propose test scenarios, and assist failure diagnosis.
+5. Let people review and approve material AI-generated proposals.
+6. Create, schedule, and execute verification tasks inside the platform.
+7. Parse real results, persist structured outcomes, and retain supporting artifacts.
+8. Support quality gates, traceable findings, history, and CI integration.
+
+## Responsibility boundaries
+
+### Platform
+Owns project/revision identity, asset records, relationships, execution task lifecycle, executor orchestration, result validation, persistence, reports, evidence, and quality policy enforcement.
+
+### AI quality engineer
+Consumes authorized quality context and proposes structured analyses, test designs, and diagnoses. It is replaceable and must not be the authority for whether a test passed.
+
+### Human
+Defines intent and quality policy, resolves ambiguity, reviews material proposals, and makes release or risk-acceptance decisions.
+
+### External tools and agents
+Claude Code, other agents, CI systems, and model providers may assist or integrate through explicit interfaces. They do not replace the platform's formal execution and record-keeping responsibilities.
 
 ## Initial scope
-- System under test: RuoYi-Vue official Spring Boot 3.x branch.
-- API automation first; initial business scope: authentication, user management, and role/permission behavior.
-- Test suite independent from RuoYi business source.
-- Docker-isolated execution, structured reports, deterministic quality gate, and at least one CI workflow.
 
-## Capabilities to demonstrate
-Test analysis and acceptance criteria; equivalence partitioning; boundary-value analysis; decision tables; state-transition testing; API automation; authentication and authorization testing; test-data setup/isolation/cleanup; Docker execution; timeout/logging/failure handling; result parsing/reporting; quality gates; CI/CD; and testing this platform itself.
+- One project at a time; Java Spring Boot / Spring MVC first.
+- API, DTO/schema, validation/serialization metadata, and source evidence.
+- Revision-aware asset snapshots and change analysis.
+- AI-assisted risk analysis and test design after quality context is reliable.
+- Platform-managed API verification execution, structured result ingestion, and evidence persistence.
+- A focused CLI/API-first delivery; a complex web UI is not a prerequisite.
 
-## Constraints
-- Individual development; target first usable release in approximately 4–6 weeks.
-- Prioritize a complete, real, reproducible core workflow.
-- Keep architecture simple and explainable; prefer mature tools.
-- Use Docker Compose for local demonstration.
-- Never claim a feature is implemented when it is only mocked or documented.
+## Non-goals for the initial product
 
-## Out of scope for the first release
-Multi-tenant enterprise architecture, complex role/approval matrices, full requirements reverse-analysis engines, distributed runner pools, model-provider billing, cryptographic evidence chains, enterprise disaster recovery, bank/state-owned-enterprise compliance delivery, and UI automation.
+- A general-purpose autonomous coding agent or agent orchestration framework.
+- Immediate support for every language, framework, protocol, or UI automation technology.
+- Distributed execution fleets, complex multi-tenant enterprise administration, billing, or enterprise compliance workflows.
+- A proprietary foundation model.
+- Treating imported Markdown reports or AI narratives as authoritative test outcomes.
 
-Basic runner safety remains in scope: execution time/resource limits, non-privileged containers, and restricted access to host files and secrets.
+## Product principles
 
-## Feature decision checklist
-1. Which test-development capability does it demonstrate?
-2. Is it necessary for the core workflow?
-3. Can one person implement and verify it within the schedule?
-4. Is there a simpler established solution?
-5. Will it displace time from test design, execution, data, reporting, or CI?
-6. How will it be verified with real evidence?
+- Facts before inference; unknown values remain unknown.
+- Source evidence and revision identity accompany discovered assets.
+- AI outputs are structured, validated, attributable, and reviewable.
+- Only actual test execution and deterministic result processing establish test outcomes.
+- Structured records are authoritative; logs, reports, and attachments are retained as evidence.
+- Execution is isolated, bounded, and least-privileged.
+- Keep modules understandable and avoid speculative empty abstractions.
+- Preserve a working non-AI foundation for discovery, diffing, execution, and result validation.
 
-## Definition of success
-The developer can independently run, explain, debug, maintain, and demonstrate the project. It proves test design, independent automation, isolated execution, test-data handling, result analysis, quality gates, and CI integration.
+## Success criteria
+
+A user can connect a supported project, discover and inspect its API/schema quality assets, compare revisions, understand change risk, review AI-assisted test proposals, launch verification within the platform, and inspect persisted results with traceable evidence.
 
 ## Change control
-Any material scope expansion must explain its value, cost, schedule impact, and simpler alternatives. Do not expand into an enterprise product by default.
+
+Every scope expansion must identify the user problem, required quality facts, implementation cost, dependencies, acceptance evidence, and simpler alternatives. Do not expand into a generic enterprise platform without demonstrated need.
