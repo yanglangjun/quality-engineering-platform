@@ -39,7 +39,13 @@ After running `./scripts/bootstrap-ruoyi.sh`, copy `.env.example` to `.env`, set
 bash scripts/start-infra.sh
 ```
 
-This starts MySQL and Redis in Docker and stages the checked-out RuoYi SQL files for MySQL's first initialization. See [Docker environment guide](docs/DOCKER_ENVIRONMENT.md) for ports, persistence, and reset behavior. The RuoYi application container is the next implementation stage.
+This starts MySQL and Redis in Docker and stages the checked-out RuoYi SQL files for MySQL's first initialization. Once both dependencies are healthy, build and start the RuoYi application container:
+
+```bash
+bash scripts/start-ruoyi.sh
+```
+
+See [Docker environment guide](docs/DOCKER_ENVIRONMENT.md) for build details, ports, persistence, and reset behavior.
 
 ## Planned technology direction
 
@@ -85,7 +91,8 @@ These are planned choices; implementation and exact versions will be recorded as
 - [x] Public repository created
 - [x] Initial project scope defined
 - [ ] Clone and pin the RuoYi SB3 commit
-- [ ] Reproduce the target environment
+- [x] Reproduce MySQL and Redis dependencies in Docker
+- [ ] Build and start the RuoYi application container
 - [ ] Build the independent API test suite
 - [ ] Implement Docker runner, reports, quality gates, and CI
 
