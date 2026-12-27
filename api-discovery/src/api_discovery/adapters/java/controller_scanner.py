@@ -61,7 +61,9 @@ def _permission_info(source: JavaSource, node: Node) -> tuple[str, ...]:
     permissions: set[str] = set()
     for annotation in _annotations(source, node):
         if _simple_annotation_name(source, annotation) == "PreAuthorize":
-            permissions.update(re.findall(r"""['"]([^'"]+)['"]""", source.text(annotation)))
+            annotation_text = source.text(annotation)
+            extracted = re.findall(r"""(?:hasPermi|hasAuthority|hasRole)\s*\(\s*['"]([^'"]+)['"]""", annotation_text)
+            permissions.update(extracted or re.findall(r"""['"]([^'"]+)['"]""", annotation_text))
     return tuple(sorted(permissions))
 
 
