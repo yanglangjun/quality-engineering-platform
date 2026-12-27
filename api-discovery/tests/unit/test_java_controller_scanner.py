@@ -58,3 +58,11 @@ def test_scanner_supports_java_spring_only(tmp_path):
 def test_discovery_ignores_non_controller_classes(tmp_path):
     (tmp_path / "Service.java").write_text("class Service { public void run() {} }")
     assert JavaSpringMvcControllerScanner().discover(make_project(tmp_path)) == []
+
+
+def test_join_path_preserves_explicit_trailing_slash():
+    from api_discovery.adapters.java.controller_scanner import _join_path
+
+    assert _join_path("/system/user", "/") == "/system/user/"
+    assert _join_path("/system/user/", "/") == "/system/user/"
+    assert _join_path("/system/user", "/list") == "/system/user/list"
