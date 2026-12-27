@@ -4,7 +4,7 @@ Target duration: approximately 4–6 weeks for one developer. Working, verified 
 
 | Stage | Focus | Deliverable |
 |---|---|---|
-| 1 | Clone and verify RuoYi SB3; reproduce dependencies | Pinned baseline and repeatable environment |
+| 1 | Run the bootstrap script, verify RuoYi SB3 baseline, and reproduce dependencies | Downloaded target source, recorded commit, and repeatable environment |
 | 2 | Analyze APIs, design cases, build Java automation | Test plan and first executable API tests |
 | 3 | Implement test-data setup/cleanup and user tests | Repeatable independent API suite |
 | 4 | Add authentication/permission tests and Docker runner | Isolated execution, logs, timeout, result collection |
