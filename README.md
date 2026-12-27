@@ -18,6 +18,19 @@ Build a reproducible workflow connecting test analysis, API test cases, independ
 
 RuoYi is the system under test. Its business source should remain unmodified. The test suite and test data are maintained independently. The exact upstream commit and dependency versions will be recorded after checkout; they will not be guessed.
 
+## Bootstrap the system under test
+
+After cloning this repository, run the bootstrap script from its root:
+
+```bash
+chmod +x scripts/bootstrap-ruoyi.sh
+./scripts/bootstrap-ruoyi.sh
+```
+
+The script clones the official `springboot3` branch into `.workspace/ruoyi-vue`, prints the checked-out commit SHA, and writes a local baseline record. The downloaded RuoYi source is intentionally not committed into this repository.
+
+Requirements: Git and network access to Gitee. Use `--help` to see the supported options. The script refuses to overwrite an existing destination.
+
 ## Planned technology direction
 
 | Area | Initial choice |
