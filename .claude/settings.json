@@ -1,9 +1,6 @@
 {
   "permissions": {
     "deny": [
-      "Edit",
-      "Write",
-      "NotebookEdit",
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git push *)",
@@ -13,12 +10,7 @@
       "Bash(git restore *)",
       "Bash(git rebase *)",
       "Bash(git merge *)",
-      "Bash(git cherry-pick *)",
-      "Bash(rm *)",
-      "Bash(mv *)",
-      "Bash(cp *)",
-      "Bash(sed -i *)",
-      "Bash(perl -i *)"
+      "Bash(git cherry-pick *)"
     ]
   }
 }
