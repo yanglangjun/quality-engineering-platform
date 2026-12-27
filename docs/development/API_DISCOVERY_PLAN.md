@@ -26,6 +26,8 @@ The Java Spring MVC Controller scanner is implemented and has passed the RuoYi s
 
 **Acceptance:** compare selected RuoYi DTOs, including SysUser and BaseEntity, against a manually reviewed field/constraint/serialization baseline.
 
+**Detailed specification and first acceptance baseline:** [Java DTO Scanner Specification](JAVA_DTO_SCANNER_SPECIFICATION.md).
+
 ### D2 — Effective schema and relationship discovery
 - Preserve source inheritance and compute an effective field view without losing declaration provenance.
 - Resolve API method parameters, request bodies, return types, and wrapper types.
