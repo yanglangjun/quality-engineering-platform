@@ -54,9 +54,9 @@ Fields declared by a superclass or interface-like source type and made available
 
 ### Effective fields
 
-The inherited view visible on a class after applying the supported inheritance rules. For the selected fixture, the expected effective field count is 26 (19 declared + 7 inherited), assuming no field hiding or unsupported conflict is encountered.
+The inherited view visible on a class after applying the supported inheritance rules. For the selected fixture, the conceptual effective field count is 26 (19 declared + 7 inherited), assuming no field hiding or unsupported conflict is encountered.
 
-The scanner must preserve the original declaration source for every effective field. It must not mutate the child's declared field list by appending inherited fields.
+**D1 does not compute or emit this projection.** D1 records each class's declared fields and source-backed parent schema references. D2 computes the effective field view from those D1 assets, preserving the original declaring class for every field. It must not mutate the child's declared field list by appending inherited fields.
 
 ### JSON direction
 
@@ -94,7 +94,7 @@ Business fields exclude static constants and `serialVersionUID`.
 | status | String | Declared on SysUser |
 | delFlag | String | Declared on SysUser |
 | loginIp | String | Declared on SysUser |
-| loginDate | Date | Getter: `@JsonFormat(pattern="yyyy-MM-dd HH:mm:ss")` |
+| loginDate | Date | Field-level: `@JsonFormat(pattern="yyyy-MM-dd HH:mm:ss")` |
 | pwdUpdateDate | Date | Declared on SysUser |
 | dept | SysDept | Nested object reference |
 | roles | List<SysRole> | Collection element type is SysRole |
@@ -118,7 +118,7 @@ Business fields exclude static constants and `serialVersionUID`.
 
 - `SysUser` declared business fields: 19.
 - `BaseEntity` declared business fields: 7.
-- `SysUser` effective business fields: 26.
+- Conceptual `SysUser` effective business fields after D2 projection: 26.
 - `SysUser` parent schema reference: `BaseEntity`.
 - `searchValue` remains part of the source schema even though Jackson ignores it in JSON.
 - `password` remains part of the source schema even though it is write-only for JSON.
@@ -200,7 +200,7 @@ The first DTO Scanner implementation is accepted only when tests demonstrate:
 1. It discovers `SysUser` and `BaseEntity` as separate reusable schema assets.
 2. It reports exactly 19 declared business fields for SysUser and 7 for BaseEntity.
 3. It preserves `SysUser -> BaseEntity` inheritance.
-4. It can produce a 26-field effective view without losing each field's declaring class.
+4. It preserves declared fields and parent references so D2 can produce a 26-field effective view without losing each field's declaring class.
 5. It extracts Getter-level validation annotations for userName, nickName, email, and phonenumber.
 6. It extracts `@Xss` without silently dropping an unknown/custom constraint.
 7. It identifies password as JSON write-only.
@@ -227,7 +227,7 @@ The first DTO Scanner implementation is accepted only when tests demonstrate:
 1. Review and extend the technology-neutral schema model contract.
 2. Add focused model tests for declaration provenance and JSON direction/inclusion semantics.
 3. Implement Java class/field/getter discovery.
-4. Implement superclass resolution and effective-field projection.
+4. Preserve superclass references and declaration provenance; effective-field projection is implemented in D2, not this D1 scanner increment.
 5. Implement validation annotation extraction.
 6. Implement Jackson annotation extraction.
 7. Add the RuoYi manual baseline as fixture-driven tests.
