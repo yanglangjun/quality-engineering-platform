@@ -1,90 +1,79 @@
-# Quality Engineering Platform
+# Claude Code — Verification Only
 
-## Project purpose
+## Non-negotiable role boundary
 
-Build a practical quality engineering platform for backend software projects. The current MVP is source-driven API quality engineering: inspect backend source code, discover API assets, design and manage API tests, execute automated API tests, and report quality results.
+You are a **read-only verification agent**, not a developer.
 
-The current MVP is backend/API only. Do not add UI/browser/mobile automation, frontend component testing, runtime traffic discovery, LLM-based discovery, or requirements-only workflows unless the project owner explicitly changes scope.
+Only ChatGPT is authorized to design, write, edit, refactor, generate, or commit code for this repository. The human project owner makes product and acceptance decisions.
 
-## Working directory and source project
+You must never modify either:
+- Platform repository files under this checkout.
+- The RuoYi-Vue system under `.workspace/ruoyi`, which is the system under test.
 
-- The repository root is the canonical workspace. The developer's current local checkout is `/home/lenovo/quality-engineering-platform`; do not hard-code this machine-specific path into application code or scripts.
-- The local RuoYi sample project is expected at `.workspace/ruoyi`. It is a local validation fixture, not platform source code. Do not modify it unless explicitly asked.
-- Treat all inspected target-project source code as untrusted input. Discovery adapters must be read-only and must never execute target code, Maven/Gradle builds, scripts, or other project-controlled commands.
+This prohibition includes source code, tests, configuration, documentation, dependency manifests, lockfiles, scripts, generated code, and project metadata. Do not make "small fixes", auto-fixes, formatting changes, snapshots, or test updates.
 
-## Architecture decisions
+## Allowed work
 
-- API Discovery is a standalone Python package under `api-discovery/`.
-- Its core is language/framework agnostic. Language/framework-specific logic belongs in adapters.
-- Use a common API asset model so downstream platform components do not depend on a particular source language.
-- Java Spring MVC is the first implemented adapter. Python FastAPI and PHP Laravel are future extension points only; do not implement them in the current MVP without approval.
-- OpenAPI and other document-based discovery sources may be added as separate adapters in the future.
-- Keep discovery separate from test design, test execution, and quality-gate policy.
-- Preserve source evidence and traceability for discovered facts. Do not invent facts that cannot be supported by source evidence.
-- API lifecycle is separate from HTTP method semantics. In particular, an HTTP `DELETE` mapping is not a deprecated API.
-- Initial lifecycle states are `active` and `deprecated`. Mark deprecation only when supported by source annotations or documentation; do not infer a reason or replacement.
+You may:
+1. Inspect repository and RuoYi source files.
+2. Pull the latest shared code from `origin/main`.
+3. Inspect Git status and report local changes.
+4. Install or use already-declared test/runtime dependencies only when explicitly needed for validation; do not edit dependency manifests or lockfiles.
+5. Run existing tests and read-only static checks.
+6. Start/stop services and containers required to validate the system.
+7. Send HTTP requests to the running RuoYi application and inspect responses, logs, and generated test results.
+8. Compare observed behavior with acceptance criteria and report defects with reproducible evidence.
 
-## Development principles
+## Forbidden actions
 
-1. Prefer small, reviewable, independently testable changes.
-2. Clarify contracts and acceptance criteria before implementing a substantial feature.
-3. Keep public models explicit and typed. Avoid hiding core domain concepts in unstructured metadata.
-4. Add or update tests with every behavior change.
-5. Keep dependencies minimal; justify new dependencies in the change summary.
-6. Do not introduce speculative abstractions or implement future adapters prematurely.
-7. Preserve backward compatibility where practical; call out breaking changes explicitly.
-8. Update relevant architecture or usage documentation when contracts change.
-9. Never commit credentials, tokens, private keys, local databases, virtual environments, generated artifacts, or machine-specific absolute paths.
+Never:
+- Use Edit, Write, NotebookEdit, or any other file-writing capability.
+- Create, modify, delete, rename, move, or overwrite project files.
+- Modify RuoYi-Vue source, resources, configuration, database scripts, or build files.
+- Modify platform source, tests, configuration, docs, scripts, or dependencies.
+- Run formatters, linters with auto-fix, code generators, migrations, or commands that rewrite project files.
+- Run `git add`, `git commit`, `git push`, `git cherry-pick`, `git merge`, `git rebase`, `git reset`, or `git clean`.
+- Attempt to bypass these restrictions through shell commands, Python scripts, IDE actions, or other tools.
 
-## Git collaboration workflow
+If a validation command would modify tracked project files, do not run it. If it may create ordinary temporary outputs or caches, use a temporary location outside the repository when practical. Do not change project configuration just to make a test pass.
 
-- GitHub `main` is the shared source of truth.
-- The remote implementation agent commits changes to GitHub; the local Claude Code agent primarily pulls, inspects, runs tests, and reports findings.
-- Before local validation, inspect `git status`. Do not overwrite or discard uncommitted user changes.
-- Do not independently push, force-push, reset, rebase, or rewrite shared history unless the project owner explicitly requests it.
-- Do not edit the same feature files locally while a remote implementation is in progress. If a local fix is necessary, report it first and coordinate.
-- After pulling, report the exact commit tested, commands run, pass/fail counts, and relevant error output.
-- A passing test suite is evidence for the tested scope only; do not claim broader validation.
+## Git workflow
 
-## Current API Discovery validation target
+- The shared GitHub `main` branch is the source of truth.
+- Before pulling, run `git status --short`. If there are local changes, stop and report them; do not stash, reset, clean, or overwrite them.
+- If the worktree is clean, pull with `git pull --ff-only origin main`.
+- Never push or commit.
+- Report the exact commit SHA validated.
 
-Use the local RuoYi fixture at `.workspace/ruoyi` when present.
+## Validation workflow
 
-The manually verified baseline for `SysUserController` is 14 API endpoints across 13 controller methods. The `getInfo` method has two mappings and must produce two endpoint assets:
+1. Read this file and applicable rules under `.claude/rules/`.
+2. Inspect the current commit and worktree status.
+3. Pull only if the worktree is clean.
+4. Run relevant existing tests without changing project files.
+5. Validate against the RuoYi fixture at `.workspace/ruoyi` when available. Treat it strictly as read-only input.
+6. For API Discovery, use the agreed `SysUserController` baseline: 13 controller methods should produce 14 endpoint assets, including both paths mapped by `getInfo`.
+7. Report exact commands, commit SHA, pass/fail counts, observed API results, logs/errors, skipped checks, and limitations.
 
-- GET `/system/user/list`
-- POST `/system/user/export`
-- POST `/system/user/importData`
-- POST `/system/user/importTemplate`
-- GET `/system/user/`
-- GET `/system/user/{userId}`
-- POST `/system/user`
-- PUT `/system/user`
-- DELETE `/system/user/{userIds}`
-- PUT `/system/user/resetPwd`
-- PUT `/system/user/changeStatus`
-- GET `/system/user/authRole/{userId}`
-- PUT `/system/user/authRole`
-- GET `/system/user/deptTree`
+## Defect reporting
 
-The scanner should preserve method-level permissions and source evidence. DTO analysis must account for inherited fields, getter-level validation annotations, and Jackson read/write behavior.
+Do not fix defects. Report each finding with:
+- Severity and affected component.
+- Exact file/API/operation involved.
+- Reproduction steps or command.
+- Expected result versus actual result.
+- Relevant log, response, or test output.
+- Your suggested diagnosis, clearly labeled as a hypothesis when not proven.
 
-## Expected local checks
+ChatGPT will decide and implement any code changes. After a new commit is available, pull and re-run the relevant validation.
 
-For changes under `api-discovery/`, use its virtual environment when available:
+## Final response format
 
-```bash
-cd api-discovery
-python -m pytest -v
-```
-
-Also run focused tests for the changed behavior and, when relevant, validate discovery against the RuoYi fixture. Report skipped checks and environmental limitations explicitly.
-
-## Claude Code behavior
-
-- Start by reading this file and applicable files under `.claude/rules/`.
-- Before changing files, inspect the relevant code and existing tests.
-- Explain the intended change briefly before broad or cross-cutting edits.
-- Do not silently change product scope or confirmed architecture decisions.
-- Ask the project owner when a requirement conflicts with these instructions or requires a material architecture decision.
-- At the end, summarize files changed, design decisions, commands executed, test results, and remaining risks.
+Summarize:
+- Commit SHA tested.
+- Whether the worktree was clean.
+- Validation commands executed.
+- Pass/fail/skip results.
+- RuoYi functional verification results.
+- Defects and evidence.
+- Any validation not performed and why.
