@@ -11,7 +11,10 @@ RUN mvn -B -ntp -pl ruoyi-admin -am clean package -DskipTests \
 FROM eclipse-temurin:17-jre
 
 WORKDIR /app
-RUN groupadd --system ruoyi && useradd --system --gid ruoyi --home-dir /app ruoyi
+RUN groupadd --system ruoyi \
+    && useradd --system --gid ruoyi --home-dir /app ruoyi \
+    && mkdir -p /home/ruoyi/logs \
+    && chown -R ruoyi:ruoyi /home/ruoyi
 COPY --from=builder /build/ruoyi-admin/target/*.jar /app/app.jar
 
 USER ruoyi
