@@ -1,25 +1,35 @@
-# API Discovery
+# API and Schema Discovery
 
-Language-agnostic API discovery package. Framework-specific discovery logic lives in adapters; downstream components consume canonical API assets.
+API and Schema Discovery is the source-analysis subsystem of the AI-driven software quality engineering platform. It discovers canonical, evidence-backed API and DTO/schema assets for downstream relationship analysis, revision comparison, AI-assisted quality engineering, and test design.
 
-## Status
+## Current status
 
-- Core project, asset, evidence and discovery models: implemented.
-- Adapter protocol, registry, dispatcher and normalization boundary: implemented.
-- Java Tree-sitter parser and initial Spring MVC Controller route scanner: implemented.
-- DTO/schema scanning and endpoint-to-schema association: planned next.
-- FastAPI, PHP and OpenAPI adapters: extension points only, not implemented.
+Implemented:
+- Technology-neutral project, API asset, discovery result, and Evidence models.
+- Adapter protocol, registry, dispatcher, and normalization boundary.
+- Java Tree-sitter Spring MVC Controller route scanner.
+- Initial API lifecycle/deprecation and DTO/schema data models.
+- Unit tests and RuoYi source-fixture verification.
+
+Planned:
+- Complete Java DTO/schema scanner.
+- Inherited/effective fields and validation/Jackson extraction.
+- API request/response schema relationships.
+- Revisioned snapshots and asset diffs.
 
 ## Java Spring MVC discovery
 
-The adapter reads Java source files and extracts Controller routes from
-`@RestController` / `@Controller`, class-level `@RequestMapping`, method-level
-mapping annotations, `@PreAuthorize` string expressions, and deprecation markers.
-It does not compile, import, build, or execute the inspected project.
+The current adapter reads source and extracts Controller routes from `@RestController` / `@Controller`, class-level and method-level mapping annotations, explicit `@PreAuthorize` expressions, and deprecation markers. It does not compile, import, build, or execute the inspected project.
 
-    python -m pip install -e ".[dev]"
-    pytest
+Install and test:
 
-Each discovered endpoint includes source evidence. DTO field constraints, inherited
-fields, parameter binding details, and authentication semantics beyond explicit
-permission annotations are not yet inferred.
+```bash
+python -m pip install -e ".[dev]"
+pytest
+```
+
+## Boundaries
+
+This package discovers source-backed facts. It does not execute target applications, generate authoritative test outcomes, or own AI orchestration. API-to-schema relationship analysis, revision management, test assets, and platform-managed execution belong to downstream platform capabilities.
+
+FastAPI, PHP, and OpenAPI adapters are extension points only; they are not implemented.
