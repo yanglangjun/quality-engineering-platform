@@ -71,9 +71,9 @@ class ApiAsset:
     parameters: tuple[ApiParameter, ...] = ()
     evidence: tuple[Evidence, ...] = ()
     confidence: str = "medium"
+    metadata: dict[str, Any] = field(default_factory=dict)
     lifecycle_status: str = "active"
     deprecation: DeprecationInfo | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.api_id.strip() or not self.project_id.strip():
