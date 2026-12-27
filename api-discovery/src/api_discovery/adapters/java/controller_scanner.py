@@ -35,7 +35,8 @@ def _annotation_values(source: JavaSource, annotation: Node) -> list[str]:
 
 
 def _annotations(source: JavaSource, node: Node) -> list[Node]:
-    modifiers = node.child_by_field_name("modifiers")
+    # The Java grammar exposes modifiers as a named child, not a field.
+    modifiers = next((child for child in node.named_children if child.type == "modifiers"), None)
     return annotation_nodes(modifiers) if modifiers is not None else []
 
 
@@ -53,8 +54,17 @@ def _route_info(source: JavaSource, node: Node):
 
 
 def _join_path(base: str, child: str) -> str:
-    parts = [part.strip("/") for part in (base, child) if part and part.strip("/")]
-    return "/" + "/".join(parts)
+    base_part = base.strip("/") if base else ""
+    child_part = child.strip("/") if child else ""
+    parts = [part for part in (base_part, child_part) if part]
+    joined = "/" + "/".join(parts)
+
+    # Preserve an explicitly declared trailing slash in Spring MVC mappings.
+    if joined != "/" and child and child.endswith("/"):
+        joined += "/"
+    elif joined != "/" and not child_part and base and base.endswith("/"):
+        joined += "/"
+    return joined
 
 
 def _permission_info(source: JavaSource, node: Node) -> tuple[str, ...]:
