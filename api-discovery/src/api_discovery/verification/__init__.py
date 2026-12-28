@@ -8,6 +8,9 @@ from .repository import (
 )
 from .http_workload import HttpWorkloadBuilder, HttpWorkloadPolicy, render_manifest
 from .dispatch import DispatchResult, VerificationDispatchService
+from .junit import (
+    JUnitParser, JUnitReportError, VerificationResultReconciliationService,
+)
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "TestCaseResult", "TestReport",
@@ -15,4 +18,5 @@ __all__ = [
     "VerificationRecordConflictError", "VerificationRecordNotFoundError",
     "HttpWorkloadBuilder", "HttpWorkloadPolicy", "render_manifest",
     "DispatchResult", "VerificationDispatchService",
+    "JUnitParser", "JUnitReportError", "VerificationResultReconciliationService",
 ]
