@@ -74,3 +74,46 @@ class UserController {
     assert ("api_response", "demo.dto.UserView") in found
     assert all(item.evidence and item.evidence[0].location == "UserController.java"
                for item in relations)
+
+
+def test_ambiguous_and_unresolved_field_types_emit_diagnostics_without_guessing():
+    left = ObjectSchema("one.Role")
+    right = ObjectSchema("two.Role")
+    holder = ObjectSchema("demo.Holder", fields=(
+        FieldSchema("role", "Role", type_ref=TypeReference("Role")),
+        FieldSchema("missing", "MissingDto", type_ref=TypeReference("MissingDto")),
+    ))
+
+    _, relations = JavaSchemaRelationshipDiscovery().discover(Path("."), (left, right, holder), ())
+    diagnostics = [item for item in relations if item.relation == "unresolved_type"]
+    assert {(item.diagnostics[0].code, item.target_ref) for item in diagnostics} == {
+        ("AMBIGUOUS_TYPE", "Role"),
+        ("UNRESOLVED_TYPE", "MissingDto"),
+    }
+    assert not any(item.source_ref == "demo.Holder" and item.target_ref in {"one.Role", "two.Role"}
+                   for item in relations)
+
+
+def test_api_parameter_and_response_type_diagnostics_are_source_backed(tmp_path):
+    (tmp_path / "UserController.java").write_text("""
+package demo.web;
+import org.springframework.web.bind.annotation.*;
+@RestController
+class UserController {
+    @PostMapping("/users")
+    public MissingView create(@RequestBody MissingRequest request) { return null; }
+}
+""", encoding="utf-8")
+    api = ApiAsset(
+        api_id="api-create-user", project_id="demo",
+        endpoint=ApiEndpoint("/users", ("POST",)),
+        operation=ApiOperation("create", controller="UserController"),
+        source=ApiSource("java", "spring-mvc", "java-spring-mvc"),
+    )
+
+    _, relations = JavaSchemaRelationshipDiscovery().discover(tmp_path, (), (api,))
+    diagnostics = [item for item in relations if item.relation == "unresolved_type"]
+    assert {item.diagnostics[0].code for item in diagnostics} == {"UNRESOLVED_TYPE"}
+    assert {item.target_ref for item in diagnostics} == {"MissingRequest", "MissingView"}
+    assert all(item.evidence and item.evidence[0].location == "UserController.java"
+               for item in diagnostics)
