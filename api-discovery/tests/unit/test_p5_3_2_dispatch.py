@@ -209,6 +209,48 @@ def test_docker_dispatch_requires_explicit_network_targets_before_run(tmp_path):
     assert records.list_runs("project-1") == ()
 
 
+
+def test_network_target_aliases_accept_valid_lowercase_dns_names(tmp_path):
+    valid_aliases = (
+        "localhost",
+        "service.test",
+        "api.internal.example",
+        "a" * 63 + ".test",
+    )
+    for index, alias in enumerate(valid_aliases):
+        root = tmp_path / f"valid-{index}"
+        root.mkdir()
+        _service(
+            root, FakeExecutor(), executor_kind="docker",
+            network_targets={alias: "a" * 64},
+        )
+
+
+def test_network_target_aliases_reject_invalid_dns_names(tmp_path):
+    invalid_aliases = (
+        "",
+        "Service.test",
+        "-service.test",
+        "service-.test",
+        "service..test",
+        "service.test.",
+        "service_test",
+        "a" * 64 + ".test",
+        "a" * 250 + ".test",
+    )
+    for index, alias in enumerate(invalid_aliases):
+        root = tmp_path / f"invalid-{index}"
+        root.mkdir()
+        try:
+            _service(
+                root, FakeExecutor(), executor_kind="docker",
+                network_targets={alias: "a" * 64},
+            )
+        except ValueError as exc:
+            assert "valid lowercase DNS hostnames" in str(exc)
+        else:
+            raise AssertionError(f"expected invalid DNS alias to be rejected: {alias!r}")
+
 def test_dispatch_passes_only_platform_configured_network_targets(tmp_path):
     executor = FakeExecutor()
     target_id = "a" * 64
