@@ -123,7 +123,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - P0 discovery, P1 relationships, and P2 versioning/diff are implemented and frozen.
 - P4 test asset management is implemented, independently verified (68/68 tests), and frozen at `fd2bea29110b039d06694151156e9987955646f1`.
 - P5.1 is implemented, independently verified (80/80 tests), and frozen at `6761f16b12485348bb5364c3000008486120522d`. P5.2 Docker isolation is implemented, independently verified, and frozen at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`.
-- P5.3.1 persistence is implemented, independently verified, and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`. P5.3.2 and P5.3.3 are implemented, independently verified, and frozen; P5.3.4 remains planned.
+- P5.3.1 persistence is implemented, independently verified, and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`. P5.3.2 and P5.3.3 are implemented, independently verified, and frozen; P5.3.4 core real-RuoYi success/failure execution is independently verified, with exceptional-path hardening in progress.
 - P3 AI workflows remain planned. P5 is underway with a single-host local/Docker execution model, not a distributed runtime fleet.
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
