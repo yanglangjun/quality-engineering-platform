@@ -60,10 +60,10 @@ P5.3 specification is committed. P5.3.1 run/result persistence is implemented, i
 - Independent acceptance: 141 passed, 2 opt-in Docker tests skipped in the default suite, 0 failed, 0 warnings; warnings-as-errors and preflight/run-tests/postflight passed; Repository integrity probes 27/27 passed. Both real-Docker opt-in integration probes were separately executed and passed.
 - This slice establishes persistence only; it does not claim test execution or JUnit parsing.
 
-P5.3.2 implementation is in progress; P5.3.3–P5.3.4 remain planned:
-- P5.3.2: controlled generation and execution of approved HTTP test assets. Initial implementation adds an approved-case workload compiler and fixed pytest runner; independent verification and Executor dispatch integration remain outstanding.
-- P5.3.3: hardened JUnit XML parsing and deterministic outcome reconciliation.
-- P5.3.4: end-to-end RuoYi HTTP verification through DockerExecutor.
+P5.3.2 is implemented, independently verified, and frozen at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1` (196 passed, 2 default-suite Docker opt-in skips, 0 failed, 0 collection warnings; both real-Docker integration tests separately passed):
+- P5.3.2: approved-case workload compiler, fixed pytest runner, platform dispatch, secret redaction, controlled Docker HTTP networking, and path/symlink protections.
+- P5.3.3 implementation is in progress and not yet independently verified: hardened JUnit parsing, explicit run-manifest identity mapping, per-case outcomes, and deterministic process/report reconciliation.
+- P5.3.4: end-to-end RuoYi HTTP verification through DockerExecutor remains planned.
 
 Planned:
 - Provider-neutral AI quality engineering workflows and governed AI review.
