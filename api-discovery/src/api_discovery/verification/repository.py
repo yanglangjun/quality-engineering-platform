@@ -170,7 +170,7 @@ class JsonVerificationRepository:
                     fix = self.load_fix_commit(record.fix_id)
                     if fix.task_id != task.task_id:
                         raise ValueError("review fix commit must belong to this repair task")
-                elif record.fix_id != current.fix_id and record.event_type != "verified":
+                elif record.fix_id != current.fix_id and record.event_type not in {"verified", "submitted_for_review"}:
                     raise ValueError("fix commit can only be selected when submitting for review")
                 if record.event_type == "verified":
                     if not record.verification_id or record.fix_id != current.fix_id:

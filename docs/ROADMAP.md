@@ -162,7 +162,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.5 — Fix commit and regression verification traceability
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `c11f9b44293b1466cf292a5c10111efba04a5e37`.**
 
 - Link a repair task to a full Git commit object ID, fix revision, actor, and description in an immutable record.
 - Preserve the originating task, finding, project, and source revision provenance.
