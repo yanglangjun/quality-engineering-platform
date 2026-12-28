@@ -50,8 +50,9 @@ Implemented and verified in the current development baseline:
 - Immutable revision-bound quality snapshots, semantic fingerprints, structured diffs, and deterministic impact analysis.
 - P4 test asset management: TestScenario/TestCase models, declarative steps/assertions, concurrency-safe JSON persistence, and deterministic API/schema/risk coverage analysis (independently verified: 68 tests passed; frozen at `fd2bea29110b039d06694151156e9987955646f1`).
 
-In progress:
+Implemented; P5.1 is frozen and P5.2 awaits independent verification:
 - P5.1 execution foundation: validated execution requests, Executor contract, and trusted LocalProcessExecutor with bounded streaming output, timeout, cancellation, process-group cleanup, and structured process outcomes (independently verified: 80 tests passed; frozen at `6761f16b12485348bb5364c3000008486120522d`).
+- P5.2 DockerExecutor: non-root containers, dropped capabilities, no-new-privileges, read-only root filesystem, bounded CPU/memory/PIDs/tmpfs, network disabled, workspace-only mount, explicit environment forwarding, timeout/cancellation, and explicit container cleanup. Includes deterministic unit tests and an opt-in real-Docker probe.
 
 Planned:
 - Provider-neutral AI quality engineering workflows and governed AI review.
