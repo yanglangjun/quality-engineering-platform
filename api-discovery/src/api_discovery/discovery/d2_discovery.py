@@ -207,7 +207,7 @@ class JavaSchemaRelationshipDiscovery:
                     # Each receives the same source-backed parameter/response relationships.
                     matched_apis = candidates
                     method_symbol = f"{controller}.{source.text(mn)}"
-                    evidence = (Evidence("java", path.relative_to(project_root).as_posix(), "tree_sitter_java_method_signature",
+                    evidence = (Evidence("java", path.resolve().relative_to(root).as_posix(), "tree_sitter_java_method_signature",
                                          source.line(method), method.end_point.row + 1, method_symbol, source.text(method)[:500]),)
                     params = method.child_by_field_name("parameters")
                     if params is not None:
