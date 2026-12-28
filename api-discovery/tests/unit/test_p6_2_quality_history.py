@@ -5,7 +5,7 @@ import pytest
 
 from api_discovery.verification import (
     ArtifactRecord, JsonVerificationRepository, QualityGatePolicy,
-    QualityGateService, QualityGatePolicy, QualityHistoryService, TestCaseResult, TestReport,
+    QualityGateService, QualityHistoryService, TestCaseResult, TestReport,
     VerificationRun,
 )
 
