@@ -276,8 +276,14 @@ class JavaSchemaRelationshipDiscovery:
                 if target:
                     return target
         resolved = imports.get(simple)
-        if resolved and resolved in {ref for refs in by_simple.values() for ref in refs}:
+        all_refs = {ref for refs in by_simple.values() for ref in refs}
+        if name in all_refs:
+            return name
+        if resolved and resolved in all_refs:
             return resolved
+        local = f"{package}.{simple}" if package else simple
+        if local in all_refs:
+            return local
         if simple in by_simple and not args and len(by_simple[simple]) == 1:
             return by_simple[simple][0]
         if simple in by_simple and len(by_simple[simple]) > 1 and not args:
