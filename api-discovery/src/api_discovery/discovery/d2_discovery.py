@@ -233,6 +233,13 @@ class JavaSchemaRelationshipDiscovery:
                                 )
                                 for api in matched_apis:
                                     relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
+                            else:
+                                issue = self._type_issue(raw_type, package, imports, by_simple)
+                                if issue:
+                                    code, message = issue
+                                    diagnostic = SchemaDiagnostic(code, message, raw_type, "warning", evidence)
+                                    for api in matched_apis:
+                                        relationships.append(SchemaRelationship(api.api_id, raw_type, "unresolved_type", evidence, "low", (diagnostic,)))
                     return_node = method.child_by_field_name("type")
                     if return_node is not None:
                         raw_return = source.text(return_node)
@@ -240,6 +247,13 @@ class JavaSchemaRelationshipDiscovery:
                         if target:
                             for api in matched_apis:
                                 relationships.append(SchemaRelationship(api.api_id, target, "api_response", evidence))
+                        else:
+                            issue = self._type_issue(raw_return, package, imports, by_simple)
+                            if issue:
+                                code, message = issue
+                                diagnostic = SchemaDiagnostic(code, message, raw_return, "warning", evidence)
+                                for api in matched_apis:
+                                    relationships.append(SchemaRelationship(api.api_id, raw_return, "unresolved_type", evidence, "low", (diagnostic,)))
         # Stable output and exact duplicate suppression.
         unique = {}
         for item in relationships:
@@ -273,6 +287,59 @@ class JavaSchemaRelationshipDiscovery:
             if target:
                 return target
         return None
+
+    def _type_issue(self, raw, package, imports, by_simple):
+        name = raw.strip().split("<", 1)[0].replace("[]", "").strip()
+        simple = name.rsplit(".", 1)[-1]
+        ignored = {"void", "boolean", "byte", "short", "int", "long", "char", "float", "double",
+                   "String", "Object", "Boolean", "Byte", "Short", "Integer", "Long", "Character",
+                   "Float", "Double", "Number", "Date", "BigDecimal", "BigInteger", "LocalDate",
+                   "LocalDateTime", "Instant", "UUID", "MultipartFile", "List", "Set", "Collection",
+                   "Iterable", "Optional", "Map", "ResponseEntity", "AjaxResult", "TableDataInfo",
+                   "Result", "ApiResponse"}
+        if simple in ignored:
+            return None
+        imported = imports.get(simple)
+        if imported:
+            return None if imported in {item for values in by_simple.values() for item in values} else (
+                "UNRESOLVED_TYPE", f"Imported type {imported} is not a discovered DTO schema"
+            )
+        local = f"{package}.{simple}" if package else simple
+        if local in {item for values in by_simple.values() for item in values}:
+            return None
+        matches = by_simple.get(simple, ())
+        if len(matches) > 1:
+            return "AMBIGUOUS_TYPE", f"Type {name} matches multiple DTO schemas: {', '.join(matches)}"
+        if not matches:
+            return "UNRESOLVED_TYPE", f"Type {name} does not match a discovered DTO schema"
+        return None
+
+    def _field_targets_checked(self, ref: TypeReference, by_simple):
+        if ref.kind == "array" and ref.component_type:
+            return self._field_targets_checked(ref.component_type, by_simple)
+        targets, issues = [], []
+        if ref.kind == "parameterized":
+            simple = ref.name.rsplit(".", 1)[-1]
+            args = ref.arguments[1:2] if simple == "Map" else ref.arguments
+            relation = "map_value" if simple == "Map" else (
+                "collection_item" if simple in {"List", "Set", "Collection", "Iterable", "Optional"} else "field_type"
+            )
+            for arg in args:
+                child_targets, child_issues = self._field_targets_checked(arg, by_simple)
+                targets.extend((target, relation) for target, _ in child_targets)
+                issues.extend(child_issues)
+        elif ref.kind in {"named", "type_variable"}:
+            simple = ref.name.rsplit(".", 1)[-1]
+            matches = by_simple.get(simple, ())
+            if len(matches) == 1:
+                targets.append((matches[0], "field_type"))
+            elif len(matches) > 1:
+                issues.append(("AMBIGUOUS_TYPE", ref.name, f"Type {ref.name} matches multiple DTO schemas: {', '.join(matches)}"))
+            elif simple not in {"String", "Object", "Boolean", "Integer", "Long", "Double", "Float", "Short",
+                                "Byte", "Character", "Number", "Date", "BigDecimal", "BigInteger",
+                                "LocalDate", "LocalDateTime", "Instant", "UUID"}:
+                issues.append(("UNRESOLVED_TYPE", ref.name, f"Type {ref.name} does not match a discovered DTO schema"))
+        return targets, issues
 
     def _field_targets(self, ref: TypeReference, by_simple):
         if ref.kind == "array" and ref.component_type:
