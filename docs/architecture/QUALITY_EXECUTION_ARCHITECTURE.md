@@ -36,7 +36,7 @@ Do not implement platform execution as merely importing the external Markdown ve
 
 ## Initial execution model
 
-The platform-native execution engine is the core. The first implementation should use a local process executor for trusted controlled commands where safe, then Docker isolation for project-specific/untrusted workloads. Execution policy must define timeouts, resource bounds, working directory, environment allowlist, network access, mounted paths, and secret exposure.
+The platform-native execution engine is the core. The local process executor is restricted to trusted controlled commands. Project-specific or untrusted workloads use Docker isolation with non-root identity, dropped capabilities, no-new-privileges, read-only root filesystem, bounded CPU/memory/PIDs/tmpfs, network disabled, and a single configured workspace mount. Docker CLI control environment and container environment are separated; request environment values are forwarded by variable name rather than placed in the CLI argument list. Execution policy defines timeout, workspace containment, output bounds, and cleanup. Docker daemon access remains a trusted host service and its socket is never mounted into the workload.
 
 CI-triggered runs and external AI-assisted operations are integrations behind explicit adapters. Regardless of trigger, the platform owns the run identity, accepted result format, provenance, and persistence rules.
 
