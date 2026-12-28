@@ -139,6 +139,31 @@ def test_builder_rejects_header_injection_and_reserved_headers():
                 cases=(case,), policy=_policy())
 
 
+@pytest.mark.parametrize("target", ["$.bad space", "$.foo-bar", "$.a..b", "$.$", "$.items[-1]"])
+def test_builder_rejects_json_paths_outside_runner_subset(target):
+    case = _case(assertions=(TestAssertion("a1", target, "equals", 1),))
+    with pytest.raises(ValueError, match="unsupported assertion target"):
+        HttpWorkloadBuilder().build(run_id="run-1", project_id="ruoyi", revision="r1",
+            cases=(case,), policy=_policy())
+
+
+def test_builder_accepts_request_body_above_64k_when_policy_allows_it():
+    body = {"payload": "x" * 100_000}
+    case = _case(steps=(TestStep("step-1", "http_request", "large",
+        {"method": "POST", "path": "/x", "json": body}, 0),))
+    manifest = HttpWorkloadBuilder().build(run_id="run-1", project_id="ruoyi", revision="r1",
+        cases=(case,), policy=_policy(max_request_bytes=200_000))
+    assert len(render_manifest(manifest).encode("utf-8")) > 65_536
+
+
+def test_builder_rejects_port_zero():
+    case = _case(steps=(TestStep("step-1", "http_request", "bad",
+        {"method": "GET", "url": "http://127.0.0.1:0/x"}, 0),))
+    with pytest.raises(ValueError, match="port"):
+        HttpWorkloadBuilder().build(run_id="run-1", project_id="ruoyi", revision="r1",
+            cases=(case,), policy=_policy())
+
+
 def test_builder_rejects_unsupported_assertion_target_and_operator():
     bad_target = _case(assertions=(TestAssertion("a1", "__import__('os')", "equals", 1),))
     with pytest.raises(ValueError, match="unsupported assertion target"):
