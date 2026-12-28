@@ -1,6 +1,6 @@
 # P5.1 — Verification Execution Foundation Specification
 
-**Status:** Implementation scope for the first P5 increment  
+**Status:** Implemented, independently verified, and frozen at `6761f16b12485348bb5364c3000008486120522d` (80 tests passed)  
 **Scope:** execution domain, lifecycle, executor contract, trusted local process executor, and deterministic unit tests  
 **Out of scope:** Docker isolation, distributed runners/runtime fleet, HTTP test execution, JUnit parsing, persistent run history, AI diagnosis, CI integration
 
@@ -36,7 +36,7 @@ A non-zero exit code means the command failed; it does not itself mean a test as
 
 ## 4. LocalProcessExecutor trust boundary
 
-LocalProcessExecutor is for explicitly trusted commands in a controlled development environment. It is not a security sandbox and must not be presented as safe for arbitrary untrusted project code.
+LocalProcessExecutor is for explicitly trusted commands in a controlled development environment. It is not a security sandbox and must not be presented as safe for arbitrary untrusted project code. On POSIX it terminates the process group it creates, but a deliberately detached descendant (for example, one that calls setsid() and escapes that process group) is outside this cleanup boundary. Such a workload may outlive the request and keep daemon output-reader threads blocked until the detached process closes its inherited pipes. This is an explicit trusted-command limitation, not a containment guarantee; untrusted workloads require P5.2 Docker isolation.
 
 Initial safeguards:
 - Require an existing working directory and a non-empty executable/argument vector.
@@ -44,7 +44,7 @@ Initial safeguards:
 - Accept environment overrides as explicit key/value data; do not implicitly copy the full host environment into the child process.
 - Apply a finite wall-clock timeout to the complete execution lifecycle, including inherited stdout/stderr pipes; terminate the POSIX process group when descendants keep those pipes open after the direct child exits.
 - Capture stdout and stderr without merging them.
-- Support cooperative cancellation and terminate/kill escalation where the platform permits.
+- Support cooperative cancellation and terminate/kill escalation for the managed process/process group where the platform permits; descendants that deliberately escape the process group are not contained.
 - Do not expose platform credentials by default.
 - Bound output capture to a documented maximum using streaming readers; report truncation explicitly rather than silently dropping evidence. Reader threads must be drained or terminated within the execution deadline.
 - Never permit the executor to change its working directory outside the caller-selected path.
