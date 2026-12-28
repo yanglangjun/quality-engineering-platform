@@ -1,0 +1,99 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from api_discovery.diff.engine import QualityDiffEngine
+from api_discovery.models import (ApiAsset, ApiEndpoint, ApiOperation, ApiSource, Evidence,
+    FieldSchema, ObjectSchema, SchemaRelationship, TypeReference, ValidationConstraint)
+from api_discovery.models.relationships import EffectiveObjectSchema
+from api_discovery.versioning.json_repository import JsonQualityAssetRepository
+from api_discovery.versioning.models import ProjectRevision
+from api_discovery.versioning.snapshot_builder import AssetIdentityCollisionError, QualityAssetSnapshotBuilder
+
+
+def _revision(value="a" * 40):
+    return ProjectRevision("demo", value, branch="main", captured_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+
+def _snapshot(tmp_path, *, revision="a" * 40, field_type="String", evidence_line=3, fields_reversed=False):
+    evidence = (Evidence("java", "src/User.java", "tree-sitter", evidence_line, evidence_line,
+                         "User.name", "private String name;"),)
+    fields = [
+        FieldSchema("name", field_type, required=True,
+                    constraints=(ValidationConstraint("NotBlank", evidence=evidence),), evidence=evidence),
+        FieldSchema("age", "Integer", evidence=evidence),
+    ]
+    if fields_reversed:
+        fields.reverse()
+    schema = ObjectSchema("demo.User", tuple(fields), evidence=evidence)
+    api = ApiAsset("api-user", "demo", ApiEndpoint("/users", ("GET",)),
+                   ApiOperation("getUser", "UserController"), ApiSource("java", "spring-mvc", "scanner"),
+                   evidence=evidence)
+    effective = (EffectiveObjectSchema("demo.User", tuple(fields)),)
+    relations = (SchemaRelationship("api-user", "demo.User", "api_response", evidence),)
+    return QualityAssetSnapshotBuilder().build(_revision(revision), apis=(api,), schemas=(schema,),
+        effective_schemas=effective, relationships=relations)
+
+
+def test_snapshot_fingerprint_ignores_evidence_lines_and_field_order():
+    first = _snapshot(None, evidence_line=3)
+    second = _snapshot(None, evidence_line=90, fields_reversed=True)
+    assert first.content_fingerprint == second.content_fingerprint
+    assert first.snapshot_id == second.snapshot_id
+
+
+def test_snapshot_rejects_api_identity_collision():
+    api1 = ApiAsset("one", "demo", ApiEndpoint("/users", ("GET",)), ApiOperation("a"), ApiSource("java", "mvc", "x"))
+    api2 = ApiAsset("two", "demo", ApiEndpoint("/users/", ("GET",)), ApiOperation("b"), ApiSource("java", "mvc", "x"))
+    with pytest.raises(AssetIdentityCollisionError):
+        QualityAssetSnapshotBuilder().build(_revision(), apis=(api1, api2), schemas=(),
+            effective_schemas=(), relationships=())
+
+
+def test_json_repository_round_trip_and_idempotent_save(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    repository = JsonQualityAssetRepository(tmp_path / "assets")
+    repository.save_snapshot(snapshot)
+    repository.save_snapshot(snapshot)
+    loaded = repository.load_snapshot(snapshot.snapshot_id)
+    assert loaded.content_fingerprint == snapshot.content_fingerprint
+    assert loaded.schemas == snapshot.schemas
+    assert loaded.apis == snapshot.apis
+    assert loaded.effective_schemas == snapshot.effective_schemas
+    assert loaded.relationships == snapshot.relationships
+    assert repository.list_snapshots("demo") == (snapshot.snapshot_id,)
+
+
+def test_diff_detects_field_type_change_with_before_and_after_evidence(tmp_path):
+    base = _snapshot(tmp_path, revision="a" * 40, field_type="String", evidence_line=3)
+    head = _snapshot(tmp_path, revision="b" * 40, field_type="Long", evidence_line=8)
+    diff = QualityDiffEngine().compare(base, head)
+    change = next(item for item in diff.changes if item.asset_key == "field:demo:demo.User:name")
+    assert change.change_type == "modified"
+    assert change.before_evidence[0].line_start == 3
+    assert change.after_evidence[0].line_start == 8
+    assert any(item.path.endswith("/data_type") for item in change.details)
+
+
+def test_evidence_only_change_does_not_create_diff(tmp_path):
+    base = _snapshot(tmp_path, evidence_line=3)
+    head = _snapshot(tmp_path, revision="b" * 40, evidence_line=40)
+    assert QualityDiffEngine().compare(base, head).changes == ()
+
+
+def test_dto_change_impacts_linked_api_through_relationship_graph(tmp_path):
+    base = _snapshot(tmp_path, field_type="String")
+    head = _snapshot(tmp_path, revision="b" * 40, field_type="Long")
+    diff = QualityDiffEngine().compare(base, head)
+    impacted = {item.asset_key for item in diff.impacts if not item.direct}
+    assert "api:demo:GET:/users" in impacted
+
+
+def test_field_identity_is_scoped_by_schema_and_snapshot_round_trip_preserves_constraints(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    repository = JsonQualityAssetRepository(tmp_path / "assets")
+    repository.save_snapshot(snapshot)
+    loaded = repository.load_snapshot(snapshot.snapshot_id)
+    field = next(item for item in loaded.schemas[0].fields if item.name == "name")
+    assert field.constraints[0].name == "NotBlank"
+    assert field.evidence[0].location == "src/User.java"
