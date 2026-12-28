@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -57,7 +58,7 @@ class VerificationDispatchService:
     ) -> None:
         if not executor_kind or not executor_kind.strip():
             raise ValueError("executor_kind must not be empty")
-        if not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
+        if not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         if not isinstance(output_limit_bytes, int) or isinstance(output_limit_bytes, bool) or output_limit_bytes < 0:
             raise ValueError("output_limit_bytes must be non-negative")
@@ -109,7 +110,7 @@ class VerificationDispatchService:
             except FileNotFoundError:
                 pass
         artifact = ArtifactRecord(
-            artifact_id=f"{run_id}-{kind}", run_id=run_id,
+            artifact_id=f"artifact-{hashlib.sha256(run_id.encode()).hexdigest()[:32]}-{kind}", run_id=run_id,
             execution_id=execution_id, kind=kind,
             relative_path=f"{run_id}/{filename}", media_type=media_type,
             size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
