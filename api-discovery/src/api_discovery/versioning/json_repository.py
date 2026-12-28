@@ -129,6 +129,22 @@ class JsonQualityAssetRepository:
     def load_diff_payload(self, diff_id: str) -> dict[str, Any]:
         return self._read_json(self.diffs / f"{diff_id}.json")
 
+    def load_diff(self, diff_id: str):
+        """Load a persisted diff as its typed domain model."""
+        from api_discovery.diff.models import AssetChange, FieldChange, ImpactPath, QualityDiff
+        payload = self.load_diff_payload(diff_id)
+        changes = tuple(AssetChange(
+            change_id=item["change_id"], asset_type=item["asset_type"], asset_key=item["asset_key"],
+            change_type=item["change_type"], before_fingerprint=item.get("before_fingerprint"),
+            after_fingerprint=item.get("after_fingerprint"),
+            before_evidence=_evidence(item.get("before_evidence")),
+            after_evidence=_evidence(item.get("after_evidence")),
+            details=tuple(FieldChange(**detail) for detail in item.get("details", ())),
+        ) for item in payload.get("changes", ()))
+        impacts = tuple(ImpactPath(**item) for item in payload.get("impacts", ()))
+        return QualityDiff(payload["diff_id"], payload["project_id"], payload["base_snapshot_id"],
+            payload["head_snapshot_id"], changes, impacts, datetime.fromisoformat(payload["created_at"]))
+
     @staticmethod
     def _write_json(path: Path, value: Any) -> None:
         path.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n", encoding="utf-8")
