@@ -25,6 +25,7 @@ from api_discovery.verification import (
     VerificationDispatchService,
     VerificationResultReconciliationService,
     VerificationRunService,
+    QualityGateService,
 )
 
 
@@ -170,6 +171,16 @@ def test_real_ruoyi_run_persists_pass_and_assertion_failure(tmp_path):
     assert b"ruoyi-captcha-fail" in report_bytes
     assert b"<failure" in report_bytes
 
+    # P6.1 consumes the persisted, parser-validated run records. A real
+    # assertion failure must fail the gate for this pinned project revision.
+    gate_service = QualityGateService(records)
+    failed_gate = gate_service.evaluate(bundle.run.run_id)
+    assert failed_gate.decision == "failed"
+    assert failed_gate.project_id == bundle.run.project_id
+    assert failed_gate.revision == bundle.run.revision
+    assert failed_gate.counts == {"failed": 1, "passed": 1}
+    assert records.load_gate_evaluation(failed_gate.evaluation_id) == failed_gate
+
     # Exercise a real connection failure through the same RuoYi container
     # attachment and platform-owned runner. The endpoint's port is deliberately
     # unavailable; the runner performs transport I/O in fixture setup, so
@@ -201,3 +212,10 @@ def test_real_ruoyi_run_persists_pass_and_assertion_failure(tmp_path):
     error_bytes = service.read_artifact(error_junit.artifact_id)
     assert b"ruoyi-captcha-unavailable" in error_bytes
     assert b"<error" in error_bytes
+
+    # Infrastructure errors are inconclusive, never a quality-gate pass.
+    error_gate = gate_service.evaluate(unavailable.run.run_id)
+    assert error_gate.decision == "inconclusive"
+    assert error_gate.counts == {"error": 1}
+    assert "run_did_not_complete_normally" in error_gate.reasons
+    assert records.load_gate_evaluation(error_gate.evaluation_id) == error_gate
