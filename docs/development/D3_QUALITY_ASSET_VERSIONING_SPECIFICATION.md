@@ -52,13 +52,13 @@ QualityDiff identifies base/head snapshots and contains asset changes, field-lev
 
 Change types: added, removed, modified. Unchanged assets are omitted.
 
-Diff compares APIs (endpoint identity plus semantic API contract); DTO declarations (parent refs, description, additional-properties behavior, annotations, diagnostics and declared fields); fields (type/data_type/type_ref, required, nullable, description, format/default, read/write flags, JSON input/output/inclusion, constraints, annotations, diagnostics); effective schemas; relationships (source, relation, target, confidence and diagnostics); and diagnostics (stable code/message/subject/severity). Evidence is excluded from semantic comparison.
+Diff compares APIs (route identity plus semantic API contract). Because HTTP method + normalized path form API identity, a method/path change is represented as removal + addition; operation metadata, parameters, security, lifecycle/deprecation, and source adapter changes are modifications. DTO declarations (parent refs, description, additional-properties behavior, annotations, diagnostics and declared fields); fields (type/data_type/type_ref, required, nullable, description, format/default, read/write flags, JSON input/output/inclusion, constraints, annotations, diagnostics); effective schemas; relationships (source, relation, target, confidence and diagnostics); and diagnostics (stable code/message/subject/severity). Evidence is excluded from semantic comparison.
 
 Field details use stable JSON paths and before/after values. Evidence is included from both snapshots when available. Evidence-only movement does not create a semantic change.
 
 ## 7. Identity matching and ambiguity
 
-Identity collisions within either snapshot are hard errors. D3 does not attempt heuristic rename detection. A path change therefore appears as one API removal plus one API addition; a DTO rename follows the same remove/add rule.
+Identity collisions within either snapshot are hard errors. D3 does not attempt heuristic rename detection. An HTTP method/path change therefore appears as one API removal plus one API addition; a DTO rename follows the same remove/add rule.
 
 ## 8. Impact analysis
 
