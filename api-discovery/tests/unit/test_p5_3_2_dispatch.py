@@ -187,3 +187,32 @@ def test_dispatch_rejects_workspace_run_directory_symlink(tmp_path):
         raise AssertionError("expected workspace symlink to be rejected")
     assert executor.request is None
     assert not (outside / "run-symlink").exists()
+
+
+
+def test_dispatch_redacts_secret_from_executor_error_message(tmp_path):
+    secret = "error-secret-value"
+
+    class ErrorExecutor(FakeExecutor):
+        def execute(self, request, *, cancel_event=None):
+            self.request = request
+            now = datetime.now(timezone.utc)
+            return ExecutionResult(
+                execution_id=request.execution_id, status=ExecutionStatus.ERROR,
+                started_at=now, finished_at=now, duration_seconds=0.01,
+                error_type="RuntimeError", error_message=f"failed with {secret}",
+            )
+
+    executor = ErrorExecutor()
+    service, assets, records, _ = _service(
+        tmp_path, executor, secret_resolver=lambda name: secret,
+    )
+    _case(assets, secret=True)
+    result = service.dispatch(
+        run_id="run-error-secret", project_id="project-1", revision="abc123",
+        case_ids=("case-1",), policy=_policy(),
+    )
+    record = records.load_execution("run-error-secret-execution")
+    assert result.run.status == "error"
+    assert secret not in (record.error_message or "")
+    assert "[REDACTED]" in (record.error_message or "")
