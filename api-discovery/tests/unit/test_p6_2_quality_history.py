@@ -5,7 +5,7 @@ import pytest
 
 from api_discovery.verification import (
     ArtifactRecord, JsonVerificationRepository, QualityGatePolicy,
-    QualityGateService, QualityHistoryService, TestCaseResult, TestReport,
+    QualityGateService, QualityGatePolicy, QualityHistoryService, TestCaseResult, TestReport,
     VerificationRun,
 )
 
@@ -54,9 +54,8 @@ def test_history_is_project_scoped_policy_scoped_and_newest_first(tmp_path):
     repo = JsonVerificationRepository(tmp_path)
     first = _save_run(repo, "run-old", "rev-a", ["passed", "passed"], 1)
     second = _save_run(repo, "run-new", "rev-b", ["passed", "failed"], 2)
-    QualityGateService(repo).evaluate(
-        "run-new", QualityGatePolicy(policy_id="strict-alt", version="2")
-    )
+    alt_policy = QualityGatePolicy(policy_id="strict-alt", version="2")
+    QualityGateService(repo).evaluate("run-new", alt_policy)
     service = QualityHistoryService(repo)
     entries = service.history("project-history")
     assert [item.run_id for item in entries] == ["run-new", "run-old"]
@@ -64,7 +63,7 @@ def test_history_is_project_scoped_policy_scoped_and_newest_first(tmp_path):
     assert entries[1].evaluation_id == first.evaluation_id
     assert service.history("other-project") == ()
     assert service.history("project-history", limit=1) == (entries[0],)
-    assert service.history("project-history", policy_id="strict-alt", policy_version="2")[0].run_id == "run-new"
+    assert service.history("project-history", policy=alt_policy)[0].run_id == "run-new"
 
 
 def test_revision_comparison_reports_metric_and_case_regressions(tmp_path):
@@ -100,3 +99,23 @@ def test_history_rejects_invalid_limit(tmp_path, limit):
         QualityHistoryService(JsonVerificationRepository(tmp_path)).history(
             "project-history", limit=limit
         )
+
+
+def test_history_does_not_mix_same_policy_version_with_different_thresholds(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    _save_run(repo, "run-policy", "rev-a", ["passed", "failed"], 1)
+    service = QualityGateService(repo)
+    permissive = QualityGatePolicy(
+        policy_id="shared", version="1", minimum_pass_rate=0.5,
+        max_failed_cases=1,
+    )
+    strict = QualityGatePolicy(
+        policy_id="shared", version="1", minimum_pass_rate=1.0,
+        max_failed_cases=0,
+    )
+    service.evaluate("run-policy", permissive)
+    service.evaluate("run-policy", strict)
+    history = QualityHistoryService(repo)
+    assert history.history("project-history", policy=permissive)[0].policy == permissive
+    assert history.history("project-history", policy=strict)[0].policy == strict
+    assert history.history("project-history", policy=permissive)[0].evaluation_id != history.history("project-history", policy=strict)[0].evaluation_id

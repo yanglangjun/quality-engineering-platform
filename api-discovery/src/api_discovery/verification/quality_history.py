@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from .models import QualityGateEvaluation
+from .quality_gate import QualityGatePolicy
 from .repository import JsonVerificationRepository
 
 
@@ -16,7 +18,8 @@ class QualityHistoryEntry:
     policy_id: str
     policy_version: str
     decision: str
-    evaluated_at: object
+    evaluated_at: datetime
+    policy: QualityGatePolicy
     selected_case_count: int
     evaluated_case_count: int
     counts: tuple[tuple[str, int], ...]
@@ -28,6 +31,7 @@ class RevisionQualityComparison:
     project_id: str
     policy_id: str
     policy_version: str
+    policy: QualityGatePolicy
     base: QualityHistoryEntry
     target: QualityHistoryEntry
     pass_rate_delta: float
@@ -55,6 +59,13 @@ class QualityHistoryService:
             policy_version=item.policy_version,
             decision=item.decision,
             evaluated_at=item.evaluated_at,
+            policy=QualityGatePolicy(
+                policy_id=item.policy_id, version=item.policy_version,
+                minimum_pass_rate=item.minimum_pass_rate,
+                max_failed_cases=item.max_failed_cases,
+                max_error_cases=item.max_error_cases,
+                max_skipped_cases=item.max_skipped_cases,
+            ),
             selected_case_count=item.selected_case_count,
             evaluated_case_count=item.evaluated_case_count,
             counts=tuple(sorted(item.counts.items())),
@@ -65,16 +76,14 @@ class QualityHistoryService:
         self,
         project_id: str,
         *,
-        policy_id: str = "default",
-        policy_version: str = "1",
+        policy: QualityGatePolicy | None = None,
         limit: int = 50,
     ) -> tuple[QualityHistoryEntry, ...]:
         if not isinstance(project_id, str) or not project_id.strip():
             raise ValueError("project_id must not be empty")
-        if not isinstance(policy_id, str) or not policy_id.strip():
-            raise ValueError("policy_id must not be empty")
-        if not isinstance(policy_version, str) or not policy_version.strip():
-            raise ValueError("policy_version must not be empty")
+        policy = policy or QualityGatePolicy()
+        if not isinstance(policy, QualityGatePolicy):
+            raise TypeError("policy must be a QualityGatePolicy")
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be a positive integer")
 
@@ -82,7 +91,14 @@ class QualityHistoryService:
         for run in self._records.list_runs(project_id):
             matches = [
                 item for item in self._records.list_gate_evaluations(run.run_id)
-                if item.policy_id == policy_id and item.policy_version == policy_version
+                if (
+                    item.policy_id == policy.policy_id
+                    and item.policy_version == policy.version
+                    and item.minimum_pass_rate == policy.minimum_pass_rate
+                    and item.max_failed_cases == policy.max_failed_cases
+                    and item.max_error_cases == policy.max_error_cases
+                    and item.max_skipped_cases == policy.max_skipped_cases
+                )
             ]
             if matches:
                 latest_by_run[run.run_id] = max(
@@ -98,8 +114,7 @@ class QualityHistoryService:
         base_revision: str,
         target_revision: str,
         *,
-        policy_id: str = "default",
-        policy_version: str = "1",
+        policy: QualityGatePolicy | None = None,
     ) -> RevisionQualityComparison:
         if not isinstance(base_revision, str) or not base_revision.strip():
             raise ValueError("base_revision must not be empty")
@@ -108,9 +123,9 @@ class QualityHistoryService:
         if base_revision == target_revision:
             raise ValueError("base_revision and target_revision must differ")
 
+        policy = policy or QualityGatePolicy()
         entries = self.history(
-            project_id, policy_id=policy_id, policy_version=policy_version,
-            limit=2_147_483_647,
+            project_id, policy=policy, limit=2_147_483_647,
         )
         def latest(revision: str) -> QualityHistoryEntry:
             candidates = [item for item in entries if item.revision == revision]
@@ -147,8 +162,9 @@ class QualityHistoryService:
         )
         return RevisionQualityComparison(
             project_id=project_id,
-            policy_id=policy_id,
-            policy_version=policy_version,
+            policy_id=policy.policy_id,
+            policy_version=policy.version,
+            policy=policy,
             base=base,
             target=target,
             pass_rate_delta=target.pass_rate - base.pass_rate,
