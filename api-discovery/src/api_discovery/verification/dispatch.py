@@ -183,8 +183,18 @@ class VerificationDispatchService:
         manifest_bytes = render_manifest(manifest).encode("utf-8")
         run_directory = self._workspace_run_dir(run_id)
         manifest_path = run_directory / "manifest.json"
-        if manifest_path.is_symlink() or manifest_path.exists():
+        if manifest_path.is_symlink() or os.path.lexists(manifest_path):
             raise ValueError("workspace manifest path already exists or is a symlink")
+
+        # Pytest opens --junitxml itself. Validate the destination before any
+        # run record is persisted or executor is invoked; reject every existing
+        # filesystem entry (including dangling symlinks, FIFOs and devices).
+        report_path = run_directory / "junit.xml"
+        if os.path.lexists(report_path):
+            raise ValueError("workspace report path already exists or is a symlink")
+        resolved_report_parent = report_path.parent.resolve(strict=True)
+        if resolved_report_parent != run_directory.resolve(strict=True):
+            raise ValueError("workspace report path escapes run directory")
 
         now = datetime.now(timezone.utc)
         run = VerificationRun(
@@ -247,7 +257,11 @@ class VerificationDispatchService:
             if secret:
                 redacted_stdout = redacted_stdout.replace(secret, "[REDACTED]")
                 redacted_stderr = redacted_stderr.replace(secret, "[REDACTED]")
-        report_path = self._workspace_report_path(run_id)
+        # The report destination was checked before execution. Re-check
+        # after execution before opening it, while O_NOFOLLOW/fstat below
+        # protect the read itself.
+        if report_path.is_symlink():
+            raise ValueError("workspace report path must not be a symlink")
         report_bytes = None
         if report_path.exists():
             if report_path.is_symlink():
