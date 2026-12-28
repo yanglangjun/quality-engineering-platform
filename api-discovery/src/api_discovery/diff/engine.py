@@ -105,29 +105,37 @@ class QualityDiffEngine:
         if not direct:
             return ()
         graph: dict[str, set[tuple[str, str]]] = defaultdict(set)
-        api_keys = {}
+        api_keys: dict[str, str] = {}
+        relation_endpoints: dict[str, tuple[str, str]] = {}
         for snapshot in (base, head):
             for api in snapshot.apis:
                 methods = ",".join(sorted(api.endpoint.http_methods))
-                path = normalize_api_path(api.endpoint.path)
-                api_keys[api.api_id] = f"api:{snapshot.project_id}:{methods}:{path}"
+                key = f"api:{snapshot.project_id}:{methods}:{normalize_api_path(api.endpoint.path)}"
+                api_keys[api.api_id] = key
             for rel in snapshot.relationships:
                 source = api_keys.get(rel.source_ref, f"schema:{snapshot.project_id}:{rel.source_ref}")
                 target = f"schema:{snapshot.project_id}:{rel.target_ref}"
                 graph[source].add((target, rel.relation))
                 graph[target].add((source, rel.relation))
-        found: dict[str, ImpactPath] = {}
-        for changed in sorted(direct):
-            start_ref = changed
+                context = next((item.symbol for item in rel.evidence if item.symbol), "")
+                relation_key = f"relationship:{rel.source_ref}:{rel.relation}:{rel.target_ref}:{context}"
+                relation_endpoints[relation_key] = (source, target)
+
+        starts: set[str] = set()
+        for changed in direct:
             if changed.startswith("field:") or changed.startswith("effective-field:"):
                 parts = changed.split(":")
-                start_ref = f"schema:{parts[1]}:{parts[2]}"
+                if len(parts) >= 4:
+                    starts.add(f"schema:{parts[1]}:{parts[2]}")
             elif changed.startswith("schema:"):
-                start_ref = changed
-            if not start_ref.startswith("schema:"):
-                continue
-            queue = deque([(start_ref, (start_ref,), ())])
-            visited = {start_ref}
+                starts.add(changed)
+            elif changed.startswith("relationship:"):
+                starts.update(relation_endpoints.get(changed, ()))
+
+        found: dict[str, ImpactPath] = {}
+        for start in sorted(starts):
+            queue = deque([(start, (start,), ())])
+            visited = {start}
             while queue:
                 current, path, rels = queue.popleft()
                 for neighbor, relation in sorted(graph.get(current, ())):
