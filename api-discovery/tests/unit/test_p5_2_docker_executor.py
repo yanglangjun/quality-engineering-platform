@@ -69,7 +69,7 @@ def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp
     assert any(part.startswith("/tmp:rw,noexec,nosuid,nodev,size=") for part in argv)
     assert f"type=bind,src={tmp_path.resolve()},dst=/workspace" in argv
     assert not any("docker.sock" in part or "privileged" in part for part in argv)
-    assert "--env" in argv and "MODE=test" in argv
+    assert "--env" in argv and "MODE" in argv and "MODE=test" not in argv
     assert argv[-3:] == ("python", "-c", "print('hello')")
 
 
@@ -115,7 +115,7 @@ def test_execute_runs_container_then_always_removes_it(tmp_path):
     assert cleanup_request.command[:3] == ("docker", "rm", "--force")
     assert run_request.execution_id == "run-123"
     assert cleanup_request.execution_id.endswith("-cleanup")
-    assert run_request.environment == {}
+    assert run_request.environment == {"MODE": "test"}
     assert run_request.timeout_seconds == 60.0
 
 
@@ -170,6 +170,17 @@ def test_workspace_validation_error_returns_structured_error_without_running(tmp
     process = FakeProcessExecutor()
     executor = DockerExecutor(_config(root), process_executor=process)
     result = executor.execute(_request(outside))
+    assert result.status is ExecutionStatus.ERROR
+    assert result.error_type == "ValueError"
+    assert process.requests == []
+
+def test_request_cannot_override_docker_cli_control_environment(tmp_path):
+    process = FakeProcessExecutor()
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    bad = ExecutionRequest(
+        "run-124", ("python", "-V"), str(tmp_path), environment={"PATH": "/attacker"}
+    )
+    result = executor.execute(bad)
     assert result.status is ExecutionStatus.ERROR
     assert result.error_type == "ValueError"
     assert process.requests == []
