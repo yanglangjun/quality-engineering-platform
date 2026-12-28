@@ -18,6 +18,7 @@ from .findings import FindingService
 from .repair_tasks import RepairTaskService
 from .repair_operations import RepairOperationsService, RepairOperationsSummary, RepairTaskOperationalEntry
 from .quality_feedback import QualityFeedbackService, QualityFeedbackTimeline, RevisionQualityFeedback
+from .ci_status import CIQualityGateStatus, QualityGateStatusService
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "FindingEvent", "FindingRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
@@ -30,4 +31,5 @@ __all__ = [
     "QualityHistoryEntry", "QualityHistoryService", "RevisionQualityComparison", "FindingService", "RepairTaskService",
     "RepairOperationsService", "RepairOperationsSummary", "RepairTaskOperationalEntry",
     "QualityFeedbackService", "QualityFeedbackTimeline", "RevisionQualityFeedback",
+    "CIQualityGateStatus", "QualityGateStatusService",
 ]

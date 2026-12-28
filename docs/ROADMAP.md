@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1–P6.8 independently verified and frozen; P6.9 revision quality feedback timeline in progress.**
+**Status: P6.1–P6.9 independently verified and frozen; P6.10 CI quality gate status contract in progress.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -213,7 +213,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.9 — Revision quality feedback timeline
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `dbd48d1211406fd27767c0d8c044775fad2e6117`.**
 
 - Build a deterministic, read-only timeline using the latest quality-gate evaluation per revision for an exact policy snapshot.
 - Join current Finding status/severity and append-only reopen history to each source revision.
@@ -222,6 +222,8 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Keep revisions without a quality-gate evaluation out of the quality trend while retaining their underlying records unchanged.
 
 **Acceptance:** each timeline point is project- and policy-scoped, selects one deterministic latest evaluation per revision, reports current Finding/repair feedback with clearly defined historical semantics, and is a read-only projection over persisted records.
+
+**Acceptance:** PASSED. Independent acceptance confirmed 303 passed, 3 opt-in integration skips, 0 failures; warnings-as-errors, compileall, real Docker (2), and real RuoYi (1) passed. Policy/project isolation, current Finding state, repair provenance, source-revision attribution, and read-only determinism were verified.
 
 ## Cross-cutting requirements
 
@@ -244,3 +246,16 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
 See [Platform Architecture](architecture/PLATFORM_ARCHITECTURE.md), [Quality Execution Architecture](architecture/QUALITY_EXECUTION_ARCHITECTURE.md), and [AI Quality Engineer](architecture/AI_QUALITY_ENGINEER.md).
+
+
+### P6.10 — CI quality gate status contract
+
+**Status: implementation submitted for independent verification.**
+
+- Translate an existing persisted QualityGateEvaluation into a provider-neutral, versioned CI status payload.
+- Map passed to success/exit 0, failed to failure/exit 1, and inconclusive to neutral/exit 2; never collapse inconclusive into success or failure.
+- Require an exact policy snapshot and validate evaluation provenance against its persisted run, project, and revision.
+- Include stable run/evaluation/revision provenance, policy thresholds, outcome counts, pass rate, and decision reasons.
+- Keep status generation read-only and deterministic; do not trigger evaluation, network callbacks, deployment actions, or CI-provider-specific side effects.
+
+**Acceptance:** a CI consumer can map the status contract to its native check/report mechanism without reinterpreting quality policy; missing evaluations and provenance mismatches fail explicitly, and status generation never mutates persisted evidence.
