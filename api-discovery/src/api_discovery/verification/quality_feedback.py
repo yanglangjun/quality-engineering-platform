@@ -141,6 +141,25 @@ class QualityFeedbackService:
         verifications = self._records.list_repair_verifications_for_project(project_id)
         verification_counts: dict[str, dict[str, int]] = {}
         verification_by_id = {item.verification_id: item for item in verifications}
+        for task in tasks:
+            latest = workflow_latest[task.task_id]
+            if latest.fix_id:
+                fix = fixes.get(latest.fix_id)
+                if (
+                    fix is None or fix.task_id != task.task_id
+                    or fix.finding_id != task.finding_id or fix.project_id != project_id
+                    or fix.source_revision != task.revision
+                ):
+                    raise ValueError(f"repair workflow fix provenance is invalid: {task.task_id}")
+            if latest.verification_id:
+                verification = verification_by_id.get(latest.verification_id)
+                if (
+                    verification is None or verification.task_id != task.task_id
+                    or verification.finding_id != task.finding_id
+                    or verification.project_id != project_id
+                    or verification.fix_id != latest.fix_id
+                ):
+                    raise ValueError(f"repair workflow verification provenance is invalid: {task.task_id}")
         for verification in verifications:
             task = task_by_id.get(verification.task_id)
             fix = fixes.get(verification.fix_id)

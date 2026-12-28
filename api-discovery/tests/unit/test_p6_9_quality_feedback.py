@@ -62,7 +62,8 @@ def test_timeline_combines_revision_gate_findings_and_repair_state(tmp_path):
     )
     findings.resolve("feedback-finding", actor="qa", resolution="Fixed")
     findings.reopen("feedback-finding", actor="qa", note="Seen again")
-    RepairTaskService(repo).create_from_finding(
+    repair = RepairTaskService(repo)
+    repair.create_from_finding(
         "feedback-task", "feedback-finding", actor="qa",
         confirmed_facts=("case-1 failed",), acceptance_criteria=("case-1 passes",),
     )
@@ -122,3 +123,41 @@ def test_timeline_does_not_mutate_persisted_records(tmp_path):
     }
     assert before == after
     assert first == second
+
+def test_timeline_tracks_passed_repair_verification_for_source_revision(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    save_quality_run(repo, "feedback-source-run", "rev-source", ["failed"], 1)
+    findings = FindingService(repo)
+    findings.create(
+        "verified-finding", project_id="feedback-project", revision="rev-source",
+        run_id="feedback-source-run", case_id="case-0", title="Failure",
+        description="A case failed", severity="critical", actor="qa",
+    )
+    repair = RepairTaskService(repo)
+    repair.create_from_finding(
+        "verified-task", "verified-finding", actor="qa",
+        confirmed_facts=("case-0 failed",), acceptance_criteria=("case-0 passes",),
+    )
+    repair.claim("verified-task", actor="dev")
+    repair.start("verified-task", actor="dev")
+    repair.update_progress("verified-task", actor="dev", progress_percent=100)
+    repair.link_fix_commit(
+        "verified-task", "verified-fix", commit_sha="a" * 40,
+        fix_revision="rev-fixed", actor="dev", description="Fix regression",
+    )
+    repair.submit_for_review("verified-task", actor="dev")
+    save_quality_run(repo, "feedback-fix-run", "rev-fixed", ["passed"], 2)
+    evaluation = repo.list_gate_evaluations("feedback-fix-run")[0]
+    repair.record_regression_verification(
+        "verified-fix", "verified-evidence", run_id="feedback-fix-run",
+        evaluation_id=evaluation.evaluation_id, actor="qa",
+    )
+    repair.verify_work("verified-task", actor="qa", verification_id="verified-evidence")
+
+    source = next(
+        item for item in QualityFeedbackService(repo).timeline("feedback-project").revisions
+        if item.revision == "rev-source"
+    )
+    assert source.repair_verification_decision_counts == (("passed", 1),)
+    assert source.verified_task_count == 1
+    assert source.repair_task_status_counts == (("verified", 1),)
