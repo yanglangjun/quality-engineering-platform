@@ -101,3 +101,29 @@ def test_scanner_evidence_is_source_relative_and_deterministic(tmp_path):
     assert field.evidence[0].location == "SysUser.java"
     assert field.evidence[0].line_start is not None
     assert field.evidence[0].symbol == "demo.domain.SysUser.userName"
+
+
+def test_scanner_preserves_unicode_annotation_strings_and_getter_json_format(tmp_path):
+    source = """
+package demo.domain;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.constraints.NotBlank;
+
+class GetterFormatDto {
+    private String title;
+    private Date effectiveDate;
+
+    @NotBlank(message = "标题不能为空")
+    public String getTitle() { return title; }
+
+    @JsonFormat(pattern = "yyyy/MM/dd")
+    public Date getEffectiveDate() { return effectiveDate; }
+}
+"""
+    path = tmp_path / "GetterFormatDto.java"
+    path.write_text(source, encoding="utf-8")
+    schema = JavaDtoScanner().scan_file(path, tmp_path)[0]
+    fields = {field.name: field for field in schema.fields}
+
+    assert fields["title"].constraints[0].message == "标题不能为空"
+    assert fields["effectiveDate"].format == "yyyy/MM/dd"
