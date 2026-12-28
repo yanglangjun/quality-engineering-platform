@@ -6,9 +6,9 @@ import math
 import os
 from pathlib import Path
 import re
-import shutil
 import uuid
 from typing import Mapping
+from types import MappingProxyType
 from threading import Event
 
 from .local_process import LocalProcessExecutor
@@ -35,7 +35,7 @@ class DockerExecutionConfig:
             raise ValueError("workspace_root must be a non-empty path without Docker mount separators")
         if not isinstance(self.docker_executable, str) or not self.docker_executable:
             raise ValueError("docker_executable must be non-empty")
-        if not isinstance(self.user, str) or not re.fullmatch(r"[1-9][0-9]*:[0-9]+", self.user):
+        if not isinstance(self.user, str) or not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*", self.user):
             raise ValueError("user must be a numeric non-root UID:GID pair")
         if not isinstance(self.cpus, (int, float)) or isinstance(self.cpus, bool) or not math.isfinite(self.cpus) or self.cpus <= 0:
             raise ValueError("cpus must be finite and positive")
@@ -54,7 +54,7 @@ class DockerExecutionConfig:
             raise ValueError("docker_environment contains variables outside the Docker CLI allowlist")
         if any(not isinstance(k, str) or not isinstance(v, str) or "\x00" in k or "\x00" in v for k, v in env.items()):
             raise ValueError("docker_environment keys and values must be NUL-free strings")
-        object.__setattr__(self, "docker_environment", dict(env))
+        object.__setattr__(self, "docker_environment", MappingProxyType(env))
 
 
 class DockerExecutor:
@@ -70,6 +70,8 @@ class DockerExecutor:
         root = Path(config.workspace_root).resolve(strict=True)
         if not root.is_dir():
             raise NotADirectoryError(str(root))
+        if "," in str(root):
+            raise ValueError("resolved workspace_root cannot contain Docker mount separators")
         self._workspace_root = root
         cli_env = dict(config.docker_environment)
         if "PATH" not in cli_env:
@@ -100,7 +102,7 @@ class DockerExecutor:
             raise ValueError('request environment cannot override Docker CLI control variables')
         c = self._config
         argv = [
-            c.docker_executable, "run", "--name", container_name,
+            c.docker_executable, "run", "--pull=never", "--name", container_name,
             "--network", "none", "--user", c.user,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
             "--read-only", "--cpus", str(c.cpus), "--memory", c.memory,
