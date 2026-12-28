@@ -120,10 +120,13 @@ class JUnitParser:
         diagnostics: list[str] = []
         matches: dict[str, list[ParsedCase]] = {case_id: [] for case_id in case_ids}
         total = 0
+        global_integrity_error = False
         for suite in suites:
             if any(_tag(child) == "error" for child in list(suite)):
                 diagnostics.append("suite-level error element is present")
-            for testcase in _suite_testcases(suite):
+                global_integrity_error = True
+            suite_cases = list(_suite_testcases(suite))
+            for testcase in suite_cases:
                 total += 1
                 if total > MAX_CASES:
                     raise JUnitReportError("JUnit report exceeds the testcase-count limit")
@@ -145,10 +148,8 @@ class JUnitParser:
                 markers = [(child, _tag(child)) for child in list(testcase)
                            if _tag(child) in {"failure", "error", "skipped"}]
                 kinds = [kind for _, kind in markers]
-                message = _text(markers[0][0]) if markers else None
-                trace = markers[0][0].attrib.get("message") if markers else None
-                if trace and len(trace) > MAX_FAILURE_CHARS:
-                    trace = trace[:MAX_FAILURE_CHARS] + "…[truncated]"
+                message = (markers[0][0].attrib.get("message") or _text(markers[0][0])) if markers else None
+                trace = _text(markers[0][0]) if markers else None
                 if len(markers) > 1:
                     outcome = "unknown"
                     diagnostics.append(f"testcase {case_id} has conflicting outcome elements")
@@ -177,12 +178,23 @@ class JUnitParser:
                                         None, f"{run_id}::{case_id}"))
 
         for suite in suites:
-            raw_tests = suite.attrib.get("tests")
-            if raw_tests is not None and (not raw_tests.isdigit() or int(raw_tests) != sum(
-                1 for _ in _suite_testcases(suite)
-            )):
-                diagnostics.append("JUnit suite tests count is inconsistent")
+            suite_cases = list(_suite_testcases(suite))
+            actual_counts = {
+                "tests": len(suite_cases),
+                "failures": sum(any(_tag(child) == "failure" for child in list(case)) for case in suite_cases),
+                "errors": sum(any(_tag(child) == "error" for child in list(case)) for case in suite_cases),
+                "skipped": sum(any(_tag(child) == "skipped" for child in list(case)) for case in suite_cases),
+            }
+            for attr, actual in actual_counts.items():
+                raw = suite.attrib.get(attr)
+                if raw is not None and (not raw.isdigit() or int(raw) != actual):
+                    diagnostics.append(f"JUnit suite {attr} count is inconsistent")
+                    global_integrity_error = True
 
+        if global_integrity_error:
+            cases = [ParsedCase(item.case_id, "unknown", item.duration_seconds,
+                                "JUnit suite integrity is inconsistent", item.traceback,
+                                item.report_identity) for item in cases]
         unique_diagnostics = tuple(dict.fromkeys(diagnostics))
         return JUnitParseResult(tuple(cases), unique_diagnostics, not unique_diagnostics, total)
 
@@ -200,8 +212,11 @@ class VerificationResultReconciliationService:
 
     def _read_artifact(self, artifact: ArtifactRecord) -> bytes:
         target = self._artifact_root / artifact.relative_path
-        if target.is_symlink():
-            raise JUnitReportError("JUnit artifact must not be a symlink")
+        current = self._artifact_root
+        for part in Path(artifact.relative_path).parts:
+            current = current / part
+            if current.is_symlink():
+                raise JUnitReportError("JUnit artifact path must not contain symlinks")
         resolved = target.resolve(strict=True)
         if self._artifact_root not in resolved.parents:
             raise JUnitReportError("JUnit artifact path escapes artifact root")
