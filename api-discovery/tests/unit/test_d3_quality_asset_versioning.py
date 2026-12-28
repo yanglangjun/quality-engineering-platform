@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
+import json
 
 import pytest
 
 from api_discovery.diff.engine import QualityDiffEngine
 from api_discovery.models import (ApiAsset, ApiEndpoint, ApiOperation, ApiSource, Evidence,
-    FieldSchema, ObjectSchema, SchemaRelationship, TypeReference, ValidationConstraint)
+    FieldSchema, ObjectSchema, SchemaDiagnostic, SchemaRelationship, TypeReference, ValidationConstraint)
 from api_discovery.models.relationships import EffectiveObjectSchema
 from api_discovery.versioning.json_repository import JsonQualityAssetRepository
 from api_discovery.versioning.models import ProjectRevision
@@ -191,3 +192,47 @@ def test_base_field_change_impacts_inherited_dto_and_its_api():
     indirect = {item.asset_key for item in diff.impacts if not item.direct}
     assert "schema:demo:demo.User" in indirect
     assert "api:demo:GET:/users" in indirect
+
+
+
+def test_snapshot_loader_rejects_tampered_asset_payload(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    repository = JsonQualityAssetRepository(tmp_path / "assets")
+    directory = repository.save_snapshot(snapshot)
+    payload_path = directory / "schemas.json"
+    payload = json.loads(payload_path.read_text(encoding="utf-8"))
+    payload[0]["description"] = "TAMPERED"
+    payload_path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="payload integrity"):
+        repository.load_snapshot(snapshot.snapshot_id)
+
+
+def test_diff_detects_effective_schema_diagnostic_changes():
+    builder = QualityAssetSnapshotBuilder()
+    schema = ObjectSchema("demo.Child")
+    before_view = EffectiveObjectSchema("demo.Child", ())
+    after_view = EffectiveObjectSchema("demo.Child", (), (
+        SchemaDiagnostic("PARENT_SCHEMA_NOT_FOUND", "Missing parent", "demo.Parent"),
+    ))
+    before = builder.build(_revision(), apis=(), schemas=(schema,),
+        effective_schemas=(before_view,), relationships=())
+    after = builder.build(_revision("b" * 40), apis=(), schemas=(schema,),
+        effective_schemas=(after_view,), relationships=())
+    diff = QualityDiffEngine().compare(before, after)
+    assert any(item.asset_key == "effective:demo:demo.Child" for item in diff.changes)
+
+
+def test_unresolved_relationship_does_not_create_phantom_impact_nodes():
+    builder = QualityAssetSnapshotBuilder()
+    before_field = FieldSchema("role", "Role")
+    after_field = FieldSchema("role", "String")
+    before_schema = ObjectSchema("demo.User", (before_field,))
+    after_schema = ObjectSchema("demo.User", (after_field,))
+    unresolved = SchemaRelationship("demo.User", "Role", "unresolved_type")
+    before = builder.build(_revision(), apis=(), schemas=(before_schema,),
+        effective_schemas=(), relationships=(unresolved,))
+    after = builder.build(_revision("b" * 40), apis=(), schemas=(after_schema,),
+        effective_schemas=(), relationships=(unresolved,))
+    diff = QualityDiffEngine().compare(before, after)
+    assert not any("demo:Role" in item.asset_key or "demo:Role" in item.path
+                   for item in diff.impacts)
