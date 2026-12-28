@@ -275,8 +275,16 @@ def test_reconciliation_rejects_symlinked_artifact_path(tmp_path):
     assert run.status == "error"
     assert {item.outcome for item in repo.list_case_results("run-1")} == {"unknown"}
 
-def test_parser_rejects_utf16_encoded_dtd_entity_payload():
-    payload = '<!DOCTYPE testsuite [<!ENTITY x "expanded">]><testsuite>&x;</testsuite>'.encode("utf-16")
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"])
+def test_parser_rejects_non_utf8_encoded_dtd_entity_payload(encoding):
+    payload = '<!DOCTYPE testsuite [<!ENTITY x "expanded">]><testsuite>&x;</testsuite>'.encode(encoding)
+    with pytest.raises(JUnitReportError, match="UTF-8"):
+        parser().parse(payload, run_id="run-1", case_ids=("case-1",))
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_parser_rejects_bomless_utf16_even_without_entity_declarations(encoding):
+    payload = '<testsuite><testcase name="test[run-1::case-1]"/></testsuite>'.encode(encoding)
     with pytest.raises(JUnitReportError, match="UTF-8"):
         parser().parse(payload, run_id="run-1", case_ids=("case-1",))
 
