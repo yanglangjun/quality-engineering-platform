@@ -209,3 +209,55 @@ def test_report_counts_must_match_persisted_case_results(tmp_path):
     report = TestReport("report-1", "run-1", "artifact-1", "1.0", {"passed": 2})
     with pytest.raises(ValueError, match="do not reconcile"):
         repo.save_report(report)
+
+
+def test_duplicate_case_result_is_rejected_even_with_different_result_id(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    repo.save_run(run())
+    repo.save_case_result(TestCaseResult("result-a", "run-1", "case-1", "passed"))
+    with pytest.raises(VerificationRecordConflictError, match="already exists"):
+        repo.save_case_result(TestCaseResult("result-b", "run-1", "case-1", "failed"))
+
+
+def test_report_reconciliation_requires_exact_selected_case_set(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    repo.save_run(run())
+    repo.save_artifact(artifact())
+    repo.save_case_result(TestCaseResult("result-a", "run-1", "case-1", "passed"))
+    repo.save_case_result(TestCaseResult("result-b", "run-1", "case-2", "failed"))
+    # Counts match, but a duplicated case identity must not be able to stand in
+    # for the missing selected case. The public API rejects the duplicate first.
+    with pytest.raises(VerificationRecordConflictError):
+        repo.save_case_result(TestCaseResult("result-c", "run-1", "case-1", "failed"))
+    report = TestReport("report-1", "run-1", "artifact-1", "1.0",
+                        {"passed": 1, "failed": 1})
+    assert repo.save_report(report).exists()
+
+
+@pytest.mark.parametrize("bad", ["abc", b"abc", 123])
+def test_string_collections_reject_non_iterable_string_values(bad):
+    with pytest.raises(ValueError, match="iterable of strings"):
+        run(case_ids=bad)
+
+
+def test_execution_command_rejects_bare_string():
+    with pytest.raises(ValueError, match="iterable of strings"):
+        execution(command="pytest")
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), True])
+def test_execution_duration_must_be_finite_non_boolean_number(bad):
+    with pytest.raises(ValueError, match="finite non-negative"):
+        execution(duration_seconds=bad)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), True])
+def test_case_result_duration_must_be_finite_non_boolean_number(bad):
+    with pytest.raises(ValueError, match="finite non-negative"):
+        TestCaseResult("result-x", "run-1", "case-1", "passed", duration_seconds=bad)
+
+
+@pytest.mark.parametrize("bad", [True, False, 0.0, "0"])
+def test_execution_exit_code_must_be_integer_not_boolean(bad):
+    with pytest.raises(ValueError, match="exit_code"):
+        execution(exit_code=bad)
