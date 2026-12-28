@@ -126,8 +126,10 @@ def test_nonzero_process_is_persisted_and_run_is_not_marked_passed(tmp_path):
         run_id="run-failed", project_id="project-1", revision="abc123",
         case_ids=("case-1",), policy=_policy(),
     )
-    assert result.run.status == "error"
-    assert result.run.finished_at is not None
+    # A non-zero pytest exit may represent assertion failures. The run
+    # remains open until JUnit reconciliation records case outcomes.
+    assert result.run.status == "running"
+    assert result.run.finished_at is None
     assert result.run.execution_id == "run-failed-execution"
     assert records.load_execution("run-failed-execution").exit_code == 2
 
