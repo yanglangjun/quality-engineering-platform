@@ -12,6 +12,7 @@ STATE_DIR="$(git rev-parse --git-path qe-verification)"
 mkdir -p "$STATE_DIR"
 BASELINE_FILE="$STATE_DIR/last-verified-commit"
 RUN_FILE="$STATE_DIR/current-run"
+STATUS_FILE="$STATE_DIR/test-status"
 BASELINE_SHA=""
 if [[ -f "$BASELINE_FILE" ]]; then
   BASELINE_SHA="$(tr -d '[:space:]' < "$BASELINE_FILE")"
@@ -19,6 +20,10 @@ if [[ -f "$BASELINE_FILE" ]]; then
   if ! git merge-base --is-ancestor "$BASELINE_SHA" "$TARGET_SHA"; then echo "BLOCKED: saved baseline is not an ancestor of HEAD. Manual review required." >&2; exit 11; fi
 fi
 { printf 'TARGET_SHA=%q\n' "$TARGET_SHA"; printf 'BASELINE_SHA=%q\n' "$BASELINE_SHA"; printf 'BRANCH=%q\n' "$BRANCH"; } > "$RUN_FILE"
+# Reset test evidence for every preflight and bind it to this exact target.
+STATUS_TMP="$STATUS_FILE.tmp.$"
+{ printf 'STATUS_TARGET_SHA=%q\n' "$TARGET_SHA"; printf 'TEST_EXIT=%q\n' "NOT_RUN"; } > "$STATUS_TMP"
+mv "$STATUS_TMP" "$STATUS_FILE"
 echo
 echo "VERIFICATION_TARGET=$TARGET_SHA"
 if [[ -n "$BASELINE_SHA" ]]; then echo "CHANGES_SINCE_BASELINE:"; git diff --name-status "$BASELINE_SHA" "$TARGET_SHA"; else echo "NO_VERIFIED_BASELINE: first run will execute the full available test suite."; echo "CHANGES_IN_LATEST_COMMIT:"; git diff-tree --no-commit-id --name-status -r "$TARGET_SHA"; fi

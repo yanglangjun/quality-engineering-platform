@@ -22,8 +22,13 @@ fi
 source "$RUN_FILE"
 
 CURRENT_SHA="$(git rev-parse HEAD)"
+STATUS_TARGET_SHA=""
 TEST_EXIT="NOT_RUN"
-if [[ -f "$STATUS_FILE" ]]; then TEST_EXIT="$(cat "$STATUS_FILE")"; fi
+if [[ -f "$STATUS_FILE" ]]; then
+  # Generated locally by preflight.sh/run-tests.sh.
+  # shellcheck disable=SC1090
+  source "$STATUS_FILE"
+fi
 
 ARTIFACT_DIR="${TMPDIR:-/tmp}/qe-verification/$TARGET_SHA"
 REPORT="$ARTIFACT_DIR/verification-report.md"
@@ -35,6 +40,8 @@ if [[ -n "$WORKTREE_STATUS" ]]; then WORKTREE_CLEAN="no"; fi
 
 if [[ "$CURRENT_SHA" != "$TARGET_SHA" ]]; then
   FINAL_RESULT="BLOCKED: HEAD changed during verification"
+elif [[ "$STATUS_TARGET_SHA" != "$TARGET_SHA" ]]; then
+  FINAL_RESULT="NOT PASSED: test evidence is missing or belongs to another commit"
 elif [[ "$TEST_EXIT" != "0" ]]; then
   FINAL_RESULT="NOT PASSED: tests failed or were not run"
 elif [[ "$WORKTREE_CLEAN" != "yes" ]]; then
@@ -50,6 +57,7 @@ fi
   printf '%s\n' "- Commit SHA: \`$TARGET_SHA\`"
   printf '%s\n' "- Current HEAD: \`$CURRENT_SHA\`"
   printf '%s\n' "- Previous verified baseline: ${BASELINE_SHA:-not established}"
+  printf '%s\n' "- Test evidence target SHA: ${STATUS_TARGET_SHA:-missing}"
   printf '%s\n' "- Test exit code: $TEST_EXIT"
   printf '%s\n' "- Worktree clean after validation: $WORKTREE_CLEAN"
   printf '%s\n' "- Artifact directory: \`$ARTIFACT_DIR\`" ""
