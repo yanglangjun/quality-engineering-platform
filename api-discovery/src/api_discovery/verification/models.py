@@ -157,8 +157,8 @@ class TestCaseResult:
             _id(getattr(self, name), name)
         if self.outcome not in _OUTCOMES:
             raise ValueError(f"unsupported case outcome: {self.outcome}")
-        if self.duration_seconds < 0:
-            raise ValueError("duration_seconds must be non-negative")
+        if isinstance(self.duration_seconds, bool) or not isinstance(self.duration_seconds, (int, float)) or not math.isfinite(self.duration_seconds) or self.duration_seconds < 0:
+            raise ValueError("duration_seconds must be a finite non-negative number")
         if self.report_identity is not None and not self.report_identity.strip():
             raise ValueError("report_identity must not be empty")
 
