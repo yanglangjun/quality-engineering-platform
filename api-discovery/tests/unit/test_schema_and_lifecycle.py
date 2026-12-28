@@ -28,7 +28,10 @@ def test_object_schema_round_trips_through_json_compatible_dict():
                 name="userName",
                 data_type="string",
                 required=True,
-                constraints=(ValidationConstraint("NotBlank", evidence=(evidence,)),),
+                constraints=(
+                    ValidationConstraint("NotBlank", evidence=(evidence,)),
+                    ValidationConstraint("Size", groups=("Default", "Create"), evidence=(evidence,)),
+                ),
                 evidence=(evidence,),
             ),
         ),
