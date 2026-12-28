@@ -24,7 +24,7 @@ if [[ "$CURRENT_SHA" != "$TARGET_SHA" ]]; then
   exit 11
 fi
 
-ARTIFACT_DIR="\${TMPDIR:-/tmp}/qe-verification/$TARGET_SHA"
+ARTIFACT_DIR="${TMPDIR:-/tmp}/qe-verification/$TARGET_SHA"
 mkdir -p "$ARTIFACT_DIR"
 LOG_FILE="$ARTIFACT_DIR/pytest.log"
 STATUS_FILE="$STATE_DIR/test-status"
@@ -69,7 +69,7 @@ echo "Artifacts: $ARTIFACT_DIR"
 echo "Running quality-engine test suite..."
 set +e
 (cd "$BACKEND_DIR" && "$PYTHON" -m pytest -v) 2>&1 | tee "$LOG_FILE"
-TEST_EXIT=\${PIPESTATUS[0]}
+TEST_EXIT=${PIPESTATUS[0]}
 set -e
 printf '%s\n' "$TEST_EXIT" > "$STATUS_FILE"
 echo
