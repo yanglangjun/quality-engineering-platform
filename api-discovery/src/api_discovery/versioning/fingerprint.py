@@ -26,6 +26,13 @@ def to_primitive(value: Any) -> Any:
     return value
 
 
+def normalize_api_path(path: str) -> str:
+    """Collapse duplicate separators while preserving an explicit trailing slash."""
+    trailing = path.endswith("/") and path != "/"
+    normalized = "/" + "/".join(part for part in path.split("/") if part)
+    return normalized + "/" if trailing else normalized
+
+
 def semantic_value(value: Any) -> Any:
     """Remove provenance-only evidence and normalize semantically unordered collections."""
     raw = to_primitive(value)
