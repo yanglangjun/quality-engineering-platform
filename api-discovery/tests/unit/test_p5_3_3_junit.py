@@ -274,3 +274,8 @@ def test_reconciliation_rejects_symlinked_artifact_path(tmp_path):
     )
     assert run.status == "error"
     assert {item.outcome for item in repo.list_case_results("run-1")} == {"unknown"}
+
+def test_parser_rejects_utf16_encoded_dtd_entity_payload():
+    payload = '<!DOCTYPE testsuite [<!ENTITY x "expanded">]><testsuite>&x;</testsuite>'.encode("utf-16")
+    with pytest.raises(JUnitReportError, match="UTF-8"):
+        parser().parse(payload, run_id="run-1", case_ids=("case-1",))
