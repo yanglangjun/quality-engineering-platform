@@ -176,6 +176,17 @@ class DockerExecutor:
                 except FileNotFoundError:
                     pass
 
+        if result.status is ExecutionStatus.FAILED and result.exit_code in {125, 126, 127}:
+            result = ExecutionResult(
+                execution_id=result.execution_id, status=ExecutionStatus.ERROR,
+                started_at=result.started_at, finished_at=result.finished_at,
+                duration_seconds=result.duration_seconds, stdout=result.stdout,
+                stderr=result.stderr, stdout_truncated=result.stdout_truncated,
+                stderr_truncated=result.stderr_truncated,
+                error_type="DockerExecutionError",
+                error_message=result.stderr.strip() or f"Docker CLI exited with status {result.exit_code}",
+            )
+
         cleanup = self._process.execute(
             ExecutionRequest(
                 execution_id=f"{container_name}-cleanup",
