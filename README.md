@@ -113,6 +113,8 @@ The command writes the versioned JSON payload to stdout and returns exit code 0 
 
 Each functional product slice is verified against its exact commit. The repository's external developer verification workflow is read-only and validates platform development commits; it is not the product execution engine. Product acceptance additionally requires real browser workflows connected to the platform APIs, relevant backend tests, and real integration checks where applicable.
 
+The development verification cadence is layered: run the L1 quick check for each code commit, execute relevant L2 integration profiles at coherent batch boundaries, and reserve L3 independent Claude Code acceptance for complete product slices and high-risk changes. See [Development Verification Strategy](docs/development/VERIFICATION_STRATEGY.md).
+
 See:
 - [Platform architecture](docs/architecture/PLATFORM_ARCHITECTURE.md)
 - [Quality execution architecture](docs/architecture/QUALITY_EXECUTION_ARCHITECTURE.md)
