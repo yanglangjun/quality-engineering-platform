@@ -1,0 +1,103 @@
+from pathlib import Path
+
+from api_discovery.adapters.java import JavaDtoScanner
+
+BASE = """
+package demo.domain;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.*;
+
+class BaseEntity {
+    @JsonIgnore
+    private String searchValue;
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private Date createTime;
+    private String remark;
+}
+
+class SysUser extends BaseEntity {
+    private Long userId;
+    private String userName;
+    private String password;
+    private Date loginDate;
+    private List<SysRole> roles;
+    private Long[] roleIds;
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    private Map<String, Object> params;
+
+    @NotBlank
+    @Size(min = 0, max = 30)
+    public String getUserName() { return userName; }
+
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    public String getPassword() { return password; }
+}
+"""
+
+
+def write_source(tmp_path: Path) -> Path:
+    path = tmp_path / "SysUser.java"
+    path.write_text(BASE)
+    return path
+
+
+def test_scanner_discovers_declared_fields_and_parent_reference(tmp_path):
+    path = write_source(tmp_path)
+    schemas = JavaDtoScanner().scan_file(path, tmp_path)
+    by_name = {schema.name: schema for schema in schemas}
+    user = by_name["demo.domain.SysUser"]
+    base = by_name["demo.domain.BaseEntity"]
+
+    assert len(user.fields) == 7
+    assert len(base.fields) == 3
+    assert user.parent_schema_refs == ("demo.domain.BaseEntity",)
+    assert all(field.declaring_schema_ref == user.name for field in user.fields)
+    assert {field.name for field in user.fields}.isdisjoint({field.name for field in base.fields})
+
+
+def test_scanner_extracts_getter_validation_and_json_direction(tmp_path):
+    schemas = JavaDtoScanner().scan_file(write_source(tmp_path), tmp_path)
+    user = next(schema for schema in schemas if schema.name.endswith(".SysUser"))
+    fields = {field.name: field for field in user.fields}
+
+    assert {constraint.name for constraint in fields["userName"].constraints} == {"NotBlank", "Size"}
+    size = next(item for item in fields["userName"].constraints if item.name == "Size")
+    assert size.value == {"min": 0, "max": 30}
+    assert all(item.evidence[0].extraction_method == "tree_sitter_java_getter_annotation"
+               for item in fields["userName"].constraints)
+    assert fields["password"].json_input is True
+    assert fields["password"].json_output is False
+    assert fields["password"].write_only is True
+
+
+def test_scanner_preserves_field_level_jackson_metadata_and_generic_types(tmp_path):
+    schemas = JavaDtoScanner().scan_file(write_source(tmp_path), tmp_path)
+    by_name = {schema.name.rsplit(".", 1)[-1]: schema for schema in schemas}
+    base = {field.name: field for field in by_name["BaseEntity"].fields}
+    user = {field.name: field for field in by_name["SysUser"].fields}
+
+    assert base["searchValue"].json_input is False
+    assert base["searchValue"].json_output is False
+    assert base["createTime"].format == "yyyy-MM-dd HH:mm:ss"
+    assert user["params"].json_inclusion.endswith("NON_EMPTY")
+    assert user["roles"].type_ref.kind == "parameterized"
+    assert user["roles"].type_ref.arguments[0].name == "SysRole"
+    assert user["roleIds"].type_ref.kind == "array"
+    assert user["roleIds"].type_ref.component_type.name == "Long"
+
+
+def test_scanner_evidence_is_source_relative_and_deterministic(tmp_path):
+    path = write_source(tmp_path)
+    scanner = JavaDtoScanner()
+    first = scanner.scan_file(path, tmp_path)
+    second = scanner.scan_file(path, tmp_path)
+
+    assert first == second
+    user = next(schema for schema in first if schema.name.endswith(".SysUser"))
+    field = next(item for item in user.fields if item.name == "userName")
+    assert field.evidence[0].location == "SysUser.java"
+    assert field.evidence[0].line_start is not None
+    assert field.evidence[0].symbol == "demo.domain.SysUser.userName"
