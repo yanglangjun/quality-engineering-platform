@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import time
 import uuid
 from typing import Mapping
 from types import MappingProxyType
@@ -126,10 +127,58 @@ class DockerExecutor:
         argv.extend([c.image, *request.command])
         return tuple(argv)
 
+    def _cleanup_container(self, container_name: str) -> ExecutionResult | None:
+        from datetime import datetime, timezone
+        deadline = time.monotonic() + self._config.cleanup_timeout_seconds
+        quiet_since = None
+        last_result = None
+        saw_container = False
+        while time.monotonic() < deadline:
+            inspect = self._process.execute(ExecutionRequest(
+                execution_id=f'{container_name}-inspect',
+                command=(self._config.docker_executable, 'container', 'inspect', container_name),
+                working_directory=str(self._workspace_root),
+                timeout_seconds=min(2.0, max(0.1, deadline - time.monotonic())),
+                environment=dict(self._config.docker_environment), output_limit_bytes=16_384,
+            ))
+            last_result = inspect
+            if inspect.status is ExecutionStatus.SUCCEEDED:
+                saw_container = True
+                quiet_since = None
+                last_result = self._process.execute(ExecutionRequest(
+                    execution_id=f'{container_name}-rm',
+                    command=(self._config.docker_executable, 'rm', '--force', container_name),
+                    working_directory=str(self._workspace_root),
+                    timeout_seconds=min(2.0, max(0.1, deadline - time.monotonic())),
+                    environment=dict(self._config.docker_environment), output_limit_bytes=16_384,
+                ))
+                time.sleep(0.05)
+                continue
+            diagnostic = (inspect.stderr + ' ' + inspect.stdout).lower()
+            absent = inspect.status is ExecutionStatus.FAILED and ('no such' in diagnostic or 'not found' in diagnostic)
+            if not absent:
+                return inspect
+            if quiet_since is None:
+                quiet_since = time.monotonic()
+            quiet_required = 0.5 if saw_container else min(1.0, self._config.cleanup_timeout_seconds / 2)
+            if time.monotonic() - quiet_since >= quiet_required:
+                return None
+            time.sleep(0.1)
+        now = datetime.now(timezone.utc)
+        return ExecutionResult(
+            execution_id=f'{container_name}-cleanup', status=ExecutionStatus.ERROR,
+            started_at=last_result.started_at if last_result else now,
+            finished_at=last_result.finished_at if last_result else now,
+            duration_seconds=last_result.duration_seconds if last_result else 0.0,
+            error_type='ContainerCleanupTimeout', error_message='container absence was not confirmed before cleanup deadline',
+            stderr=last_result.stderr if last_result else '', stdout=last_result.stdout if last_result else '',
+        )
     def execute(self, request: ExecutionRequest, *, cancel_event: Event | None = None) -> ExecutionResult:
         container_name = self._container_name(request.execution_id)
         environment_file = None
         try:
+            if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) for key in request.environment):
+                raise ValueError("container environment keys must be valid shell-style identifiers")
             if any("\n" in value or "\r" in value for value in request.environment.values()):
                 raise ValueError("container environment values cannot contain newlines")
             if request.environment:
@@ -190,24 +239,24 @@ class DockerExecutor:
                 error_message=result.stderr.strip() or f"Docker CLI exited with status {result.exit_code}",
             )
 
-        cleanup = self._process.execute(
-            ExecutionRequest(
-                execution_id=f"{container_name}-cleanup",
-                command=(self._config.docker_executable, "rm", "--force", container_name),
-                working_directory=str(self._workspace_root),
-                timeout_seconds=self._config.cleanup_timeout_seconds,
-                environment=dict(self._config.docker_environment), output_limit_bytes=16_384,
-            )
-        )
-        if cleanup.status is not ExecutionStatus.SUCCEEDED:
-            if result.status in (ExecutionStatus.SUCCEEDED, ExecutionStatus.FAILED):
+        cleanup = self._cleanup_container(container_name)
+        if cleanup is not None:
+            detail = cleanup.error_message or cleanup.stderr or cleanup.stdout or cleanup.status.value
+            if result.status is ExecutionStatus.SUCCEEDED:
                 return ExecutionResult(
                     execution_id=result.execution_id, status=ExecutionStatus.ERROR,
                     started_at=result.started_at, finished_at=max(result.finished_at, cleanup.finished_at),
                     duration_seconds=result.duration_seconds + cleanup.duration_seconds,
                     stdout=result.stdout, stderr=result.stderr,
                     stdout_truncated=result.stdout_truncated, stderr_truncated=result.stderr_truncated,
-                    error_type="ContainerCleanupError",
-                    error_message=f"Container cleanup failed ({cleanup.status.value}): {cleanup.error_message or cleanup.stderr or cleanup.stdout}",
+                    error_type='ContainerCleanupError', error_message=f'Container cleanup could not be confirmed: {detail}',
                 )
+            return ExecutionResult(
+                execution_id=result.execution_id, status=result.status,
+                started_at=result.started_at, finished_at=max(result.finished_at, cleanup.finished_at),
+                duration_seconds=result.duration_seconds + cleanup.duration_seconds,
+                exit_code=result.exit_code, stdout=result.stdout, stderr=result.stderr,
+                stdout_truncated=result.stdout_truncated, stderr_truncated=result.stderr_truncated,
+                error_type='ContainerCleanupError', error_message=f'Container cleanup could not be confirmed: {detail}',
+            )
         return result
