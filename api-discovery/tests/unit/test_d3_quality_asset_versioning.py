@@ -147,3 +147,47 @@ def test_api_contract_change_is_reported_as_modified():
     change = next(item for item in diff.changes if item.asset_type == "api")
     assert change.change_type == "modified"
     assert any(item.path.endswith("/operation/name") for item in change.details)
+
+
+def test_validation_and_jackson_contract_changes_are_detected():
+    before_field = FieldSchema("createdAt", "String", required=False, json_output=True,
+        format="date", constraints=(ValidationConstraint("NotNull"),))
+    after_field = FieldSchema("createdAt", "String", required=True, json_output=False,
+        format="date-time", constraints=(ValidationConstraint("NotBlank"),))
+    builder = QualityAssetSnapshotBuilder()
+    before_schema = ObjectSchema("demo.Event", (before_field,))
+    after_schema = ObjectSchema("demo.Event", (after_field,))
+    before = builder.build(_revision(), apis=(), schemas=(before_schema,),
+        effective_schemas=(EffectiveObjectSchema("demo.Event", (before_field,)),), relationships=())
+    after = builder.build(_revision("b" * 40), apis=(), schemas=(after_schema,),
+        effective_schemas=(EffectiveObjectSchema("demo.Event", (after_field,)),), relationships=())
+    diff = QualityDiffEngine().compare(before, after)
+    change = next(item for item in diff.changes if item.asset_key == "field:demo:demo.Event:createdAt")
+    paths = {item.path for item in change.details}
+    assert any(path.endswith("/required") for path in paths)
+    assert any(path.endswith("/format") for path in paths)
+    assert any(path.endswith("/json_output") for path in paths)
+    assert any(path.endswith("/constraints") for path in paths)
+
+
+def test_base_field_change_impacts_inherited_dto_and_its_api():
+    builder = QualityAssetSnapshotBuilder()
+    api = ApiAsset("api-user", "demo", ApiEndpoint("/users", ("GET",)),
+        ApiOperation("getUser"), ApiSource("java", "mvc", "scanner"))
+    base_before = ObjectSchema("demo.Base", (FieldSchema("createdAt", "String"),))
+    base_after = ObjectSchema("demo.Base", (FieldSchema("createdAt", "Long"),))
+    user = ObjectSchema("demo.User", parent_schema_refs=("demo.Base",))
+    api_rel = SchemaRelationship("api-user", "demo.User", "api_response")
+    inheritance = SchemaRelationship("demo.User", "demo.Base", "inherits")
+    before = builder.build(_revision(), apis=(api,), schemas=(base_before, user),
+        effective_schemas=(EffectiveObjectSchema("demo.Base", base_before.fields),
+                           EffectiveObjectSchema("demo.User", base_before.fields)),
+        relationships=(api_rel, inheritance))
+    after = builder.build(_revision("b" * 40), apis=(api,), schemas=(base_after, user),
+        effective_schemas=(EffectiveObjectSchema("demo.Base", base_after.fields),
+                           EffectiveObjectSchema("demo.User", base_after.fields)),
+        relationships=(api_rel, inheritance))
+    diff = QualityDiffEngine().compare(before, after)
+    indirect = {item.asset_key for item in diff.impacts if not item.direct}
+    assert "schema:demo:demo.User" in indirect
+    assert "api:demo:GET:/users" in indirect
