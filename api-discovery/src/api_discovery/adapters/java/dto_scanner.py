@@ -381,8 +381,13 @@ class JavaDtoScanner:
                         ) for e in a.evidence)
                     ) for a in field.annotations), diagnostics=field.diagnostics,
                 ))
+            normalized_class_annotations = tuple(SchemaAnnotation(
+                item.name, item.attributes, item.target, tuple(Evidence(
+                    e.source_type, relative, e.extraction_method, e.line_start, e.line_end, e.symbol, e.excerpt
+                ) for e in item.evidence)
+            ) for item in class_annotations)
             results.append(ObjectSchema(
                 name=class_ref, fields=tuple(normalized_fields), parent_schema_refs=tuple(parent_refs),
-                evidence=(class_evidence,), annotations=tuple(class_annotations),
+                evidence=(class_evidence,), annotations=normalized_class_annotations,
             ))
         return results
