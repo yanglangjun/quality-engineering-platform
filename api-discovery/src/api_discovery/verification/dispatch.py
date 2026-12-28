@@ -196,9 +196,14 @@ class VerificationDispatchService:
         manifest_bytes = render_manifest(manifest).encode("utf-8")
         run_directory = self._workspace_run_dir(run_id)
         manifest_path = run_directory / "manifest.json"
-        if manifest_path.is_symlink():
-            raise ValueError("workspace manifest path must not be a symlink")
-        manifest_path.write_bytes(manifest_bytes)
+        if manifest_path.is_symlink() or manifest_path.exists():
+            raise ValueError("workspace manifest path already exists or is a symlink")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(manifest_path, flags, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(manifest_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
         # The artifact copy is retained for audit; the workspace copy is the runner input.
 
         environment = {
