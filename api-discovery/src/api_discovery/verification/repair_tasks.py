@@ -62,7 +62,6 @@ class RepairTaskService:
         evaluation_id: str, actor: str, note: str = "",
     ) -> RepairVerificationRecord:
         fix = self._records.load_fix_commit(fix_id)
-        run = self._records.load_run(run_id)
         evaluation = self._records.load_gate_evaluation(evaluation_id)
         record = RepairVerificationRecord(
             verification_id=verification_id, fix_id=fix.fix_id,

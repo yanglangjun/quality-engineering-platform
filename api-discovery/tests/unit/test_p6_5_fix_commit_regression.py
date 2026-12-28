@@ -5,7 +5,7 @@ import pytest
 
 from api_discovery.verification import (
     ArtifactRecord, FindingService, JsonVerificationRepository, QualityGateService,
-    RepairTaskService, TestCaseResult, TestReport, VerificationRun,
+    RepairTaskService, RepairVerificationRecord, TestCaseResult, TestReport, VerificationRun,
 )
 from api_discovery.verification.repository import VerificationRecordConflictError
 
@@ -157,7 +157,7 @@ def test_regression_verification_rejects_wrong_revision_and_unmatched_evaluation
     right_eval = _gate_run(repo, run_id="right-run")
     with pytest.raises(ValueError, match="evaluation"):
         repo.save_repair_verification(
-            __import__("api_discovery.verification.models", fromlist=["RepairVerificationRecord"]).RepairVerificationRecord(
+            RepairVerificationRecord(
                 verification_id="mismatched-evaluation", fix_id=fix.fix_id,
                 task_id=fix.task_id, finding_id=fix.finding_id,
                 project_id=fix.project_id, source_revision=fix.source_revision,
