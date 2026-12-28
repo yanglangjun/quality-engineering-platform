@@ -35,7 +35,12 @@ class ExecutionRequest:
     def __post_init__(self) -> None:
         if not isinstance(self.execution_id, str) or not _ID_PATTERN.fullmatch(self.execution_id):
             raise ValueError("execution_id must be 1-128 safe ASCII identifier characters")
-        command = tuple(self.command)
+        if isinstance(self.command, (str, bytes)):
+            raise ValueError("command must be an argument sequence, not a string")
+        try:
+            command = tuple(self.command)
+        except TypeError as exc:
+            raise ValueError("command must be an argument sequence") from exc
         if not command or any(not isinstance(part, str) or not part or "\x00" in part for part in command):
             raise ValueError("command must be a non-empty argument vector of non-empty strings without NUL")
         object.__setattr__(self, "command", command)
@@ -70,10 +75,19 @@ class ExecutionResult:
     error_message: str | None = None
 
     def __post_init__(self) -> None:
+        if not isinstance(self.status, ExecutionStatus):
+            raise ValueError("status must be an ExecutionStatus")
+        for name, value in (("started_at", self.started_at), ("finished_at", self.finished_at)):
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"{name} must be timezone-aware")
         if self.finished_at < self.started_at:
             raise ValueError("finished_at cannot precede started_at")
-        if not math.isfinite(self.duration_seconds) or self.duration_seconds < 0:
+        if not isinstance(self.duration_seconds, (int, float)) or isinstance(self.duration_seconds, bool) or not math.isfinite(self.duration_seconds) or self.duration_seconds < 0:
             raise ValueError("duration_seconds must be finite and non-negative")
+        if self.status is ExecutionStatus.SUCCEEDED and self.exit_code != 0:
+            raise ValueError("succeeded execution must have exit_code 0")
+        if self.status is ExecutionStatus.FAILED and (not isinstance(self.exit_code, int) or isinstance(self.exit_code, bool) or self.exit_code == 0):
+            raise ValueError("failed execution must have a non-zero integer exit_code")
         if self.status in (ExecutionStatus.TIMED_OUT, ExecutionStatus.CANCELLED, ExecutionStatus.ERROR) and self.exit_code is not None:
             raise ValueError("exit_code must be absent when execution did not complete normally")
 
