@@ -79,6 +79,9 @@ class DockerExecutor:
         root = Path(config.workspace_root).resolve(strict=True)
         if not root.is_dir():
             raise NotADirectoryError(str(root))
+        home = Path.home().resolve()
+        if root == home or root in home.parents:
+            raise ValueError("workspace_root must not be the host home directory or one of its ancestors")
         if "," in str(root):
             raise ValueError("resolved workspace_root cannot contain Docker mount separators")
         self._workspace_root = root
