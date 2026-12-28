@@ -48,12 +48,23 @@ def _approved_case(*, case_id: str, expected_status: int) -> TestCase:
             name="GET RuoYi captcha endpoint",
             config={"method": "GET", "path": "/captchaImage", "headers": {}},
         ),),
-        assertions=(TestAssertion(
-            assertion_id=f"{case_id}-status",
-            actual="status_code",
-            operator="equals",
-            expected=expected_status,
-        ),),
+        assertions=(
+            TestAssertion(
+                assertion_id=f"{case_id}-status",
+                actual="status_code",
+                operator="equals",
+                expected=expected_status,
+            ),
+            *(
+                (TestAssertion(
+                    assertion_id=f"{case_id}-payload-code",
+                    actual="json:$.code",
+                    operator="equals",
+                    expected=200,
+                ),)
+                if expected_status == 200 else ()
+            ),
+        ),
         status="approved",
         created_at=now,
         updated_at=now,
