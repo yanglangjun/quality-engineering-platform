@@ -172,8 +172,9 @@ def test_real_ruoyi_run_persists_pass_and_assertion_failure(tmp_path):
 
     # Exercise a real connection failure through the same RuoYi container
     # attachment and platform-owned runner. The endpoint's port is deliberately
-    # unavailable; urllib raises a request error, pytest emits a JUnit <error>,
-    # and reconciliation must close the run as infrastructure error (not pass).
+    # unavailable; the runner performs transport I/O in fixture setup, so
+    # pytest emits a JUnit <error>. Assertion evaluation remains in call phase
+    # and emits <failure>, allowing reconciliation to distinguish the outcomes.
     assets.save_case(_approved_case(
         case_id="ruoyi-captcha-unavailable", expected_status=200,
     ))

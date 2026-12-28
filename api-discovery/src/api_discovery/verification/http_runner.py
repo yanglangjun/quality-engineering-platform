@@ -131,9 +131,28 @@ if _manifest.get("format_version") != 1:
     raise RuntimeError("unsupported workload manifest format")
 
 
-@pytest.mark.parametrize("case", _manifest["cases"], ids=lambda case: case["test_id"])
-def test_http_case(case):
-    response = _request(case["steps"][0], _manifest)
+@pytest.fixture
+def case(request):
+    """Expose the parametrized manifest case to setup-phase fixtures."""
+    return request.param
+
+
+@pytest.fixture
+def http_response(case):
+    """Perform HTTP I/O during setup so transport errors become JUnit <error>.
+
+    Assertions remain in the test-call phase and therefore continue to produce
+    JUnit <failure>. This preserves the semantic distinction consumed by the
+    platform's deterministic JUnit reconciliation.
+    """
+    return _request(case["steps"][0], _manifest)
+
+
+@pytest.mark.parametrize(
+    "case", _manifest["cases"], indirect=True,
+    ids=lambda case: case["test_id"],
+)
+def test_http_case(case, http_response):
     for assertion in case["assertions"]:
-        actual = _actual(response, assertion["target"])
+        actual = _actual(http_response, assertion["target"])
         _assert(actual, assertion["operator"], assertion["expected"], assertion["message"])
