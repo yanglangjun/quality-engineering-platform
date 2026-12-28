@@ -53,6 +53,10 @@ SHELL_FILES=()
 PYTEST_FILES=()
 BACKEND_SOURCE_CHANGED=0
 for path in "${CHANGED_FILES[@]}"; do
+  if [[ ! -f "$ROOT/$path" ]]; then
+    echo "Skipping syntax/test checks for deleted or non-file path: $path"
+    continue
+  fi
   case "$path" in
     *.sh)
       SHELL_FILES+=("$path")
