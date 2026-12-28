@@ -16,12 +16,20 @@ from .local_process import LocalProcessExecutor
 from .models import ExecutionRequest, ExecutionResult, ExecutionStatus
 
 
+def _default_container_user() -> str:
+    uid = os.getuid() if hasattr(os, "getuid") else 10001
+    gid = os.getgid() if hasattr(os, "getgid") else 10001
+    if uid <= 0 or gid <= 0:
+        return "10001:10001"
+    return f"{uid}:{gid}"
+
+
 @dataclass(frozen=True)
 class DockerExecutionConfig:
     image: str
     workspace_root: str
     docker_executable: str = "docker"
-    user: str = "10001:10001"
+    user: str = field(default_factory=_default_container_user)
     cpus: float = 1.0
     memory: str = "512m"
     pids_limit: int = 128
