@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
