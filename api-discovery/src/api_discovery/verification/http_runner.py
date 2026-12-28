@@ -17,9 +17,6 @@ import pytest
 
 
 MANIFEST = Path(os.environ["QE_MANIFEST_PATH"])
-REPORT = os.environ["QE_JUNIT_PATH"]
-
-
 _MISSING = object()
 
 
@@ -63,19 +60,27 @@ def _actual(response, target):
 
 
 def _assert(actual, operator, expected, message):
-    if operator == "equals": ok = actual == expected
-    elif operator == "not_equals": ok = actual != expected
-    elif operator == "contains": ok = expected in actual
-    elif operator == "not_contains": ok = expected not in actual
-    elif operator == "exists": ok = actual is not _MISSING and actual is not None
-    elif operator == "not_exists": ok = actual is _MISSING or actual is None
-    elif operator == "greater_than": ok = actual > expected
-    elif operator == "greater_than_or_equal": ok = actual >= expected
-    elif operator == "less_than": ok = actual < expected
-    elif operator == "less_than_or_equal": ok = actual <= expected
-    elif operator == "is_true": ok = actual is True
-    elif operator == "is_false": ok = actual is False
-    else: raise AssertionError("unsupported assertion operator")
+    if operator == "exists":
+        ok = actual is not _MISSING and actual is not None
+    elif operator == "not_exists":
+        ok = actual is _MISSING or actual is None
+    elif actual is _MISSING:
+        ok = operator == "not_equals"
+    else:
+        try:
+            if operator == "equals": ok = actual == expected
+            elif operator == "not_equals": ok = actual != expected
+            elif operator == "contains": ok = expected in actual
+            elif operator == "not_contains": ok = expected not in actual
+            elif operator == "greater_than": ok = actual > expected
+            elif operator == "greater_than_or_equal": ok = actual >= expected
+            elif operator == "less_than": ok = actual < expected
+            elif operator == "less_than_or_equal": ok = actual <= expected
+            elif operator == "is_true": ok = actual is True
+            elif operator == "is_false": ok = actual is False
+            else: raise AssertionError("unsupported assertion operator")
+        except (TypeError, ValueError) as exc:
+            raise AssertionError(f"{message}: incompatible actual value type for {operator}") from exc
     assert ok, f"{message}: actual={actual!r}, operator={operator}, expected={expected!r}"
 
 
@@ -93,7 +98,8 @@ def _request(step, manifest):
     if data is not None and len(data) > manifest["max_request_bytes"]:
         raise AssertionError("request body exceeds runner limit")
     parsed = urllib.parse.urlsplit(step["url"])
-    if parsed.scheme not in {"http", "https"} or parsed.hostname not in manifest["allowed_hosts"] or parsed.username or parsed.password:
+    hostname = parsed.hostname.lower().rstrip(".") if parsed.hostname else None
+    if parsed.scheme not in {"http", "https"} or hostname not in manifest["allowed_hosts"] or parsed.username or parsed.password:
         raise AssertionError("request URL violates the manifest host policy")
     request = urllib.request.Request(step["url"], data=data, headers=headers, method=step["method"])
     opener = urllib.request.build_opener(NoRedirect())
