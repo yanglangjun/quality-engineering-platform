@@ -86,7 +86,7 @@ A failure location is not automatically the defect's root cause. An exception st
 
 - **VerificationRun:** project/revision, requested scope, initiator, policy, lifecycle status, timestamps, and aggregate result.
 - **ExecutionRecord:** executor identity, command/profile, environment, attempt, process status, exit code, timing, and execution metadata.
-- **TestCaseResult:** stable test identifier, outcome (PASS/FAIL/ERROR/SKIPPED/UNKNOWN), duration, message, and source execution.
+- **TestCaseResult:** stable test identifier, outcome (`passed`/`failed`/`error`/`skipped`/`unknown`), duration, message, and source execution.
 - **TestReport:** structured summary derived from validated execution records, parser/version, totals, and gate evaluation.
 - **QualityFinding:** actionable issue/risk linked to assets, test results, and evidence, with severity and lifecycle.
 - **ArtifactRecord:** logs, JUnit XML, attachments, and other collected files with media type, checksum, size, and retention metadata.
@@ -100,11 +100,11 @@ These are logical concepts, not a demand to create all database tables before th
 ## Result semantics
 
 Keep process outcome separate from test-case outcome:
-- PASS: test assertion completed successfully.
-- FAIL: test ran and an assertion or expected behavior failed.
-- ERROR: test or infrastructure could not complete normally.
-- SKIPPED: test was intentionally not executed.
-- UNKNOWN: result is missing, malformed, or cannot be reconciled.
+- `passed`: test assertion completed successfully.
+- `failed`: test ran and an assertion or expected behavior failed.
+- `error`: test or infrastructure could not complete normally.
+- `skipped`: test was intentionally not executed.
+- `unknown`: result is missing, malformed, or cannot be reconciled.
 
 A zero process exit code alone does not prove every expected test ran. A missing or malformed report must not be silently treated as success. Timeouts, cancellation, runner crashes, and environment failures must be represented distinctly.
 
