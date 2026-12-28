@@ -1,0 +1,238 @@
+"""Immutable domain records for platform-managed verification runs (P5.3.1)."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from enum import Enum
+import re
+from typing import Any
+
+from api_discovery.execution.models import ExecutionStatus
+
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SHA256 = re.compile(r"^[a-f0-9]{64}$")
+_RUN_STATUSES = {"queued", "running", "completed", "failed", "timed_out", "cancelled", "error"}
+_TERMINAL = _RUN_STATUSES - {"queued", "running"}
+_OUTCOMES = {"passed", "failed", "error", "skipped", "unknown"}
+
+
+def _id(value: str, name: str) -> None:
+    if not isinstance(value, str) or not _ID.fullmatch(value) or value in {".", ".."}:
+        raise ValueError(f"{name} must be a safe 1-128 character identifier")
+
+
+def _time(value: datetime, name: str) -> None:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name} must be timezone-aware")
+
+
+def _strings(values: tuple[str, ...], name: str, *, unique: bool = True) -> tuple[str, ...]:
+    result = tuple(values)
+    if any(not isinstance(v, str) or not v.strip() for v in result):
+        raise ValueError(f"{name} must contain non-empty strings")
+    if unique and len(result) != len(set(result)):
+        raise ValueError(f"{name} must be unique")
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationRun:
+    """One immutable-revision verification request with a guarded lifecycle."""
+    run_id: str
+    project_id: str
+    revision: str
+    case_ids: tuple[str, ...]
+    status: str = "queued"
+    created_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    execution_id: str | None = None
+    report_id: str | None = None
+    diagnostics: tuple[str, ...] = ()
+    updated_at: datetime | None = None
+
+    def __post_init__(self):
+        _id(self.run_id, "run_id")
+        if not isinstance(self.project_id, str) or not self.project_id.strip():
+            raise ValueError("project_id must not be empty")
+        if not isinstance(self.revision, str) or not self.revision.strip():
+            raise ValueError("revision must not be empty")
+        cases = _strings(self.case_ids, "case_ids")
+        if not cases:
+            raise ValueError("a verification run must select at least one case")
+        for case_id in cases:
+            _id(case_id, "case_id")
+        object.__setattr__(self, "case_ids", cases)
+        if self.status not in _RUN_STATUSES:
+            raise ValueError(f"unsupported run status: {self.status}")
+        _time(self.created_at, "created_at")
+        updated = self.updated_at or self.created_at
+        _time(updated, "updated_at")
+        object.__setattr__(self, "updated_at", updated)
+        if self.started_at is not None:
+            _time(self.started_at, "started_at")
+            if self.started_at < self.created_at:
+                raise ValueError("started_at cannot precede created_at")
+        if self.finished_at is not None:
+            _time(self.finished_at, "finished_at")
+            if self.started_at is None or self.finished_at < self.started_at:
+                raise ValueError("finished_at requires started_at and cannot precede it")
+        if self.status == "queued" and (self.started_at is not None or self.finished_at is not None):
+            raise ValueError("queued run cannot have started_at or finished_at")
+        if self.status == "running" and (self.started_at is None or self.finished_at is not None):
+            raise ValueError("running run requires started_at and no finished_at")
+        if self.status in _TERMINAL and (self.started_at is None or self.finished_at is None):
+            raise ValueError("terminal run requires started_at and finished_at")
+        for name in ("execution_id", "report_id"):
+            value = getattr(self, name)
+            if value is not None:
+                _id(value, name)
+        object.__setattr__(self, "diagnostics", _strings(self.diagnostics, "diagnostics", unique=False))
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionRecord:
+    """Persisted process invocation; process status is not a test outcome."""
+    execution_id: str
+    run_id: str
+    executor_kind: str
+    command: tuple[str, ...]
+    process_status: ExecutionStatus
+    started_at: datetime
+    finished_at: datetime
+    duration_seconds: float
+    exit_code: int | None = None
+    stdout: str = ""
+    stderr: str = ""
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
+    error_type: str | None = None
+    error_message: str | None = None
+    artifact_ids: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        _id(self.execution_id, "execution_id"); _id(self.run_id, "run_id")
+        if not self.executor_kind.strip():
+            raise ValueError("executor_kind must not be empty")
+        command = _strings(self.command, "command", unique=False)
+        if not command:
+            raise ValueError("command must not be empty")
+        object.__setattr__(self, "command", command)
+        if not isinstance(self.process_status, ExecutionStatus):
+            raise ValueError("process_status must be an ExecutionStatus")
+        _time(self.started_at, "started_at"); _time(self.finished_at, "finished_at")
+        if self.finished_at < self.started_at:
+            raise ValueError("finished_at cannot precede started_at")
+        if self.duration_seconds < 0:
+            raise ValueError("duration_seconds must be non-negative")
+        if self.process_status is ExecutionStatus.SUCCEEDED and self.exit_code != 0:
+            raise ValueError("succeeded process requires exit_code 0")
+        if self.process_status is ExecutionStatus.FAILED and (not isinstance(self.exit_code, int) or self.exit_code == 0):
+            raise ValueError("failed process requires non-zero exit_code")
+        if self.process_status in {ExecutionStatus.TIMED_OUT, ExecutionStatus.CANCELLED, ExecutionStatus.ERROR} and self.exit_code is not None:
+            raise ValueError("incomplete process must not have exit_code")
+        object.__setattr__(self, "artifact_ids", _strings(self.artifact_ids, "artifact_ids"))
+
+
+@dataclass(frozen=True, slots=True)
+class TestCaseResult:
+    """Validated per-case outcome from a future report parser; never inferred from exit code."""
+    result_id: str
+    run_id: str
+    case_id: str
+    outcome: str
+    duration_seconds: float = 0.0
+    message: str | None = None
+    traceback: str | None = None
+    report_identity: str | None = None
+
+    def __post_init__(self):
+        for name in ("result_id", "run_id", "case_id"):
+            _id(getattr(self, name), name)
+        if self.outcome not in _OUTCOMES:
+            raise ValueError(f"unsupported case outcome: {self.outcome}")
+        if self.duration_seconds < 0:
+            raise ValueError("duration_seconds must be non-negative")
+        if self.report_identity is not None and not self.report_identity.strip():
+            raise ValueError("report_identity must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class TestReport:
+    """Parser-produced report summary; counts are reconciled against case results."""
+    report_id: str
+    run_id: str
+    source_artifact_id: str
+    parser_version: str
+    counts: dict[str, int]
+    suite_diagnostics: tuple[str, ...] = ()
+    parsed_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+
+    def __post_init__(self):
+        for name in ("report_id", "run_id", "source_artifact_id"):
+            _id(getattr(self, name), name)
+        if not self.parser_version.strip():
+            raise ValueError("parser_version must not be empty")
+        if set(self.counts) - _OUTCOMES:
+            raise ValueError("counts contain an unsupported outcome")
+        if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in self.counts.values()):
+            raise ValueError("report counts must be non-negative integers")
+        object.__setattr__(self, "counts", dict(sorted(self.counts.items())))
+        object.__setattr__(self, "suite_diagnostics", _strings(self.suite_diagnostics, "suite_diagnostics", unique=False))
+        _time(self.parsed_at, "parsed_at")
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactRecord:
+    """Metadata for a bounded run-scoped artifact stored beneath an artifact root."""
+    artifact_id: str
+    run_id: str
+    kind: str
+    relative_path: str
+    media_type: str
+    size_bytes: int
+    sha256: str
+    created_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+    execution_id: str | None = None
+
+    def __post_init__(self):
+        for name in ("artifact_id", "run_id"):
+            _id(getattr(self, name), name)
+        if self.execution_id is not None:
+            _id(self.execution_id, "execution_id")
+        if not self.kind.strip() or not self.media_type.strip():
+            raise ValueError("kind and media_type must not be empty")
+        path = self.relative_path.replace("\\", "/")
+        if not path or path.startswith("/") or any(part in {"", ".", ".."} for part in path.split("/")):
+            raise ValueError("relative_path must be a normalized safe relative path")
+        if ":" in path.split("/")[0]:
+            raise ValueError("relative_path must not contain a drive prefix")
+        object.__setattr__(self, "relative_path", path)
+        if not isinstance(self.size_bytes, int) or isinstance(self.size_bytes, bool) or self.size_bytes < 0:
+            raise ValueError("size_bytes must be a non-negative integer")
+        if not isinstance(self.sha256, str) or not _SHA256.fullmatch(self.sha256):
+            raise ValueError("sha256 must be a lowercase 64-character SHA-256 digest")
+        _time(self.created_at, "created_at")
+
+
+def record_to_dict(record: Any) -> dict[str, Any]:
+    data = asdict(record)
+    for key, value in tuple(data.items()):
+        if isinstance(value, Enum):
+            data[key] = value.value
+        elif isinstance(value, datetime):
+            data[key] = value.isoformat()
+    return data
+
+
+def record_from_dict(record_type: type, data: dict[str, Any]):
+    values = dict(data)
+    for key in ("created_at", "updated_at", "started_at", "finished_at", "parsed_at"):
+        if values.get(key) is not None:
+            values[key] = datetime.fromisoformat(values[key])
+    for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics"):
+        if key in values:
+            values[key] = tuple(values[key])
+    if record_type is ExecutionRecord:
+        values["process_status"] = ExecutionStatus(values["process_status"])
+    return record_type(**values)
