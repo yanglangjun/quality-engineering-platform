@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from pathlib import Path
 
 from api_discovery.execution.models import ExecutionResult, ExecutionStatus
 from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
