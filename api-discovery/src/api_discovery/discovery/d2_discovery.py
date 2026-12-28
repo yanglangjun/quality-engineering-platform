@@ -191,18 +191,21 @@ class JavaSchemaRelationshipDiscovery:
         return effective, tuple(sorted(unique.values(), key=lambda r: (r.source_ref, r.relation, r.target_ref)))
 
     def _resolve_nested(self, raw, package, imports, by_simple):
+        """Resolve DTOs recursively through arrays and nested generic wrappers."""
+        raw = raw.strip().replace("...", "[]")
+        while raw.endswith("[]"):
+            raw = raw[:-2].strip()
         name, args = _generic_parts(raw)
-        candidates = [name, *args]
-        for candidate in candidates:
-            candidate = candidate.replace("[]", "").strip()
-            simple = candidate.rsplit(".", 1)[-1]
-            if simple in self.WRAPPERS or simple in {"List", "Set", "Collection", "Iterable", "Optional", "Page", "Map"}:
-                continue
-            if simple in by_simple:
-                return by_simple[simple]
-            resolved = imports.get(simple)
-            if resolved and resolved in by_simple.values():
-                return resolved
+        simple = name.rsplit(".", 1)[-1].strip()
+        if simple in by_simple:
+            return by_simple[simple]
+        resolved = imports.get(simple)
+        if resolved and resolved in by_simple.values():
+            return resolved
+        for candidate in args:
+            target = self._resolve_nested(candidate, package, imports, by_simple)
+            if target:
+                return target
         return None
 
     def _field_targets(self, ref: TypeReference, by_simple):
