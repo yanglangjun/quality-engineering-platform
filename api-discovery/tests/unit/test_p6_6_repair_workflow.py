@@ -27,24 +27,24 @@ def setup_task(tmp_path):
         confirmed_facts=("case-1 failed",), acceptance_criteria=("case-1 passes on fix revision",))
     return repo, service
 
-def create_passed_fix(repo, service):
+def create_fix(repo, service, *, outcome="passed", run_status="completed", fix_id="fix-1", verification_id="verification-1"):
     run = VerificationRun(run_id="fix-run", project_id="workflow-project", revision="fix-rev",
         case_ids=("fix-case",), status="running", created_at=NOW + timedelta(minutes=1),
         started_at=NOW + timedelta(minutes=1, seconds=1))
     repo.save_run(run)
     repo.save_run(VerificationRun(run_id=run.run_id, project_id=run.project_id, revision=run.revision,
-        case_ids=run.case_ids, status="completed", created_at=run.created_at, started_at=run.started_at,
+        case_ids=run.case_ids, status=run_status, created_at=run.created_at, started_at=run.started_at,
         finished_at=NOW + timedelta(minutes=1, seconds=2), report_id="fix-report",
         updated_at=NOW + timedelta(minutes=1, seconds=3)), expected_updated_at=run.updated_at)
-    repo.save_case_result(TestCaseResult(result_id="fix-result", run_id=run.run_id, case_id="fix-case", outcome="passed"))
+    repo.save_case_result(TestCaseResult(result_id="fix-result", run_id=run.run_id, case_id="fix-case", outcome=outcome))
     artifact = ArtifactRecord(artifact_id="fix-artifact", run_id=run.run_id, kind="junit",
         relative_path="runs/fix-run/junit.xml", media_type="application/xml", size_bytes=1,
         sha256=hashlib.sha256(b"fix").hexdigest())
     repo.save_artifact(artifact)
     repo.save_report(TestReport(report_id="fix-report", run_id=run.run_id,
-        source_artifact_id=artifact.artifact_id, parser_version="1", counts={"passed": 1}))
+        source_artifact_id=artifact.artifact_id, parser_version="1", counts={outcome: 1}))
     evaluation = QualityGateService(repo).evaluate(run.run_id)
-    fix = service.link_fix_commit("task-1", "fix-1", commit_sha="a"*40, fix_revision="fix-rev",
+    fix = service.link_fix_commit("task-1", fix_id, commit_sha=("a" if fix_id == "fix-1" else "b")*40, fix_revision="fix-rev",
         actor="developer", description="Implement repair")
     verification = service.record_regression_verification(fix.fix_id, "verification-1",
         run_id=run.run_id, evaluation_id=evaluation.evaluation_id, actor="qa")
@@ -104,6 +104,34 @@ def test_review_changes_requested_returns_to_in_progress(tmp_path):
     fix, _ = create_passed_fix(repo, service)
     service.submit_for_review("task-1", actor="dev", fix_id=fix.fix_id)
     assert service.request_changes("task-1", actor="reviewer", reason="Add edge case").status == "in_progress"
+
+def test_only_passed_regression_can_mark_workflow_verified(tmp_path):
+    repo, service = setup_task(tmp_path)
+    service.claim("task-1", actor="dev")
+    service.start("task-1", actor="dev")
+    service.update_progress("task-1", actor="dev", progress_percent=100)
+    fix, failed_verification = create_fix(
+        repo, service, outcome="failed", run_status="failed",
+        fix_id="failed-fix", verification_id="failed-verification",
+    )
+    service.submit_for_review("task-1", actor="dev", fix_id=fix.fix_id)
+    with pytest.raises(ValueError, match="passed regression"):
+        service.verify_work("task-1", actor="reviewer", verification_id=failed_verification.verification_id)
+    assert service.workflow("task-1").status == "in_review"
+
+
+def test_changes_requested_can_be_resubmitted_with_a_new_fix(tmp_path):
+    repo, service = setup_task(tmp_path)
+    service.claim("task-1", actor="dev")
+    service.start("task-1", actor="dev")
+    service.update_progress("task-1", actor="dev", progress_percent=100)
+    first_fix, _ = create_passed_fix(repo, service)
+    service.submit_for_review("task-1", actor="dev", fix_id=first_fix.fix_id)
+    service.request_changes("task-1", actor="reviewer", reason="Address edge case")
+    second_fix, _ = create_fix(repo, service, fix_id="fix-2", verification_id="verification-2")
+    resubmitted = service.submit_for_review("task-1", actor="dev", fix_id=second_fix.fix_id)
+    assert (resubmitted.status, resubmitted.fix_id) == ("in_review", second_fix.fix_id)
+
 
 def test_workflow_history_is_immutable_recoverable_and_project_scoped(tmp_path):
     repo, service = setup_task(tmp_path)
