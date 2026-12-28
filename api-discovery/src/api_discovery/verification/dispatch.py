@@ -55,6 +55,7 @@ class VerificationDispatchService:
         secret_resolver: Callable[[str], str] | None = None,
         timeout_seconds: float = 300.0,
         output_limit_bytes: int = 1_048_576,
+        network_targets: Mapping[str, str] | None = None,
     ) -> None:
         if not executor_kind or not executor_kind.strip():
             raise ValueError("executor_kind must not be empty")
@@ -75,6 +76,13 @@ class VerificationDispatchService:
         self._secret_resolver = secret_resolver
         self._timeout = float(timeout_seconds)
         self._output_limit = output_limit_bytes
+        self._network_targets = dict(network_targets or {})
+        if executor_kind.lower() == "docker" and not self._network_targets:
+            # Docker remains no-network unless the platform deployment explicitly
+            # binds approved service host aliases to immutable container IDs.
+            self._docker_requires_network_targets = True
+        else:
+            self._docker_requires_network_targets = False
 
     @staticmethod
     def _redact(value: str, secrets) -> str:
@@ -180,6 +188,11 @@ class VerificationDispatchService:
                 raise ValueError(f"secret resolver returned an invalid value for {name}")
             resolved_secrets[name] = value
 
+        if self._docker_requires_network_targets:
+            raise ValueError("Docker HTTP dispatch requires platform-configured controlled network targets")
+        if self._network_targets and not set(policy.allowed_hosts).issubset(self._network_targets):
+            raise ValueError("every allowed HTTP host must map to an explicitly configured network target")
+
         manifest_bytes = render_manifest(manifest).encode("utf-8")
         run_directory = self._workspace_run_dir(run_id)
         manifest_path = run_directory / "manifest.json"
@@ -237,6 +250,7 @@ class VerificationDispatchService:
             timeout_seconds=self._timeout, environment=environment,
             project_id=project_id, revision=revision,
             output_limit_bytes=self._output_limit,
+            network_targets=self._network_targets,
         )
         try:
             result = self._executor.execute(request, cancel_event=cancel_event)
