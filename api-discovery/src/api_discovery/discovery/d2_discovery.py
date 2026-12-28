@@ -140,7 +140,11 @@ class JavaSchemaRelationshipDiscovery:
                 for target, relation in self._field_targets(ref, by_simple):
                     relationships.append(SchemaRelationship(schema.name, target, relation, field.evidence, "high"))
 
-        api_by_controller_method = {(api.operation.controller, api.operation.name): api for api in apis}
+        # Preserve overload candidates instead of silently overwriting them.
+        api_by_controller_method = {}
+        for candidate in apis:
+            key = (candidate.operation.controller, candidate.operation.name)
+            api_by_controller_method.setdefault(key, []).append(candidate)
         for path in sorted(Path(project_root).rglob("*.java")):
             if any(part in {".git", "target", "build", ".idea"} for part in path.parts):
                 continue
@@ -158,9 +162,11 @@ class JavaSchemaRelationshipDiscovery:
                     mn = method.child_by_field_name("name")
                     if mn is None:
                         continue
-                    api = api_by_controller_method.get((controller, source.text(mn)))
-                    if api is None:
+                    candidates = api_by_controller_method.get((controller, source.text(mn)), [])
+                    # Without a signature-level join key, ambiguous overloads must not be guessed.
+                    if len(candidates) != 1:
                         continue
+                    api = candidates[0]
                     method_symbol = f"{controller}.{source.text(mn)}"
                     evidence = (Evidence("java", path.relative_to(project_root).as_posix(), "tree_sitter_java_method_signature",
                                          source.line(method), method.end_point.row + 1, method_symbol, source.text(method)[:500]),)
@@ -175,7 +181,12 @@ class JavaSchemaRelationshipDiscovery:
                             names = {_ann_name(source, a) for a in annotations}
                             target = self._resolve_nested(raw_type, package, imports, by_simple)
                             if target:
-                                relation = ("api_request" if "RequestBody" in names else\n                                           "api_path_parameter" if "PathVariable" in names else\n                                           "api_query_parameter" if "RequestParam" in names else "api_parameter")
+                                relation = (
+                                    "api_request" if "RequestBody" in names else
+                                    "api_path_parameter" if "PathVariable" in names else
+                                    "api_query_parameter" if "RequestParam" in names else
+                                    "api_parameter"
+                                )
                                 relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
                     return_node = method.child_by_field_name("type")
                     if return_node is not None:
@@ -197,11 +208,18 @@ class JavaSchemaRelationshipDiscovery:
             raw = raw[:-2].strip()
         name, args = _generic_parts(raw)
         simple = name.rsplit(".", 1)[-1].strip()
-        if simple in by_simple:
-            return by_simple[simple]
+        # Resolve payload DTOs before the wrapper/container schema itself.
+        if args and (simple in self.WRAPPERS or simple in {"List", "Set", "Collection", "Iterable", "Optional", "Map"}):
+            candidates = args[1:2] if simple == "Map" else args
+            for candidate in candidates:
+                target = self._resolve_nested(candidate, package, imports, by_simple)
+                if target:
+                    return target
         resolved = imports.get(simple)
         if resolved and resolved in by_simple.values():
             return resolved
+        if simple in by_simple and not args:
+            return by_simple[simple]
         for candidate in args:
             target = self._resolve_nested(candidate, package, imports, by_simple)
             if target:
