@@ -81,6 +81,11 @@ class JUnitParser:
             raise JUnitReportError("JUnit report must be non-empty bytes")
         if len(data) > MAX_REPORT_BYTES:
             raise JUnitReportError("JUnit report exceeds the 16 MiB limit")
+        # XML 1.0 forbids NUL characters. Reject NUL bytes before decoding:
+        # UTF-16/UTF-32 without a BOM can otherwise decode as UTF-8 containing
+        # interleaved NULs, which Expat may silently discard while parsing.
+        if b"\x00" in data:
+            raise JUnitReportError("JUnit XML must use UTF-8 encoding without NUL bytes")
         try:
             xml_text = data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
