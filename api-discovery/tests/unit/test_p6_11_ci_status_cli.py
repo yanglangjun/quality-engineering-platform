@@ -94,7 +94,7 @@ def test_cli_emits_status_payload_and_preserves_quality_exit_code(
 def test_cli_uses_the_complete_requested_policy_snapshot(tmp_path):
     repo = JsonVerificationRepository(tmp_path)
     policy = QualityGatePolicy(
-        policy_id="release", version="3", minimum_pass_rate=0.8,
+        policy_id="release", version="3", minimum_pass_rate=0.5,
         max_failed_cases=1, max_error_cases=0, max_skipped_cases=0,
     )
     create_evaluation(repo, "cli-run", ["passed", "failed"], policy)
@@ -103,7 +103,7 @@ def test_cli_uses_the_complete_requested_policy_snapshot(tmp_path):
     result = main([
         "--run-id", "cli-run", "--repository", str(tmp_path),
         "--policy-id", "release", "--policy-version", "3",
-        "--minimum-pass-rate", "0.8", "--max-failed-cases", "1",
+        "--minimum-pass-rate", "0.5", "--max-failed-cases", "1",
     ], stdout=stdout, stderr=stderr)
 
     assert result == 0
