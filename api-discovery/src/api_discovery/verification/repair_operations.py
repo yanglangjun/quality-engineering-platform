@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from .models import FindingEvent, RepairTaskEvent, RepairTaskRecord, RepairTaskWorkflowRecord
+from .models import FindingEvent, RepairTaskEvent
 from .repository import JsonVerificationRepository
 
 
@@ -129,10 +129,6 @@ class RepairOperationsService:
                 raise ValueError(f"repair task workflow is invalid: {task.task_id}")
             if any(right.sequence != left.sequence + 1 for left, right in zip(events, events[1:])):
                 raise ValueError(f"repair task workflow sequence is incomplete: {task.task_id}")
-            if (first.occurred_at, last.occurred_at) != (
-                first.occurred_at, last.occurred_at
-            ):
-                raise ValueError("unreachable workflow timestamp check")
             verification = verifications.get(last.verification_id) if last.verification_id else None
             recurrence = sum(1 for item in findings.get(task.finding_id, ()) if item.event_type == "reopened")
             stale = as_of - last.occurred_at >= stale_after

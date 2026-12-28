@@ -64,7 +64,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P5 — Platform-managed verification execution
 
-**Status: P5.1, P5.2, and P5.3.1–P5.3.4 implemented, independently verified, and frozen. P6.1 deterministic quality gates are in active development.**
+**Status: P5.1, P5.2, and P5.3.1–P5.3.4 implemented, independently verified, and frozen. Quality governance capabilities are tracked separately under P6.**
 
 - Verification run/task lifecycle and execution plan.
 - P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
@@ -202,8 +202,6 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 ### P6.8 — Repair operations and quality feedback
 
 **Status: implementation submitted for independent verification.**
-
-### P6.8 — Repair operations and quality feedback (planned)
 
 - Provide read-only project-scoped repair workflow summaries by status, assignee, and linked Finding severity.
 - Derive elapsed age, verified lead time, active cycle time, blocked duration, and review turnaround from immutable workflow events using an explicit caller-supplied `as_of` timestamp.

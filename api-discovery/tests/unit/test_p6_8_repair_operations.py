@@ -7,7 +7,7 @@ from api_discovery.verification import (
     RepairTaskEvent, RepairTaskService, TestCaseResult, VerificationRun,
 )
 
-BASE = datetime(2026, 12, 20, tzinfo=timezone.utc)
+BASE = datetime.now(timezone.utc).replace(microsecond=0)
 
 
 def make_task(tmp_path, *, project_id="ops-project", task_id="ops-task", severity="high"):
@@ -54,7 +54,7 @@ def append_event(repo, task_id, previous, *, event_type, status, actor, at, assi
 
 
 def test_summary_derives_status_groups_and_durations_without_mutation(tmp_path):
-    repo, service = make_task(tmp_path)
+    repo, _ = make_task(tmp_path)
     created = repo.list_repair_task_events("ops-task")[0]
     claim = append_event(repo, "ops-task", created, event_type="claimed", status="claimed",
                          actor="dev", at=BASE + timedelta(minutes=1))
