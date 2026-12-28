@@ -238,7 +238,7 @@ def record_from_dict(record_type: type, data: dict[str, Any]):
         if values.get(key) is not None:
             values[key] = datetime.fromisoformat(values[key])
     for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics"):
-        if key in values:
+        if key in values and not isinstance(values[key], (str, bytes)):
             values[key] = tuple(values[key])
     if record_type is ExecutionRecord:
         values["process_status"] = ExecutionStatus(values["process_status"])
