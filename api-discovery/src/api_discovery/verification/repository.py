@@ -66,6 +66,15 @@ class JsonVerificationRepository:
         artifact = self.load_artifact(record.source_artifact_id)
         if artifact.run_id != record.run_id:
             raise ValueError("report source artifact belongs to a different run")
+        results = self.list_case_results(record.run_id)
+        if len(results) != len(self.load_run(record.run_id).case_ids):
+            raise ValueError("report requires exactly one persisted result for every selected case")
+        actual = {}
+        for item in results:
+            actual[item.outcome] = actual.get(item.outcome, 0) + 1
+        expected = {key: value for key, value in record.counts.items() if value}
+        if actual != expected:
+            raise ValueError("report counts do not reconcile with persisted case results")
         return self._save("reports", record)
 
     def save_artifact(self, record: ArtifactRecord) -> Path:
