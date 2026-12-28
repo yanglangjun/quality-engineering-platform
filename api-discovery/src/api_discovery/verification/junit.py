@@ -177,18 +177,26 @@ class JUnitParser:
                 cases.append(ParsedCase(case_id, "unknown", 0.0, "JUnit testcase identity is duplicated",
                                         None, f"{run_id}::{case_id}"))
 
-        for suite in suites:
-            suite_cases = list(_suite_testcases(suite))
-            actual_counts = {
-                "tests": len(suite_cases),
-                "failures": sum(any(_tag(child) == "failure" for child in list(case)) for case in suite_cases),
-                "errors": sum(any(_tag(child) == "error" for child in list(case)) for case in suite_cases),
-                "skipped": sum(any(_tag(child) == "skipped" for child in list(case)) for case in suite_cases),
+        def _counts(nodes):
+            return {
+                "tests": len(nodes),
+                "failures": sum(any(_tag(child) == "failure" for child in list(case)) for case in nodes),
+                "errors": sum(any(_tag(child) == "error" for child in list(case)) for case in nodes),
+                "skipped": sum(any(_tag(child) == "skipped" for child in list(case)) for case in nodes),
             }
-            for attr, actual in actual_counts.items():
+
+        for suite in suites:
+            for attr, actual in _counts(list(_suite_testcases(suite))).items():
                 raw = suite.attrib.get(attr)
                 if raw is not None and (not raw.isdigit() or int(raw) != actual):
                     diagnostics.append(f"JUnit suite {attr} count is inconsistent")
+                    global_integrity_error = True
+        if _tag(root) == "testsuites":
+            all_cases = [case for suite in suites for case in _suite_testcases(suite)]
+            for attr, actual in _counts(all_cases).items():
+                raw = root.attrib.get(attr)
+                if raw is not None and (not raw.isdigit() or int(raw) != actual):
+                    diagnostics.append(f"JUnit testsuites {attr} count is inconsistent")
                     global_integrity_error = True
 
         if global_integrity_error:
