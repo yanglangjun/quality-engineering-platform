@@ -29,10 +29,10 @@ class DockerExecutionConfig:
     docker_environment: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.image, str) or not self.image.strip() or any(c.isspace() for c in self.image):
-            raise ValueError("image must be a non-empty Docker image reference")
-        if not isinstance(self.workspace_root, str) or not self.workspace_root:
-            raise ValueError("workspace_root must be a non-empty path")
+        if not isinstance(self.image, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}", self.image):
+            raise ValueError("image must be a valid, non-option Docker image reference")
+        if not isinstance(self.workspace_root, str) or not self.workspace_root or "," in self.workspace_root:
+            raise ValueError("workspace_root must be a non-empty path without Docker mount separators")
         if not isinstance(self.docker_executable, str) or not self.docker_executable:
             raise ValueError("docker_executable must be non-empty")
         if not isinstance(self.user, str) or not re.fullmatch(r"[1-9][0-9]*:[0-9]+", self.user):
