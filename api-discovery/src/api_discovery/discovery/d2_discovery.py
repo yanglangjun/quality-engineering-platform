@@ -138,7 +138,7 @@ class JavaSchemaRelationshipDiscovery:
                 ref = field.type_ref
                 if ref is None:
                     continue
-                targets, issues = self._field_targets_checked(ref, by_simple)
+                targets, issues = self._field_targets_checked(ref, by_simple, schema.name.rsplit('.', 1)[0] if '.' in schema.name else '')
                 for target, relation in targets:
                     relationships.append(SchemaRelationship(schema.name, target, relation, field.evidence, "high"))
                 for code, raw_type, reason in issues:
@@ -320,9 +320,9 @@ class JavaSchemaRelationshipDiscovery:
             return "UNRESOLVED_TYPE", f"Type {name} does not match a discovered DTO schema"
         return None
 
-    def _field_targets_checked(self, ref: TypeReference, by_simple):
+    def _field_targets_checked(self, ref: TypeReference, by_simple, package=''):
         if ref.kind == "array" and ref.component_type:
-            return self._field_targets_checked(ref.component_type, by_simple)
+            return self._field_targets_checked(ref.component_type, by_simple, package)
         targets, issues = [], []
         if ref.kind == "parameterized":
             simple = ref.name.rsplit(".", 1)[-1]
@@ -331,20 +331,25 @@ class JavaSchemaRelationshipDiscovery:
                 "collection_item" if simple in {"List", "Set", "Collection", "Iterable", "Optional"} else "field_type"
             )
             for arg in args:
-                child_targets, child_issues = self._field_targets_checked(arg, by_simple)
+                child_targets, child_issues = self._field_targets_checked(arg, by_simple, package)
                 targets.extend((target, relation) for target, _ in child_targets)
                 issues.extend(child_issues)
-        elif ref.kind in {"named", "type_variable"}:
+        elif ref.kind == "named":
             simple = ref.name.rsplit(".", 1)[-1]
-            matches = by_simple.get(simple, ())
-            if len(matches) == 1:
-                targets.append((matches[0], "field_type"))
-            elif len(matches) > 1:
-                issues.append(("AMBIGUOUS_TYPE", ref.name, f"Type {ref.name} matches multiple DTO schemas: {', '.join(matches)}"))
-            elif simple not in {"String", "Object", "Boolean", "Integer", "Long", "Double", "Float", "Short",
-                                "Byte", "Character", "Number", "Date", "BigDecimal", "BigInteger",
-                                "LocalDate", "LocalDateTime", "Instant", "UUID", "void", "boolean", "byte", "short", "int", "long", "char", "float", "double"}:
-                issues.append(("UNRESOLVED_TYPE", ref.name, f"Type {ref.name} does not match a discovered DTO schema"))
+            all_refs = {item for values in by_simple.values() for item in values}
+            local = f"{package}.{simple}" if package else simple
+            if ref.name in all_refs:
+                targets.append((ref.name, "field_type"))
+            elif local in all_refs:
+                targets.append((local, "field_type"))
+            else:
+                matches = by_simple.get(simple, ())
+                if len(matches) == 1:
+                    targets.append((matches[0], "field_type"))
+                elif len(matches) > 1:
+                    issues.append(("AMBIGUOUS_TYPE", ref.name, f"Type {ref.name} matches multiple DTO schemas: {', '.join(matches)}"))
+                elif simple not in {"String", "Object", "Boolean", "Integer", "Long", "Double", "Float", "Short", "Byte", "Character", "Number", "Date", "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "UUID", "void", "boolean", "byte", "short", "int", "long", "char", "float", "double", "List", "Set", "Map", "Collection", "Iterable", "Optional"}:
+                    issues.append(("UNRESOLVED_TYPE", ref.name, f"Type {ref.name} does not match a discovered DTO schema"))
         return targets, issues
 
     def _field_targets(self, ref: TypeReference, by_simple):
