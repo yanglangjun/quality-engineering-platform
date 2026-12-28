@@ -1,6 +1,6 @@
 # P5.2 — Docker-Isolated Execution Specification
 
-**Status:** implemented; awaiting independent read-only verification  
+**Status:** implemented, independently verified, and frozen at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`  
 **Depends on:** frozen P5.1 Executor contract at `6761f16b12485348bb5364c3000008486120522d`  
 **Scope:** single-host Docker execution, workspace containment, container hardening, resource bounds, timeout/cancellation, output capture, and deterministic cleanup.
 
@@ -34,9 +34,9 @@ The initial executor supports a single configured image and one workspace mount.
 2. Build a deterministic Docker argument vector with security/resource flags and the configured image.
 3. Start the container attached with a unique name and no automatic removal, so cleanup remains explicit and observable.
 4. Delegate bounded stdout/stderr, timeout, and cooperative cancellation of the Docker CLI process to the P5.1 local process primitive.
-5. In all cases, reconcile the named container with repeated `docker container inspect` and `docker rm --force` calls until absence is confirmed. A missing-container response from a single `rm` is not proof of cleanup: the Docker daemon may still be completing an in-flight create after the local CLI is cancelled or timed out. If no container has appeared, retain an absence-observation window for the full cleanup deadline; after a container is observed, require a quiet absence interval after removal. Cleanup is bounded by `cleanup_timeout_seconds`.
+5. In all cases, reconcile the named container with repeated `docker container inspect` and `docker rm --force` calls until absence is confirmed. A missing-container response from a single `rm` is not proof of cleanup: the Docker daemon may still be completing an in-flight create after the local CLI is cancelled or timed out. If no container has appeared, retain an absence-observation window for the full cleanup deadline; after a container is observed, require a quiet absence interval after removal. Cleanup is bounded by `cleanup_timeout_seconds`. If the daemon completes container creation only after the full never-seen absence-observation window expires, the executor cannot guarantee reclamation; it returns `ContainerCleanupTimeout` rather than reporting cleanup success. No post-window orphan sweeper is included in P5.2.
 6. Cleanup failure must never turn a successful workload into a success result. Preserve an existing workload failure, timeout, or cancellation status while attaching `ContainerCleanupError` evidence; a successful workload with unconfirmed cleanup becomes `ERROR`.
-6. Map normal exit, non-zero exit, timeout, cancellation, Docker/launch failure, and cleanup failure to the existing terminal statuses.
+7. Map normal exit, non-zero exit, timeout, cancellation, Docker/launch failure, and cleanup failure to the existing terminal statuses.
 
 A Docker daemon outage or unavailable CLI returns a structured `ERROR`; it must not fall back to host execution.
 
@@ -53,11 +53,24 @@ A Docker daemon outage or unavailable CLI returns a structured `ERROR`; it must 
 - Do not log environment values.
 - Cleanup runs after every attempted container start and is bounded by a timeout.
 
-## 6. Non-goals
+## 6. Verification and known boundary
+
+Independent read-only acceptance passed at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`:
+
+- Full suite: 98 passed, 2 skipped, 0 failed, 0 warnings; collection-warning-as-error run also passed.
+- Preflight, run-tests, and postflight all exited successfully.
+- Real Docker integration: 2 passed using the locally available `python:3.11-slim` image; no image was pulled.
+- Real-container probes confirmed non-root identity, network disabled, read-only root, dropped capabilities, no-new-privileges, bounded resources, workspace-only mount, and no host environment leakage.
+- Success, non-zero exit, timeout, and cancellation all ended with the named container absent. Twelve additional short-timeout/cancellation stress iterations left zero orphan containers.
+- No Critical, High, or Medium findings.
+
+Known bounded limitation: a Docker daemon creation delayed beyond the configured `cleanup_timeout_seconds` observation window may still produce a late orphan container. P5.2 reports `ContainerCleanupTimeout` and does not claim absolute reclamation in that case. A post-window orphan sweeper is not implemented.
+
+## 7. Non-goals
 
 No distributed runner/fleet, remote executor, scheduler, Docker-in-Docker, runtime node registration, network allowlists, image build/pull orchestration, secret broker, arbitrary mount API, HTTP test runner, JUnit parsing, persistence, AI diagnosis, or CI integration.
 
-## 7. Acceptance
+## 8. Acceptance
 
 - Existing P5.1 tests and behavior remain unchanged.
 - Unit tests validate configuration, command construction, workspace containment (including symlinks), non-root/security flags, explicit environment passing, bounded resource flags, status mapping, delayed daemon container creation after CLI timeout/cancellation, repeated inspect/remove reconciliation, and cleanup failure behavior using a fake Docker CLI or mocked process primitive.
