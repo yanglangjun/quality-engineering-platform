@@ -69,7 +69,7 @@ def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp
     assert any(part.startswith("/tmp:rw,noexec,nosuid,nodev,size=") for part in argv)
     assert f"type=bind,src={tmp_path.resolve()},dst=/workspace" in argv
     assert not any("docker.sock" in part or "privileged" in part for part in argv)
-    assert "--env" in argv and "MODE" in argv and "MODE=test" not in argv
+    assert "--env-file" in argv
     assert argv[-3:] == ("python", "-c", "print('hello')")
 
 
@@ -115,7 +115,7 @@ def test_execute_runs_container_then_always_removes_it(tmp_path):
     assert cleanup_request.command[:3] == ("docker", "rm", "--force")
     assert run_request.execution_id == "run-123"
     assert cleanup_request.execution_id.endswith("-cleanup")
-    assert run_request.environment == {"MODE": "test"}
+    assert run_request.environment == {}
     assert run_request.timeout_seconds == 60.0
 
 
@@ -174,13 +174,41 @@ def test_workspace_validation_error_returns_structured_error_without_running(tmp
     assert result.error_type == "ValueError"
     assert process.requests == []
 
-def test_request_cannot_override_docker_cli_control_environment(tmp_path):
+def test_container_environment_uses_private_file_not_cli_arguments(tmp_path):
+    class InspectingProcess(FakeProcessExecutor):
+        def execute(self, request, *, cancel_event=None):
+            self.requests.append((request, cancel_event))
+            if request.command[1] == "run":
+                argv = request.command
+                env_path = Path(argv[argv.index("--env-file") + 1])
+                self.env_content = env_path.read_text()
+                self.env_mode = env_path.stat().st_mode & 0o777
+                self.env_path = env_path
+                assert "secret-value" not in " ".join(argv)
+                assert request.environment == {}
+            return _result(request.execution_id)
+
+    process = InspectingProcess()
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    request = ExecutionRequest(
+        "run-124", ("python", "-V"), str(tmp_path),
+        environment={"PATH": "/container/path", "TOKEN": "secret-value"},
+    )
+    result = executor.execute(request)
+    assert result.status is ExecutionStatus.SUCCEEDED
+    assert "PATH=/container/path" in process.env_content
+    assert "TOKEN=secret-value" in process.env_content
+    assert process.env_mode == 0o600
+    assert not process.env_path.exists()
+
+
+def test_container_environment_rejects_newlines(tmp_path):
     process = FakeProcessExecutor()
     executor = DockerExecutor(_config(tmp_path), process_executor=process)
-    bad = ExecutionRequest(
-        "run-124", ("python", "-V"), str(tmp_path), environment={"PATH": "/attacker"}
+    request = ExecutionRequest(
+        "run-125", ("python", "-V"), str(tmp_path), environment={"TOKEN": "one\\ntwo"}
     )
-    result = executor.execute(bad)
+    result = executor.execute(request)
     assert result.status is ExecutionStatus.ERROR
     assert result.error_type == "ValueError"
     assert process.requests == []
