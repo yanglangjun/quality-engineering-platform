@@ -18,7 +18,7 @@ Docker isolation is a defense-in-depth boundary, not a claim of perfect containm
 - Mount only a configured workspace root at `/workspace`; the request working directory must resolve beneath that root. The workspace mount is writable because test tools may need to create reports. No other host paths are mounted.
 - Run with a non-root UID:GID, `--cap-drop=ALL`, `no-new-privileges`, `--read-only` root filesystem, bounded `/tmp` tmpfs, `--pids-limit`, `--memory`, and `--cpus`.
 - Default network policy is `none`. Network-enabled execution is not part of this increment.
-- Do not pass host environment wholesale. Only request-provided environment entries are passed to the container through Docker's environment-name forwarding; values stay out of the Docker CLI argument list. Docker CLI control variables are separately allowlisted, and request variables cannot override PATH, HOME, or DOCKER_* controls.
+- Do not pass host environment wholesale. Only request-provided environment entries are passed to the container through a private mode-0600 temporary env file; values stay out of the Docker CLI argument list and host Docker CLI process environment. The env file is removed after container start/run returns. Newline-containing values are rejected. Docker CLI control variables are separately allowlisted.
 - Container names are derived from validated execution IDs plus a random suffix. The executor removes the container in a finally path, including after timeout or cancellation.
 - stdout/stderr and process outcomes are returned through the existing `ExecutionResult`; bounded capture and status semantics remain consistent with P5.1.
 
