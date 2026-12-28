@@ -124,6 +124,28 @@ class VerificationDispatchService:
             raise ValueError("workspace report path escapes run directory")
         return report
 
+    def _prepare_runner(self, run_directory: Path) -> Path:
+        """Copy the platform-owned fixed runner into the mounted run workspace."""
+        source = Path(__file__).with_name("http_runner.py")
+        runner = run_directory / "http_runner.py"
+        if os.path.lexists(runner):
+            raise ValueError("workspace runner path already exists or is a symlink")
+        runner_bytes = source.read_bytes()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(runner, flags, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(runner_bytes)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except Exception:
+            try:
+                runner.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+        return runner
+
     @staticmethod
     def _secret_names(manifest: Mapping) -> tuple[str, ...]:
         names: set[str] = set()
@@ -217,6 +239,11 @@ class VerificationDispatchService:
         if resolved_report_parent != run_directory.resolve(strict=True):
             raise ValueError("workspace report path escapes run directory")
 
+        # DockerExecutor mounts only workspace_root at /workspace. Stage the
+        # trusted platform runner inside this run directory instead of relying
+        # on a repository path that is not present in the isolated container.
+        runner_path = self._prepare_runner(run_directory)
+
         now = datetime.now(timezone.utc)
         run = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
@@ -242,14 +269,13 @@ class VerificationDispatchService:
         environment = {
             "QE_MANIFEST_PATH": f"/workspace/.workspace/verification-workloads/{run_id}/manifest.json",
             "QE_JUNIT_PATH": f"/workspace/.workspace/verification-workloads/{run_id}/junit.xml",
-            "PYTHONPATH": "/workspace/api-discovery/src",
         }
         environment.update(resolved_secrets)
 
         execution_id = f"{run_id}-execution"
         command = (
             "python", "-m", "pytest",
-            "/workspace/api-discovery/src/api_discovery/verification/http_runner.py",
+            f"/workspace/.workspace/verification-workloads/{run_id}/{runner_path.name}",
             "-q", "--junitxml=/workspace/.workspace/verification-workloads/" + run_id + "/junit.xml",
         )
         request = ExecutionRequest(

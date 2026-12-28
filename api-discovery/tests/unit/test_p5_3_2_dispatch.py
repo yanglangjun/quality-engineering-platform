@@ -83,7 +83,15 @@ def test_dispatch_uses_fixed_runner_and_persists_execution_and_artifacts(tmp_pat
     assert executor.request.command[:3] == (
         "python", "-m", "pytest",
     )
-    assert "http_runner.py" in executor.request.command[3]
+    assert executor.request.command[3] == (
+        "/workspace/.workspace/verification-workloads/run-1/http_runner.py"
+    )
+    assert "PYTHONPATH" not in executor.request.environment
+    runner = workspace / ".workspace/verification-workloads/run-1/http_runner.py"
+    source_runner = __import__(
+        "api_discovery.verification.dispatch", fromlist=["__file__"]
+    ).__file__.replace("dispatch.py", "http_runner.py")
+    assert runner.read_bytes() == __import__("pathlib").Path(source_runner).read_bytes()
     assert executor.request.command[-1].endswith("/junit.xml")
     assert executor.request.environment["QE_MANIFEST_PATH"].endswith("/manifest.json")
     assert result.run.status == "running"
@@ -369,3 +377,28 @@ def test_dispatch_redacts_secret_from_executor_error_message(tmp_path):
     assert record.process_status is ExecutionStatus.ERROR
     assert secret not in (record.error_message or "")
     assert "[REDACTED]" in (record.error_message or "")
+
+def test_dispatch_rejects_preexisting_runner_symlink_before_execution(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+    run_dir = workspace / ".workspace/verification-workloads/run-runner-link"
+    run_dir.mkdir(parents=True)
+    external = tmp_path / "external-runner.py"
+    external.write_text("raise RuntimeError('must not be used')")
+    (run_dir / "http_runner.py").symlink_to(external)
+
+    try:
+        service.dispatch(
+            run_id="run-runner-link", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "runner path" in str(exc)
+    else:
+        raise AssertionError("expected pre-existing runner symlink to be rejected")
+
+    assert executor.request is None
+    assert records.list_runs("project-1") == ()
+    assert external.read_text() == "raise RuntimeError('must not be used')"
+
