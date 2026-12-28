@@ -1,0 +1,145 @@
+from datetime import datetime, timezone
+from pathlib import Path
+
+from api_discovery.execution.models import ExecutionResult, ExecutionStatus
+from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
+from api_discovery.test_assets.repository import JsonTestAssetRepository
+from api_discovery.verification import (
+    HttpWorkloadPolicy, JsonVerificationRepository, VerificationDispatchService,
+)
+
+
+class FakeExecutor:
+    def __init__(self, status=ExecutionStatus.SUCCEEDED, stdout="ok", stderr=""):
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+        self.request = None
+
+    def execute(self, request, *, cancel_event=None):
+        self.request = request
+        now = datetime.now(timezone.utc)
+        if self.status is ExecutionStatus.FAILED:
+            exit_code = 2
+        elif self.status is ExecutionStatus.SUCCEEDED:
+            exit_code = 0
+        else:
+            exit_code = None
+        return ExecutionResult(
+            execution_id=request.execution_id, status=self.status,
+            started_at=now, finished_at=now, duration_seconds=0.01,
+            exit_code=exit_code, stdout=self.stdout, stderr=self.stderr,
+        )
+
+
+def _case(repo: JsonTestAssetRepository, *, secret=False):
+    now = datetime.now(timezone.utc)
+    headers = {"Authorization": {"secret_env": "QE_TEST_TOKEN"}} if secret else {}
+    case = TestCase(
+        case_id="case-1", project_id="project-1", scenario_id="scenario-1",
+        name="health check", objective="verify health endpoint",
+        steps=(TestStep(
+            step_id="step-1", kind="http_request", name="GET health",
+            config={"method": "GET", "path": "/health", "headers": headers},
+        ),),
+        assertions=(TestAssertion(
+            assertion_id="assert-1", actual="status_code",
+            operator="equals", expected=200,
+        ),),
+        status="approved", created_at=now, updated_at=now,
+    )
+    repo.save_case(case)
+    return case
+
+
+def _service(tmp_path, executor, *, secret_resolver=None):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    assets = JsonTestAssetRepository(tmp_path / "assets")
+    records = JsonVerificationRepository(tmp_path / "records")
+    service = VerificationDispatchService(
+        executor=executor, executor_kind="fake",
+        test_assets=assets, verification_records=records,
+        workspace_root=workspace, artifact_root=tmp_path / "artifacts",
+        runner_image="python:3.12", secret_resolver=secret_resolver,
+    )
+    return service, assets, records, workspace
+
+
+def _policy():
+    return HttpWorkloadPolicy(
+        base_url="http://service.test", allowed_hosts=("service.test",),
+    )
+
+
+def test_dispatch_uses_fixed_runner_and_persists_execution_and_artifacts(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+    result = service.dispatch(
+        run_id="run-1", project_id="project-1", revision="abc123",
+        case_ids=("case-1",), policy=_policy(),
+    )
+
+    assert executor.request.command[:3] == (
+        "python", "-m", "pytest",
+    )
+    assert "http_runner.py" in executor.request.command[3]
+    assert executor.request.command[-1].endswith("/junit.xml")
+    assert executor.request.environment["QE_MANIFEST_PATH"].endswith("/manifest.json")
+    assert result.run.status == "running"
+    assert result.run.execution_id == "run-1-execution"
+    assert records.load_execution("run-1-execution").process_status is ExecutionStatus.SUCCEEDED
+    assert {item.kind for item in records.list_artifacts("run-1")} == {"manifest", "stdout", "stderr"}
+    manifest = (workspace / ".workspace/verification-workloads/run-1/manifest.json").read_text()
+    assert '"case_id":"case-1"' in manifest
+
+
+def test_dispatch_redacts_secret_from_persisted_execution_and_artifacts(tmp_path):
+    secret = "top-secret-value"
+    executor = FakeExecutor(stdout=f"sent {secret}", stderr=f"error {secret}")
+    service, assets, records, _ = _service(
+        tmp_path, executor, secret_resolver=lambda name: secret,
+    )
+    _case(assets, secret=True)
+    result = service.dispatch(
+        run_id="run-secret", project_id="project-1", revision="abc123",
+        case_ids=("case-1",), policy=_policy(),
+    )
+    record = records.load_execution("run-secret-execution")
+    assert secret not in record.stdout + record.stderr
+    assert secret not in repr(record.command)
+    assert secret not in repr(executor.request.command)
+    assert executor.request.environment["QE_TEST_TOKEN"] == secret
+    for artifact in result.artifacts:
+        assert secret.encode() not in (tmp_path / "artifacts" / artifact.relative_path).read_bytes()
+
+
+def test_nonzero_process_is_persisted_and_run_is_not_marked_passed(tmp_path):
+    executor = FakeExecutor(status=ExecutionStatus.FAILED, stdout="failed")
+    service, assets, records, _ = _service(tmp_path, executor)
+    _case(assets)
+    result = service.dispatch(
+        run_id="run-failed", project_id="project-1", revision="abc123",
+        case_ids=("case-1",), policy=_policy(),
+    )
+    assert result.run.status == "error"
+    assert result.run.finished_at is not None
+    assert result.run.execution_id == "run-failed-execution"
+    assert records.load_execution("run-failed-execution").exit_code == 2
+
+
+def test_dispatch_rejects_missing_secret_resolver_before_execution(tmp_path):
+    executor = FakeExecutor()
+    service, assets, _, _ = _service(tmp_path, executor)
+    _case(assets, secret=True)
+    try:
+        service.dispatch(
+            run_id="run-no-secret", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "no secret resolver" in str(exc)
+    else:
+        raise AssertionError("expected missing secret resolver to fail")
+    assert executor.request is None
