@@ -121,3 +121,29 @@ def test_diff_json_can_be_saved_and_loaded_as_structured_payload(tmp_path):
     assert restored.diff_id == diff.diff_id
     assert restored.changes == diff.changes
     assert restored.impacts == diff.impacts
+
+
+def test_relationship_identity_keeps_distinct_field_edges():
+    first = SchemaRelationship("demo.User", "demo.Role", "field_type",
+        (Evidence("java", "User.java", "tree-sitter", 3, 3, "User.primaryRole"),))
+    second = SchemaRelationship("demo.User", "demo.Role", "field_type",
+        (Evidence("java", "User.java", "tree-sitter", 4, 4, "User.backupRole"),))
+    snapshot = QualityAssetSnapshotBuilder().build(_revision(), apis=(),
+        schemas=(ObjectSchema("demo.User"), ObjectSchema("demo.Role")),
+        effective_schemas=(), relationships=(first, second))
+    relationship_keys = [key for key in snapshot.asset_fingerprints if key.startswith("relationship:")]
+    assert len(relationship_keys) == 2
+
+
+def test_api_contract_change_is_reported_as_modified():
+    base_api = ApiAsset("old-id", "demo", ApiEndpoint("/users", ("GET",)),
+        ApiOperation("getUsers"), ApiSource("java", "spring-mvc", "scanner"))
+    head_api = ApiAsset("new-id", "demo", ApiEndpoint("/users", ("GET",)),
+        ApiOperation("listUsers"), ApiSource("java", "spring-mvc", "scanner"))
+    builder = QualityAssetSnapshotBuilder()
+    base = builder.build(_revision(), apis=(base_api,), schemas=(), effective_schemas=(), relationships=())
+    head = builder.build(_revision("b" * 40), apis=(head_api,), schemas=(), effective_schemas=(), relationships=())
+    diff = QualityDiffEngine().compare(base, head)
+    change = next(item for item in diff.changes if item.asset_type == "api")
+    assert change.change_type == "modified"
+    assert any(item.path.endswith("/operation/name") for item in change.details)
