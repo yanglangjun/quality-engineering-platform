@@ -59,7 +59,7 @@ def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp
     joined = " ".join(argv)
     assert argv[:4] == ("docker", "run", "--pull=never", "--name")
     assert "--network none" in joined
-    assert "--user 10001:10001" in joined
+    assert f"--user {executor._config.user}" in joined
     assert "--cap-drop ALL" in joined
     assert "--security-opt no-new-privileges:true" in joined
     assert "--read-only" in argv
