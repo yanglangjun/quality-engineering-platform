@@ -28,7 +28,9 @@ Step kinds are declarative: http_request, setup, teardown, assertion, custom. Ex
 
 ## 3. Traceability and coverage
 
-References use stable quality-asset keys/refs produced by discovery and versioning. Revision refs use immutable revision identifiers where available. P4 does not duplicate API/DTO source facts.
+References use stable quality-asset keys/refs produced by discovery and versioning. API refs use the D3 API identity form (for example, `api:ruoyi:GET:/system/user/{id}`); schema refs use the D3 schema identity form (for example, `schema:ruoyi:com.example.User`). Revision refs should use immutable commit identifiers (full Git SHA) when referring to Git revisions. Risk and requirement refs remain caller-defined stable identifiers.
+
+P4 stores references as opaque strings and normalizes them for deterministic comparison. It does not currently resolve every reference against a D3 snapshot or reject a reference merely because the referenced snapshot is not available to the repository. A future validation service may perform snapshot-aware existence and project-consistency checks. P4 does not duplicate API/DTO source facts.
 
 Coverage analysis is deterministic and only counts approved scenarios and approved cases whose parent scenario is also approved. It reports covered/uncovered API, schema, and risk refs, with explicit gaps. Required target sets are supplied by the caller; this phase does not infer risk severity or claim complete system coverage.
 
@@ -36,7 +38,7 @@ Coverage analysis is deterministic and only counts approved scenarios and approv
 
 The initial repository stores one JSON document per scenario/case under .workspace/test-assets/. Each document includes format version 1. Writes use a temporary sibling file and atomic replace. Reads reject unsupported format versions.
 
-IDs are stable caller-supplied identities. Creation rejects duplicate IDs by default. Updates require the exact prior updated_at value as an optimistic concurrency guard, preventing silent lost updates. The repository is a local implementation boundary; database storage can be introduced later without changing domain semantics.
+IDs are stable caller-supplied identities, restricted to 1–128 ASCII letters, digits, dots, underscores, or hyphens, beginning with a letter or digit. Path separators, absolute paths, and traversal components are rejected at model and repository boundaries; resolved paths are checked to remain directly inside the appropriate asset directory. Creation rejects duplicate IDs by default. Updates require the exact prior updated_at value as an optimistic concurrency guard, and the replacement asset must carry an updated_at strictly later than the stored version. A matching old guard alone is insufficient if the version timestamp does not advance. The repository is a local implementation boundary; database storage can be introduced later without changing domain semantics.
 
 ## 5. Boundaries with P5
 
@@ -48,6 +50,8 @@ Do not add execution status, actual values, assertion results, logs, JUnit XML, 
 
 - Scenarios and cases validate required identity, lifecycle, unique step/assertion identities, and approved-case assertions.
 - JSON persistence round-trips nested steps/assertions and timestamps.
-- Duplicate creation is rejected; updates require optimistic concurrency.
+- Unsafe/path-like IDs are rejected and all resolved storage paths remain inside the asset directory.
+- Duplicate creation is rejected; updates require a matching prior timestamp and a strictly advancing updated_at.
+- Domain classes imported into pytest modules do not generate collection warnings.
 - Coverage is deterministic, project-scoped, and excludes unapproved assets.
 - API/schema/risk/revision references remain traceable without copying discovery facts.
