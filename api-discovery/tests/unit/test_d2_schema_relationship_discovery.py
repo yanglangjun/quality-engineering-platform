@@ -117,3 +117,24 @@ class UserController {
     assert {item.target_ref for item in diagnostics} == {"MissingRequest", "MissingView"}
     assert all(item.evidence and item.evidence[0].location == "UserController.java"
                for item in diagnostics)
+
+
+def test_field_type_resolution_prefers_declaring_package_for_duplicate_simple_names():
+    local = ObjectSchema("demo.one.Role")
+    foreign = ObjectSchema("demo.two.Role")
+    holder = ObjectSchema("demo.one.Holder", fields=(
+        FieldSchema("role", "Role", type_ref=TypeReference("Role")),
+    ))
+    _, relations = JavaSchemaRelationshipDiscovery().discover(Path("."), (local, foreign, holder), ())
+    assert ("field_type", "demo.one.Role") in {(item.relation, item.target_ref) for item in relations}
+    assert not any(item.relation == "unresolved_type" for item in relations)
+
+
+def test_raw_java_collection_field_types_do_not_emit_unresolved_diagnostics():
+    holder = ObjectSchema("demo.Holder", fields=(
+        FieldSchema("items", "List", type_ref=TypeReference("List")),
+        FieldSchema("values", "Map", type_ref=TypeReference("Map")),
+        FieldSchema("roles", "Set", type_ref=TypeReference("Set")),
+    ))
+    _, relations = JavaSchemaRelationshipDiscovery().discover(Path("."), (holder,), ())
+    assert not any(item.relation == "unresolved_type" for item in relations)
