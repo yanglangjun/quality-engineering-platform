@@ -122,3 +122,29 @@ def test_gate_repository_rejects_revision_mismatch(tmp_path):
     from dataclasses import replace
     with pytest.raises(ValueError, match="project/revision"):
         repo.save_gate_evaluation(replace(result, revision="other-revision"))
+
+def test_gate_is_inconclusive_when_selected_case_result_is_missing(tmp_path):
+    repo = _persist_run(tmp_path, ["passed", "passed"])
+    (repo.case_results / "result-1.json").unlink()
+    result = QualityGateService(repo).evaluate("run-gate")
+    assert result.decision == "inconclusive"
+    assert "case_results_incomplete" in result.reasons
+
+
+def test_gate_is_inconclusive_for_unknown_case_outcome(tmp_path):
+    repo = _persist_run(tmp_path, ["unknown"])
+    result = QualityGateService(repo).evaluate("run-gate")
+    assert result.decision == "inconclusive"
+    assert "unknown_case_outcomes_present" in result.reasons
+
+
+def test_gate_is_inconclusive_when_report_counts_do_not_match_results(tmp_path):
+    import json
+    repo = _persist_run(tmp_path, ["passed"])
+    report_path = repo.reports / "report-gate.json"
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+    payload["record"]["counts"] = {"failed": 1}
+    report_path.write_text(json.dumps(payload), encoding="utf-8")
+    result = QualityGateService(repo).evaluate("run-gate")
+    assert result.decision == "inconclusive"
+    assert "validated_report_missing_or_inconsistent" in result.reasons
