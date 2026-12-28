@@ -57,7 +57,7 @@ def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp
     executor = DockerExecutor(_config(tmp_path), process_executor=process)
     argv = executor._run_argv(_request(tmp_path), "qe-test-container")
     joined = " ".join(argv)
-    assert argv[:3] == ("docker", "run", "--name")
+    assert argv[:4] == ("docker", "run", "--pull=never", "--name")
     assert "--network none" in joined
     assert "--user 10001:10001" in joined
     assert "--cap-drop ALL" in joined
@@ -184,3 +184,11 @@ def test_request_cannot_override_docker_cli_control_environment(tmp_path):
     assert result.status is ExecutionStatus.ERROR
     assert result.error_type == "ValueError"
     assert process.requests == []
+
+def test_docker_environment_is_immutable_and_root_group_is_rejected(tmp_path):
+    env = {"PATH": "/usr/bin"}
+    config = _config(tmp_path, docker_environment=env)
+    env["PATH"] = "/attacker"
+    assert config.docker_environment["PATH"] == "/usr/bin"
+    with pytest.raises(ValueError, match="non-root"):
+        _config(tmp_path, user="10001:0")
