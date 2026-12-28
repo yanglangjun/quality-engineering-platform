@@ -89,6 +89,7 @@ class QualityDiffEngine:
             for field in schema.fields:
                 put(f"field:{project}:{schema.name}:{field.name}", "field", field, field)
         for view in snapshot.effective_schemas:
+            put(f"effective:{project}:{view.schema_ref}", "effective_schema", view, view)
             for field in view.fields:
                 put(f"effective-field:{project}:{view.schema_ref}:{field.name}", "effective_field", field, field)
         for relation in snapshot.relationships:
@@ -112,8 +113,18 @@ class QualityDiffEngine:
                 methods = ",".join(sorted(api.endpoint.http_methods))
                 key = f"api:{snapshot.project_id}:{methods}:{normalize_api_path(api.endpoint.path)}"
                 api_keys[api.api_id] = key
+            schema_refs = {schema.name for schema in snapshot.schemas}
+            schema_nodes = {f"schema:{snapshot.project_id}:{name}" for name in schema_refs}
+            api_nodes = set(api_keys.values())
             for rel in snapshot.relationships:
-                source = api_keys.get(rel.source_ref, f"schema:{snapshot.project_id}:{rel.source_ref}")
+                # Unresolved/external types are diagnostic facts, not graph vertices.
+                if rel.relation == "unresolved_type":
+                    continue
+                source = api_keys.get(rel.source_ref)
+                if source is None and rel.source_ref in schema_refs:
+                    source = f"schema:{snapshot.project_id}:{rel.source_ref}"
+                if source not in schema_nodes | api_nodes or rel.target_ref not in schema_refs:
+                    continue
                 target = f"schema:{snapshot.project_id}:{rel.target_ref}"
                 graph[source].add((target, rel.relation))
                 graph[target].add((source, rel.relation))
@@ -127,8 +138,12 @@ class QualityDiffEngine:
                 parts = changed.split(":")
                 if len(parts) >= 4:
                     starts.add(f"schema:{parts[1]}:{parts[2]}")
-            elif changed.startswith("schema:"):
-                starts.add(changed)
+            elif changed.startswith("schema:") or changed.startswith("effective:"):
+                if changed.startswith("effective:"):
+                    _, project_id, schema_ref = changed.split(":", 2)
+                    starts.add(f"schema:{project_id}:{schema_ref}")
+                else:
+                    starts.add(changed)
             elif changed.startswith("relationship:"):
                 starts.update(relation_endpoints.get(changed, ()))
 
