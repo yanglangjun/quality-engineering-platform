@@ -65,7 +65,7 @@ def _assert(actual, operator, expected, message):
     elif operator == "not_exists":
         ok = actual is _MISSING or actual is None
     elif actual is _MISSING:
-        ok = operator == "not_equals"
+        ok = False
     else:
         try:
             if operator == "equals": ok = actual == expected
@@ -81,7 +81,8 @@ def _assert(actual, operator, expected, message):
             else: raise AssertionError("unsupported assertion operator")
         except (TypeError, ValueError) as exc:
             raise AssertionError(f"{message}: incompatible actual value type for {operator}") from exc
-    assert ok, f"{message}: actual={actual!r}, operator={operator}, expected={expected!r}"
+    actual_display = "<missing>" if actual is _MISSING else repr(actual)
+    assert ok, f"{message}: actual={actual_display}, operator={operator}, expected={expected!r}"
 
 
 def _request(step, manifest):
