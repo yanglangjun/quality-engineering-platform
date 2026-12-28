@@ -44,7 +44,7 @@ def test_snapshot_fingerprint_ignores_evidence_lines_and_field_order():
 
 def test_snapshot_rejects_api_identity_collision():
     api1 = ApiAsset("one", "demo", ApiEndpoint("/users", ("GET",)), ApiOperation("a"), ApiSource("java", "mvc", "x"))
-    api2 = ApiAsset("two", "demo", ApiEndpoint("/users/", ("GET",)), ApiOperation("b"), ApiSource("java", "mvc", "x"))
+    api2 = ApiAsset("two", "demo", ApiEndpoint("/users", ("GET",)), ApiOperation("b"), ApiSource("java", "mvc", "x"))
     with pytest.raises(AssetIdentityCollisionError):
         QualityAssetSnapshotBuilder().build(_revision(), apis=(api1, api2), schemas=(),
             effective_schemas=(), relationships=())
@@ -97,3 +97,23 @@ def test_field_identity_is_scoped_by_schema_and_snapshot_round_trip_preserves_co
     field = next(item for item in loaded.schemas[0].fields if item.name == "name")
     assert field.constraints[0].name == "NotBlank"
     assert field.evidence[0].location == "src/User.java"
+
+
+def test_explicit_trailing_slash_is_a_distinct_api_identity():
+    plain = ApiAsset("plain", "demo", ApiEndpoint("/users", ("GET",)), ApiOperation("a"), ApiSource("java", "mvc", "x"))
+    trailing = ApiAsset("trailing", "demo", ApiEndpoint("/users/", ("GET",)), ApiOperation("b"), ApiSource("java", "mvc", "x"))
+    snapshot = QualityAssetSnapshotBuilder().build(_revision(), apis=(plain, trailing), schemas=(),
+        effective_schemas=(), relationships=())
+    assert len([key for key in snapshot.asset_fingerprints if key.startswith("api:")]) == 2
+
+
+def test_diff_json_can_be_saved_and_loaded_as_structured_payload(tmp_path):
+    base = _snapshot(tmp_path, field_type="String")
+    head = _snapshot(tmp_path, revision="b" * 40, field_type="Long")
+    diff = QualityDiffEngine().compare(base, head)
+    repository = JsonQualityAssetRepository(tmp_path / "assets")
+    repository.save_diff(diff)
+    payload = repository.load_diff_payload(diff.diff_id)
+    assert payload["diff_id"] == diff.diff_id
+    assert payload["changes"]
+    assert payload["impacts"]
