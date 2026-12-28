@@ -64,11 +64,11 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P5 — Platform-managed verification execution
 
-**Status: P5.1 implemented, independently verified, and frozen.**
+**Status: P5.1 frozen; P5.2 implemented and awaiting independent verification.**
 
 - Verification run/task lifecycle and execution plan.
 - P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
-- P5.2: Docker-isolated execution, bounded resources, workspace/mount policy, and cleanup.
+- P5.2: Docker-isolated execution with non-root identity, dropped capabilities, no-new-privileges, read-only root filesystem, bounded tmpfs/CPU/memory/PIDs, network disabled, workspace-only bind mount, explicit environment forwarding, timeout/cancellation, and container cleanup. Unit tests and an opt-in real-Docker security probe are included.
 - P5.3: connect approved test assets to executable profiles; run real HTTP/API tests; parse JUnit XML; persist run, execution, case-result, report, and artifact records.
 - Executor contract; CI-triggered and AI-assisted integrations may be added through adapters.
 - Capture stdout/stderr, exit status, timing, environment metadata, and artifacts.
@@ -114,7 +114,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 - P0 discovery, P1 relationships, and P2 versioning/diff are implemented and frozen.
 - P4 test asset management is implemented, independently verified (68/68 tests), and frozen at `fd2bea29110b039d06694151156e9987955646f1`.
-- P5.1 is implemented, independently verified (80/80 tests), and frozen at `6761f16b12485348bb5364c3000008486120522d`. P5.2 Docker isolation remains unimplemented.
+- P5.1 is implemented, independently verified (80/80 tests), and frozen at `6761f16b12485348bb5364c3000008486120522d`. P5.2 Docker isolation is implemented and awaiting independent read-only verification.
 - P3 AI workflows remain planned. P5 is underway with a single-host local/Docker execution model, not a distributed runtime fleet.
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
