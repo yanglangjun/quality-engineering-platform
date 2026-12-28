@@ -166,6 +166,9 @@ class JsonVerificationRepository:
                     raise VerificationRecordConflictError("updated_at must be strictly later than current value")
                 if current.status in {"completed", "failed", "timed_out", "cancelled", "error"}:
                     raise VerificationRecordConflictError("terminal verification runs are immutable")
+                allowed = {"queued": {"running"}, "running": {"completed", "failed", "timed_out", "cancelled", "error"}}
+                if record.status not in allowed.get(current.status, set()):
+                    raise VerificationRecordConflictError("invalid verification run state transition")
                 if current.project_id != record.project_id or current.revision != record.revision or current.case_ids != record.case_ids:
                     raise VerificationRecordConflictError("run identity, revision, and selected cases are immutable")
             elif expected_updated_at is not None:
