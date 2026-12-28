@@ -36,12 +36,18 @@ The Java Spring MVC Controller scanner is implemented and has passed the RuoYi s
 
 **Acceptance:** selected APIs expose correct request/response schema references and inherited fields with traceable evidence.
 
-### D3 — Discovery snapshots
-- Bind discovery results to project revision.
-- Define stable asset identity and versioned snapshot serialization.
-- Persist snapshots only after schema/version contracts are reviewed.
+### D3 — Quality asset versioning and diff analysis
+- Bind API, declared DTO, effective DTO, relationship, and diagnostic assets to an immutable project revision.
+- Separate stable asset identity from semantic content fingerprints; exclude source Evidence coordinates and scan timestamps from semantic fingerprints while preserving Evidence in snapshots.
+- Persist immutable, deterministic snapshots through a repository abstraction; first implementation uses atomic JSON directory storage.
+- Compare API contracts, DTO declarations, fields, validation constraints, Jackson behavior, inheritance projections, relationships, and diagnostics.
+- Produce structured field-level changes with before/after Evidence.
+- Analyze direct changes and indirect API/DTO impacts through the union of before/after relationship graphs.
+- Reject ambiguous identity collisions; do not guess rename matches.
 
-**Acceptance:** repeated scans of the same revision produce deterministic asset identities and comparable snapshots.
+**Detailed frozen specification:** [D3 Quality Asset Versioning Specification](D3_QUALITY_ASSET_VERSIONING_SPECIFICATION.md).
+
+**Acceptance:** same semantic assets produce deterministic fingerprints; snapshot/diff JSON round trips work; evidence-only changes and field-order changes do not create false diffs; all supported contract changes are detected; inherited changes propagate to descendant DTOs and linked APIs; RuoYi snapshots persist and compare without building or executing the target project.
 
 ## Non-goals for this plan
 
