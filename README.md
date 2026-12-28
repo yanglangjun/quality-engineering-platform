@@ -48,17 +48,16 @@ Implemented and verified in the current development baseline:
 - Java DTO/schema discovery, including declared fields, source-backed parent references, validation/Jackson metadata, and Evidence.
 - Effective inherited schema projection and API/DTO relationship discovery.
 - Immutable revision-bound quality snapshots, semantic fingerprints, structured diffs, and deterministic impact analysis.
-- Initial P4 test asset capability: TestScenario/TestCase models, declarative steps/assertions, JSON persistence with optimistic update checks, and deterministic API/schema/risk coverage analysis.
+- P4 test asset management: TestScenario/TestCase models, declarative steps/assertions, concurrency-safe JSON persistence, and deterministic API/schema/risk coverage analysis (independently verified: 68 tests passed; frozen at `fd2bea29110b039d06694151156e9987955646f1`).
 
 In progress:
-- P4 end-to-end validation and refinement against real RuoYi quality assets.
-- P5 platform-managed verification execution, including local and Docker-isolated execution, result parsing, and persistence.
+- P5.1 execution foundation: validated execution requests, Executor contract, and trusted LocalProcessExecutor (specification committed; implementation in progress).
 
 Planned:
 - Provider-neutral AI quality engineering workflows and governed AI review.
 - Quality reports, findings, gates, history, and CI integration as product capabilities.
 
-The platform's static discovery and versioning foundation is implemented; runtime execution is a separate upcoming capability. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), and [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md).
+The P4 test-asset foundation is frozen; platform-managed runtime execution is now the active development workstream. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md), and [P5.1 Execution Foundation Specification](docs/development/P5_1_EXECUTION_FOUNDATION_SPECIFICATION.md).
 
 ## Development and verification
 
