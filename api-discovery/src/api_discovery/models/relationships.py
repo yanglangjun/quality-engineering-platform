@@ -22,7 +22,7 @@ class SchemaRelationship:
     diagnostics: tuple[SchemaDiagnostic, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.relation not in {"inherits", "field_type", "collection_item", "map_value", "api_request", "api_response", "api_parameter"}:
+        if self.relation not in {"inherits", "field_type", "collection_item", "map_value", "api_request", "api_response", "api_parameter", "api_path_parameter", "api_query_parameter"}:
             raise ValueError("unsupported schema relationship")
         if self.confidence not in {"high", "medium", "low"}:
             raise ValueError("unsupported relationship confidence")
