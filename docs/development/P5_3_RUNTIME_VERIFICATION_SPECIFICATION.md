@@ -45,6 +45,9 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Current compiler increment deliberately accepts exactly one `http_request` step per case because the P4 assertion model does not yet identify which response a multi-request case should assert against. Multi-step HTTP workflows require an explicit response/step binding model before they are enabled.
 - Redirects are not followed in this increment. A 3xx response is returned as an ordinary HTTP response for explicit status/header/body assertions; the runner never follows its Location target. The runner rechecks the normalized manifest host allowlist before issuing each request.
 - The platform-generated runner and its dependencies are versioned platform assets, not user-controlled scripts.
+- The platform dispatch service creates a run from approved P4 case IDs, writes a platform-owned manifest, and invokes a fixed pytest runner command through an injected Executor. Successful process execution remains `running` until P5.3.3 validates JUnit and reconciles case outcomes; process status alone never establishes test success.
+- Persisted ExecutionRecord and ArtifactRecord entries are cross-linked. Secret values are resolved before run creation and redacted from process output, error messages, and bounded JUnit artifacts before persistence.
+- Workspace workload paths reject symlinks and path escapes; manifest creation uses exclusive no-follow file creation, JUnit reads use no-follow regular-file access, and report reads are size bounded. Run IDs are bounded to keep derived execution IDs valid before any run record is created.
 
 ### P5.3.3 — JUnit parsing and outcome reconciliation
 - Parse JUnit XML as untrusted input with DTD/external entities disabled; reject entity declarations and enforce byte, element, nesting, attribute, text, and testcase-count limits.
