@@ -132,3 +132,11 @@ See:
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Repository layout and Git strategy
+
+This project uses a folder-partitioned **Monorepo**: the web application, Python backend, shared API contracts, examples, infrastructure, scripts, tests, and documentation evolve in one repository. Cross-layer product slices are committed and independently verified as one exact SHA on `main`.
+
+RuoYi remains an external system under test in its own upstream repository. This repository keeps only bootstrap/runtime/integration scripts and configuration; the external checkout is not committed as platform source and must be pinned to a recorded commit for reproducible acceptance.
+
+See [Repository Structure](docs/REPOSITORY_STRUCTURE.md) and [ADR-001: Monorepo Strategy](docs/decisions/ADR-001-monorepo-strategy.md) for directory ownership, migration rules, and the Git decision.
