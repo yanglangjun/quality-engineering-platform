@@ -49,7 +49,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P4 — Test asset management
 
-**Status: initial implementation committed; validation and refinement in progress.**
+**Status: implemented, independently verified, and frozen.**
 
 - TestScenario and TestCase domain models.
 - Declarative ordered test steps and deterministic assertion definitions.
@@ -57,15 +57,19 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Review lifecycle: draft, in_review, approved, retired.
 - JSON persistence with format versioning, atomic writes, and optimistic concurrency checks.
 - Deterministic API/schema/risk coverage mapping and uncovered-target reporting.
+- Independent read-only acceptance at commit `fd2bea29110b039d06694151156e9987955646f1`: 68 tests passed, zero failures, zero warnings.
+- Concurrency acceptance: 20-thread contention (20 rounds) and 12-process contention (5 rounds) each produced exactly one successful update and the remaining expected optimistic-concurrency conflicts.
 
-**Acceptance:** a reviewed test case can be traced to the API/schema/revision/risk it covers; approved assets alone contribute to coverage; persisted assets round-trip without losing structure.
+**Acceptance:** PASSED. P4 is frozen; execution lifecycle and outcomes remain P5 responsibilities.
 
 ## P5 — Platform-managed verification execution
 
-**Status: planned; next major capability after P4 validation.**
+**Status: in progress — P5.1 specification committed; implementation next.**
 
 - Verification run/task lifecycle and execution plan.
-- Native and Docker-isolated execution, with bounded resources and timeouts.
+- P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor.
+- P5.2: Docker-isolated execution, bounded resources, workspace/mount policy, and cleanup.
+- P5.3: connect approved test assets to executable profiles; run real HTTP/API tests; parse JUnit XML; persist run, execution, case-result, report, and artifact records.
 - Executor contract; CI-triggered and AI-assisted integrations may be added through adapters.
 - Capture stdout/stderr, exit status, timing, environment metadata, and artifacts.
 - Parse JUnit XML and other explicitly supported machine-readable formats.
@@ -74,7 +78,9 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Capture first-party diagnostic Evidence such as request/response details, failed assertions, exception stack traces, correlated logs, execution revision, and environment metadata.
 - Keep diagnostic collection useful without requiring changes to the application source or mandatory runtime agents.
 
-**Acceptance:** a user launches a run in the platform; the platform executes the selected test suite, validates and stores structured results, and makes the report and Evidence retrievable. An AI narrative or imported Markdown file alone cannot satisfy this criterion.
+**P5.1 acceptance:** the platform dispatches a validated request through LocalProcessExecutor and returns a structured process result, distinguishing exit failure, timeout, cancellation, and launch error. LocalProcessExecutor is explicitly for trusted commands and is not a sandbox.
+
+**P5 end-to-end acceptance:** a user launches a run in the platform; the platform executes the selected test suite, validates and stores structured results, and makes the report and Evidence retrievable. An AI narrative or imported Markdown file alone cannot satisfy this criterion.
 
 ## P6 — Quality governance and integration
 
@@ -107,8 +113,9 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 ## Current implementation baseline
 
 - P0 discovery, P1 relationships, and P2 versioning/diff are implemented and frozen.
-- P4 initial domain models, persistence, and coverage analysis are committed; local read-only verification is pending.
-- P3 AI workflows and P5 platform-managed execution remain planned. P5 will begin with a single-host local/Docker execution model, not a distributed runtime fleet.
+- P4 test asset management is implemented, independently verified (68/68 tests), and frozen at `fd2bea29110b039d06694151156e9987955646f1`.
+- P5.1 execution foundation specification is committed; implementation is the active workstream.
+- P3 AI workflows remain planned. P5 is underway with a single-host local/Docker execution model, not a distributed runtime fleet.
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
 See [Platform Architecture](architecture/PLATFORM_ARCHITECTURE.md), [Quality Execution Architecture](architecture/QUALITY_EXECUTION_ARCHITECTURE.md), and [AI Quality Engineer](architecture/AI_QUALITY_ENGINEER.md).
