@@ -65,7 +65,7 @@ def _json_value(value: Any, name: str, *, max_bytes: int | None = None) -> None:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{name} must be finite JSON data") from exc
     if max_bytes is not None and len(encoded.encode("utf-8")) > max_bytes:
-        raise ValueError(f"{name} exceeds {max_bytes} bytes")
+        raise ValueError(f"{name} exceeds configured limit of {max_bytes} bytes")
 
 
 def _safe_url(raw: str, policy: HttpWorkloadPolicy) -> str:
@@ -140,7 +140,7 @@ def _compile_assertion(assertion) -> dict[str, Any]:
     target = assertion.actual.strip()
     if target in _SUPPORTED_TARGETS:
         normalized = target
-    elif target.startswith("$.") and _JSON_PATH.fullmatch(target):
+    elif target == "$" or (target.startswith("$.") and _JSON_PATH.fullmatch(target)):
         normalized = "json:" + target
     elif _JSON_TARGET.fullmatch(target) or _HEADER_TARGET.fullmatch(target):
         normalized = target
