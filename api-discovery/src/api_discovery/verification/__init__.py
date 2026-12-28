@@ -11,6 +11,7 @@ from .dispatch import DispatchResult, VerificationDispatchService
 from .junit import (
     JUnitParser, JUnitReportError, VerificationResultReconciliationService,
 )
+from .service import VerificationRunBundle, VerificationRunService
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "TestCaseResult", "TestReport",
@@ -19,4 +20,5 @@ __all__ = [
     "HttpWorkloadBuilder", "HttpWorkloadPolicy", "render_manifest",
     "DispatchResult", "VerificationDispatchService",
     "JUnitParser", "JUnitReportError", "VerificationResultReconciliationService",
+    "VerificationRunBundle", "VerificationRunService",
 ]
