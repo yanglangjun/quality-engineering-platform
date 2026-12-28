@@ -5,9 +5,17 @@ Test assets describe intended verification; they do not execute tests or claim o
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+import re
 
 
 TEST_ASSET_FORMAT_VERSION = 1
+_ASSET_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def validate_asset_id(value: str, field_name: str = "asset_id") -> None:
+    """Reject IDs that could escape or alias the repository filename namespace."""
+    if not isinstance(value, str) or not _ASSET_ID_PATTERN.fullmatch(value) or value in {".", ".."}:
+        raise ValueError(f"{field_name} must be 1-128 characters: letters, digits, dot, underscore, or hyphen; it must start with a letter or digit")
 _SCENARIO_STATUSES = {"draft", "in_review", "approved", "retired"}
 _CASE_STATUSES = {"draft", "in_review", "approved", "retired"}
 _STEP_KINDS = {"http_request", "setup", "teardown", "assertion", "custom"}
@@ -17,6 +25,7 @@ _ASSERTION_OPERATORS = {"equals", "not_equals", "contains", "not_contains", "exi
 
 @dataclass(frozen=True, slots=True)
 class TestStep:
+    __test__ = False
     """One declarative step in a test case; execution semantics belong to executors."""
     step_id: str
     kind: str
@@ -35,6 +44,7 @@ class TestStep:
 
 @dataclass(frozen=True, slots=True)
 class TestAssertion:
+    __test__ = False
     """A deterministic assertion declaration, not an assertion result."""
     assertion_id: str
     actual: str
@@ -51,6 +61,7 @@ class TestAssertion:
 
 @dataclass(frozen=True, slots=True)
 class TestScenario:
+    __test__ = False
     """A reviewable test intent linked to discovered quality assets and risks."""
     scenario_id: str
     project_id: str
@@ -68,8 +79,9 @@ class TestScenario:
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def __post_init__(self) -> None:
-        if not self.scenario_id.strip() or not self.project_id.strip():
-            raise ValueError("scenario_id and project_id must not be empty")
+        validate_asset_id(self.scenario_id, "scenario_id")
+        if not self.project_id.strip():
+            raise ValueError("project_id must not be empty")
         if not self.name.strip() or not self.objective.strip():
             raise ValueError("scenario name and objective must not be empty")
         if self.status not in _SCENARIO_STATUSES:
@@ -83,6 +95,7 @@ class TestScenario:
 
 @dataclass(frozen=True, slots=True)
 class TestCase:
+    __test__ = False
     """A reusable test case definition scoped to a project and optional revisions."""
     case_id: str
     project_id: str
@@ -106,8 +119,10 @@ class TestCase:
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def __post_init__(self) -> None:
-        if not self.case_id.strip() or not self.project_id.strip() or not self.scenario_id.strip():
-            raise ValueError("case_id, project_id, and scenario_id must not be empty")
+        validate_asset_id(self.case_id, "case_id")
+        validate_asset_id(self.scenario_id, "scenario_id")
+        if not self.project_id.strip():
+            raise ValueError("project_id must not be empty")
         if not self.name.strip() or not self.objective.strip():
             raise ValueError("case name and objective must not be empty")
         if self.status not in _CASE_STATUSES:
