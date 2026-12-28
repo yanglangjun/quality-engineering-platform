@@ -64,13 +64,13 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P5 — Platform-managed verification execution
 
-**Status: P5.1, P5.2, and P5.3.1 implemented, independently verified, and frozen; P5.3.2–P5.3.4 remain planned.**
+**Status: P5.1, P5.2, and P5.3.1 implemented, independently verified, and frozen; P5.3.2 implementation is in progress; P5.3.3–P5.3.4 remain planned.**
 
 - Verification run/task lifecycle and execution plan.
 - P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
 - P5.2: Docker-isolated execution with non-root identity, dropped capabilities, no-new-privileges, read-only root filesystem, bounded tmpfs/CPU/memory/PIDs, network disabled, workspace-only bind mount, explicit environment forwarding, timeout/cancellation, and reconciled container cleanup. Independently verified at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`: 98 passed, 2 skipped, 0 failed/warnings; real Docker integration 2 passed; 12 timeout/cancellation stress iterations left zero orphan containers.
 - P5.3.1: run/execution/case-result/report/artifact domain records and safe, versioned single-host JSON persistence. Independently verified and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`: 141 passed, 2 opt-in Docker tests skipped in the default suite, 0 failed, 0 warnings; warnings-as-errors and preflight/run-tests/postflight passed; Repository integrity probes 27/27 passed; both real-Docker opt-in integration probes separately passed. This slice does not yet execute HTTP tests or parse JUnit.
-- P5.3.2: convert approved P4 cases into a controlled platform-generated HTTP test workload and execute it through an injected P5 Executor.
+- P5.3.2: convert approved P4 cases into a controlled platform-generated HTTP test workload and execute it through an injected P5 Executor. Initial compiler/runner implementation is present; Executor dispatch integration and independent verification remain outstanding.
 - P5.3.3: securely parse JUnit XML and reconcile process-level status with per-case outcomes without false passed outcomes.
 - P5.3.4: run a real RuoYi HTTP smoke suite through DockerExecutor and retrieve persisted results and artifacts.
 - Full design and security boundaries: [P5.3 Runtime Verification Specification](development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
