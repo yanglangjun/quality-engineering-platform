@@ -190,6 +190,66 @@ class TestReport:
 
 
 @dataclass(frozen=True, slots=True)
+class QualityGateEvaluation:
+    """Immutable, traceable quality-gate decision for one project revision."""
+    evaluation_id: str
+    run_id: str
+    project_id: str
+    revision: str
+    policy_id: str
+    policy_version: str
+    decision: str
+    selected_case_count: int
+    evaluated_case_count: int
+    counts: dict[str, int]
+    pass_rate: float
+    minimum_pass_rate: float
+    max_failed_cases: int
+    max_error_cases: int
+    max_skipped_cases: int
+    reasons: tuple[str, ...]
+    evaluated_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+
+    def __post_init__(self):
+        for name in ("evaluation_id", "run_id"):
+            _id(getattr(self, name), name)
+        for name in ("project_id", "revision", "policy_id", "policy_version"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must not be empty")
+        if self.decision not in {"passed", "failed", "inconclusive"}:
+            raise ValueError("unsupported quality-gate decision")
+        for name in ("selected_case_count", "evaluated_case_count"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        if self.evaluated_case_count > self.selected_case_count:
+            raise ValueError("evaluated cases cannot exceed selected cases")
+        if set(self.counts) - _OUTCOMES:
+            raise ValueError("quality-gate counts contain an unsupported outcome")
+        if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in self.counts.values()):
+            raise ValueError("quality-gate counts must be non-negative integers")
+        if sum(self.counts.values()) != self.evaluated_case_count:
+            raise ValueError("quality-gate counts must equal evaluated_case_count")
+        for name in ("pass_rate", "minimum_pass_rate"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError(f"{name} must be between 0 and 1")
+        for name in ("max_failed_cases", "max_error_cases", "max_skipped_cases"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        expected_rate = self.counts.get("passed", 0) / self.selected_case_count if self.selected_case_count else 0.0
+        if abs(self.pass_rate - expected_rate) > 1e-12:
+            raise ValueError("pass_rate does not match persisted counts")
+        object.__setattr__(self, "counts", dict(sorted(self.counts.items())))
+        object.__setattr__(self, "reasons", _strings(self.reasons, "reasons", unique=False))
+        if not self.reasons:
+            raise ValueError("quality-gate evaluation requires at least one reason")
+        _time(self.evaluated_at, "evaluated_at")
+
+
+@dataclass(frozen=True, slots=True)
 class ArtifactRecord:
     """Metadata for a bounded run-scoped artifact stored beneath an artifact root."""
     artifact_id: str
@@ -234,10 +294,10 @@ def record_to_dict(record: Any) -> dict[str, Any]:
 
 def record_from_dict(record_type: type, data: dict[str, Any]):
     values = dict(data)
-    for key in ("created_at", "updated_at", "started_at", "finished_at", "parsed_at"):
+    for key in ("created_at", "updated_at", "started_at", "finished_at", "parsed_at", "evaluated_at"):
         if values.get(key) is not None:
             values[key] = datetime.fromisoformat(values[key])
-    for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics"):
+    for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics", "reasons"):
         if key in values and not isinstance(values[key], (str, bytes)):
             values[key] = tuple(values[key])
     if record_type is ExecutionRecord:

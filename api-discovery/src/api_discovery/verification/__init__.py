@@ -1,6 +1,6 @@
 """Platform-managed verification run, persistence, and workload generation."""
 from .models import (
-    ArtifactRecord, ExecutionRecord, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, QualityGateEvaluation, TestCaseResult, TestReport, VerificationRun,
 )
 from .repository import (
     JsonVerificationRepository, VerificationRecordConflictError,
@@ -12,13 +12,14 @@ from .junit import (
     JUnitParser, JUnitReportError, VerificationResultReconciliationService,
 )
 from .service import VerificationRunBundle, VerificationRunService
+from .quality_gate import QualityGatePolicy, QualityGateService
 
 __all__ = [
-    "ArtifactRecord", "ExecutionRecord", "TestCaseResult", "TestReport",
+    "ArtifactRecord", "ExecutionRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
     "VerificationRun", "JsonVerificationRepository",
     "VerificationRecordConflictError", "VerificationRecordNotFoundError",
     "HttpWorkloadBuilder", "HttpWorkloadPolicy", "render_manifest",
     "DispatchResult", "VerificationDispatchService",
     "JUnitParser", "JUnitReportError", "VerificationResultReconciliationService",
-    "VerificationRunBundle", "VerificationRunService",
+    "VerificationRunBundle", "VerificationRunService", "QualityGatePolicy", "QualityGateService",
 ]

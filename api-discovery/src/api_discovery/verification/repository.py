@@ -12,7 +12,7 @@ import tempfile
 from typing import TypeVar
 
 from .models import (
-    ArtifactRecord, ExecutionRecord, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, QualityGateEvaluation, TestCaseResult, TestReport, VerificationRun,
     record_from_dict, record_to_dict,
 )
 
@@ -24,6 +24,7 @@ _TYPES = {
     "case-results": (TestCaseResult, "result_id"),
     "reports": (TestReport, "report_id"),
     "artifacts": (ArtifactRecord, "artifact_id"),
+    "quality-gates": (QualityGateEvaluation, "evaluation_id"),
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -83,6 +84,18 @@ class JsonVerificationRepository:
             if actual != expected:
                 raise ValueError("report counts do not reconcile with persisted case results")
             return self._save("reports", record)
+
+    def save_gate_evaluation(self, record: QualityGateEvaluation) -> Path:
+        run = self.load_run(record.run_id)
+        if run.project_id != record.project_id or run.revision != record.revision:
+            raise ValueError("quality-gate evaluation project/revision must match its run")
+        return self._save("quality-gates", record)
+
+    def load_gate_evaluation(self, record_id: str) -> QualityGateEvaluation:
+        return self._load("quality-gates", record_id)
+
+    def list_gate_evaluations(self, run_id: str) -> tuple[QualityGateEvaluation, ...]:
+        return tuple(item for item in self._list("quality-gates") if item.run_id == run_id)
 
     def save_artifact(self, record: ArtifactRecord) -> Path:
         self.load_run(record.run_id)

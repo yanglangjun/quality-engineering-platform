@@ -1,6 +1,6 @@
 # P5.3 — Runtime Verification, Reports, and Persistence Specification
 
-**Status:** P5.3.1–P5.3.3 implemented, independently verified, and frozen; P5.3.4 core real-RuoYi success/failure workflow independently verified, exceptional-path hardening in progress  
+**Status:** P5.3.1–P5.3.4 implemented, independently verified, and frozen  
 **P5.3.1 frozen baseline:** `fbe2f273d7750912390b86d4aa13c3bc96da9a70`  
 **P5.3.1 acceptance:** 141 passed, 2 default-suite opt-in skips, 0 failed, 0 warnings; both real-Docker opt-in integration probes separately passed  
 **Depends on:** frozen P4 test assets, P5.1 Executor contract, and P5.2 DockerExecutor  
@@ -69,7 +69,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - `skipped` is not `passed`. `unknown` is not silently counted as `passed`.
 
 ### P5.3.4 — End-to-end RuoYi runtime verification
-**Status: core real-RuoYi success/failure workflow passed at `91ecc3f58445479819aa76d498bec04de4ec5560`; exceptional-path hardening in progress. P5.3.1–P5.3.3 remain frozen.**
+**Status: implemented, independently verified, and frozen at `d2b5fd7cb8bc794c1abf9a16cc744352fa81df1f`.**
 - Added `VerificationRunService` as the library entry point to dispatch an approved run, reconcile its JUnit artifact, and retrieve the complete persisted run bundle.
 - Added integrity-checked artifact retrieval (regular-file, symlink/path containment, size, and SHA-256 validation).
 - Dispatch now leaves every process outcome open for reconciliation. This is required because a non-zero pytest exit can represent real assertion failures, while timeout/cancellation may still produce partial JUnit; only reconciliation owns terminal run-state transitions.
@@ -80,7 +80,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - RuoYi source checkout is standardized at `.workspace/ruoyi` across bootstrap, database initialization, application startup, and Docker build scripts.
 - Run the real fixture probe with `QE_P534_RUOYI_CONTAINER=qe-ruoyi QE_P534_RUOYI_REVISION=<fixture-commit> QE_P534_RUNNER_IMAGE=qe-verification-runner:local pytest -v tests/integration/test_p5_3_4_ruoyi_runtime_integration.py` from `api-discovery`. Start the database/Redis and RuoYi services first; the container and runner image must already be present.
 - Core acceptance passed: full suite 238 passed / 3 opt-in skips / 0 failed; warnings-as-errors, compileall, Dispatch/RunService 22-test specialization, real Docker 2-test integration, and the real RuoYi success/failure probe all passed at `91ecc3f58445479819aa76d498bec04de4ec5560`.
-- Exceptional-path hardening adds persisted executor-launch-error coverage, a real RuoYi connection-failure/JUnit-error probe, Docker network cleanup failure reporting, and retry after a partial network-setup cleanup failure. The fixed runner now performs HTTP I/O in pytest fixture setup: transport/setup exceptions become JUnit `<error>`, while assertion mismatches remain call-phase `<failure>`. Timeout/cancellation, missing/malformed JUnit, and container cleanup are covered by the existing service/Docker suites.
+- Exceptional-path acceptance: persisted executor-launch errors, a real RuoYi connection-failure/JUnit-error probe, Docker network cleanup failure reporting and retry after partial setup cleanup, and transport/setup exceptions mapped to JUnit `<error>` while assertion mismatches remain `<failure>`. Timeout/cancellation, missing/malformed JUnit, and container cleanup are covered by service/Docker suites. Independent final acceptance: 243 passed, 3 opt-in skips, 0 failed; warnings-as-errors, compileall, real Docker, and both real RuoYi execution paths passed.
 - Do not treat test doubles or a generic HTTP fixture as proof of the required real RuoYi runtime acceptance.
 
 ## 3. Domain model
