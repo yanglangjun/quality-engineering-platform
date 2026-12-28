@@ -50,7 +50,6 @@ class VerificationDispatchService:
         verification_records: JsonVerificationRepository,
         workspace_root: Path | str,
         artifact_root: Path | str,
-        runner_image: str,
         builder: HttpWorkloadBuilder | None = None,
         secret_resolver: Callable[[str], str] | None = None,
         timeout_seconds: float = 300.0,
@@ -58,8 +57,6 @@ class VerificationDispatchService:
     ) -> None:
         if not executor_kind or not executor_kind.strip():
             raise ValueError("executor_kind must not be empty")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}", runner_image):
-            raise ValueError("runner_image must be a valid image reference")
         if not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         if not isinstance(output_limit_bytes, int) or isinstance(output_limit_bytes, bool) or output_limit_bytes < 0:
@@ -77,7 +74,6 @@ class VerificationDispatchService:
         self._secret_resolver = secret_resolver
         self._timeout = float(timeout_seconds)
         self._output_limit = output_limit_bytes
-        self._runner_image = runner_image
 
     @staticmethod
     def _secret_names(manifest: Mapping) -> tuple[str, ...]:
