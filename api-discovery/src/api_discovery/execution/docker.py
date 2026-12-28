@@ -208,7 +208,7 @@ class DockerExecutor:
                 detail = result.stderr.strip() or result.error_message or f"failed to attach target {alias}"
                 if cleanup_error:
                     detail = f"{detail}; network cleanup failed: {cleanup_error}"
-                return None, tuple(connected), detail
+                return (network_name if cleanup_error else None), tuple(connected), detail
             connected.append((alias, container_id))
         return network_name, tuple(connected), None
 
@@ -223,7 +223,14 @@ class DockerExecutor:
             )
             if result.status is not ExecutionStatus.SUCCEEDED:
                 detail = result.stderr.strip() or result.error_message or result.status.value
-                if "not connected" not in detail.lower() and "endpoint" not in detail.lower():
+                lowered = detail.lower()
+                already_disconnected = (
+                    "not connected" in lowered
+                    or ("endpoint" in lowered and any(
+                        phrase in lowered for phrase in ("not found", "does not exist", "no such")
+                    ))
+                )
+                if not already_disconnected:
                     errors.append(detail)
         removed = self._network_control(
             request, "network-remove",
@@ -259,12 +266,24 @@ class DockerExecutor:
                     os.unlink(environment_file)
                 except FileNotFoundError:
                     pass
+            cleanup_retry_error = None
+            cleanup_retry_succeeded = False
+            if network_name is not None:
+                cleanup_retry_error = self._cleanup_internal_network(
+                    request, network_name, connected_targets,
+                )
+                cleanup_retry_succeeded = cleanup_retry_error is None
             from datetime import datetime, timezone
             now = datetime.now(timezone.utc)
+            detail = str(exc)
+            if cleanup_retry_succeeded:
+                detail += "; temporary network cleanup succeeded on retry"
+            elif cleanup_retry_error:
+                detail += f"; temporary network cleanup retry failed: {cleanup_retry_error}"
             return ExecutionResult(
                 execution_id=request.execution_id, status=ExecutionStatus.ERROR,
                 started_at=now, finished_at=now, duration_seconds=0.0,
-                error_type=type(exc).__name__, error_message=str(exc),
+                error_type=type(exc).__name__, error_message=detail,
             )
 
         try:

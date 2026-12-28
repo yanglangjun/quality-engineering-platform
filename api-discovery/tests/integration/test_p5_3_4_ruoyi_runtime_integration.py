@@ -169,3 +169,34 @@ def test_real_ruoyi_run_persists_pass_and_assertion_failure(tmp_path):
     assert b"ruoyi-captcha-pass" in report_bytes
     assert b"ruoyi-captcha-fail" in report_bytes
     assert b"<failure" in report_bytes
+
+    # Exercise a real connection failure through the same RuoYi container
+    # attachment and platform-owned runner. The endpoint's port is deliberately
+    # unavailable; urllib raises a request error, pytest emits a JUnit <error>,
+    # and reconciliation must close the run as infrastructure error (not pass).
+    assets.save_case(_approved_case(
+        case_id="ruoyi-captcha-unavailable", expected_status=200,
+    ))
+    unavailable = service.execute(
+        run_id="ruoyi-unavailable-smoke",
+        project_id="ruoyi-smoke",
+        revision=os.environ.get("QE_P534_RUOYI_REVISION", "local-ruoyi-fixture"),
+        case_ids=("ruoyi-captcha-unavailable",),
+        policy=HttpWorkloadPolicy(
+            base_url="http://ruoyi.test:1",
+            allowed_hosts=("ruoyi.test",),
+            request_timeout_seconds=3,
+        ),
+    )
+    assert unavailable.run.status == "error"
+    assert len(unavailable.executions) == 1
+    assert unavailable.executions[0].process_status is ExecutionStatus.FAILED
+    assert unavailable.executions[0].exit_code == 1
+    assert len(unavailable.case_results) == 1
+    assert unavailable.case_results[0].outcome == "error"
+    assert len(unavailable.reports) == 1
+    assert unavailable.reports[0].counts == {"error": 1}
+    error_junit = next(item for item in unavailable.artifacts if item.kind == "junit")
+    error_bytes = service.read_artifact(error_junit.artifact_id)
+    assert b"ruoyi-captcha-unavailable" in error_bytes
+    assert b"<error" in error_bytes

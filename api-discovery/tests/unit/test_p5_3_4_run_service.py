@@ -155,6 +155,38 @@ def test_run_service_executes_reconciles_and_retrieves_complete_bundle(
         assert bundle.reports == ()
 
 
+class RaisingExecutor:
+    def execute(self, request, *, cancel_event=None):
+        raise RuntimeError("executor launch failed")
+
+
+def test_run_service_persists_executor_exception_as_error_without_junit(tmp_path):
+    service, records = _run_service(tmp_path, RaisingExecutor())
+
+    bundle = service.execute(
+        run_id="run-launch-error",
+        project_id="ruoyi-smoke",
+        revision="ruoyi-revision-1",
+        case_ids=("case-health",),
+        policy=HttpWorkloadPolicy(
+            base_url="http://ruoyi.test",
+            allowed_hosts=("ruoyi.test",),
+        ),
+    )
+
+    assert bundle.run.status == "error"
+    assert bundle.run.diagnostics
+    assert len(bundle.executions) == 1
+    assert bundle.executions[0].process_status is ExecutionStatus.ERROR
+    assert bundle.executions[0].error_type == "RuntimeError"
+    assert "executor launch failed" in bundle.executions[0].error_message
+    assert len(bundle.case_results) == 1
+    assert bundle.case_results[0].outcome == "unknown"
+    assert bundle.reports == ()
+    assert {item.kind for item in bundle.artifacts} == {"manifest", "stdout", "stderr"}
+    assert records.load_run("run-launch-error") == bundle.run
+
+
 def test_run_service_rejects_artifact_tampering_on_retrieval(tmp_path):
     service, _ = _run_service(tmp_path, ReportExecutor())
     bundle = service.execute(

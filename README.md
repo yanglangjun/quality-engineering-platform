@@ -63,7 +63,7 @@ P5.3 specification is committed. P5.3.1 run/result persistence is implemented, i
 P5.3.2 is implemented, independently verified, and frozen at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1` (196 passed, 2 default-suite Docker opt-in skips, 0 failed, 0 collection warnings; both real-Docker integration tests separately passed):
 - P5.3.2: approved-case workload compiler, fixed pytest runner, platform dispatch, secret redaction, controlled Docker HTTP networking, and path/symlink protections.
 - P5.3.3 is implemented, independently verified, and frozen at `1616cd107dd53ef6137e62139b1c8259c6fb9ba2` (230 passed, 2 opt-in Docker skips, 0 failures/warnings; 34 P5.3.3 unit tests passed; 24/24 security probes passed, including BOM-less UTF-16/UTF-32 entity rejection before XML parsing; real pytest JUnit integration passed; real Docker integration 2 passed).
-- P5.3.4: end-to-end run orchestration and an opt-in real-RuoYi Docker smoke probe are implemented; the fixed runner is staged into each isolated run workspace, while final runtime acceptance and exceptional cleanup-path verification remain in progress.
+- P5.3.4 core workflow: independently accepted at `91ecc3f58445479819aa76d498bec04de4ec5560` (238 passed, 3 opt-in skips, 0 failed; real Docker 2 passed; real RuoYi HTTP/JUnit run demonstrated one passing and one failing case with fully linked persisted evidence). The fixed runner is staged safely into each isolated run workspace. Exceptional-path hardening is the active increment.
 
 Planned:
 - Provider-neutral AI quality engineering workflows and governed AI review.

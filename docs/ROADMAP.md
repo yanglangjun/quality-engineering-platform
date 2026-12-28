@@ -64,7 +64,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P5 — Platform-managed verification execution
 
-**Status: P5.1, P5.2, and P5.3.1–P5.3.3 implemented, independently verified, and frozen; P5.3.4 remains planned.**
+**Status: P5.1, P5.2, and P5.3.1–P5.3.3 implemented, independently verified, and frozen; P5.3.4 core real-RuoYi success/failure workflow implemented and independently verified; exceptional-path hardening in progress.**
 
 - Verification run/task lifecycle and execution plan.
 - P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
@@ -72,7 +72,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - P5.3.1: run/execution/case-result/report/artifact domain records and safe, versioned single-host JSON persistence. Independently verified and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`: 141 passed, 2 opt-in Docker tests skipped in the default suite, 0 failed, 0 warnings; warnings-as-errors and preflight/run-tests/postflight passed; Repository integrity probes 27/27 passed; both real-Docker opt-in integration probes separately passed. This slice does not yet execute HTTP tests or parse JUnit.
 - P5.3.2: convert approved P4 cases into a controlled platform-generated HTTP test workload and execute it through an injected P5 Executor. Independently accepted at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1`: 196 passed, 2 default-suite Docker opt-in skips, 0 failed, 0 collection warnings; both real-Docker integration tests separately passed. Controlled HTTP service networking uses an opt-in per-execution Docker internal bridge with only platform-configured immutable target container IDs attached; no-network remains the default. End-to-end RuoYi execution remains outstanding.
 - P5.3.3: bounded JUnit parsing and result reconciliation are implemented, independently verified, and frozen at `1616cd107dd53ef6137e62139b1c8259c6fb9ba2`. Independent acceptance: 230 passed, 2 opt-in Docker skips, 0 failures, 0 collection warnings; P5.3.3 unit tests 34 passed; security probes 24/24 passed, including proof that BOM-less UTF-16LE/BE and UTF-32 entity payloads are rejected before ElementTree/Expat; real pytest JUnit integration passed; real Docker integration 2 passed.
-- P5.3.4: run a real RuoYi HTTP smoke suite through DockerExecutor and retrieve persisted results and artifacts. This is the next implementation increment.
+- P5.3.4 core workflow: real RuoYi HTTP smoke execution through DockerExecutor, actual JUnit parsing, and retrieval of persisted results/artifacts. Core success/failure acceptance passed at `91ecc3f58445479819aa76d498bec04de4ec5560` (238 passed, 3 skipped, 0 failed; real Docker 2 passed; real RuoYi E2E passed). Current increment hardens connection errors, timeout/cancellation, malformed/missing reports, and container/network cleanup failures.
 - Full design and security boundaries: [P5.3 Runtime Verification Specification](development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
 - Executor contract; CI-triggered and AI-assisted integrations may be added through adapters.
 - Capture stdout/stderr, exit status, timing, environment metadata, and artifacts.

@@ -126,6 +126,88 @@ def test_controlled_network_is_internal_and_removed_after_execution(tmp_path):
     assert remove[-1] == network_name
 
 
+class NetworkCleanupFaultProcess(FakeProcessExecutor):
+    def __init__(self, *, fail_disconnect=0, fail_remove=0, fail_connect_alias=None):
+        super().__init__()
+        self.fail_disconnect = fail_disconnect
+        self.fail_remove = fail_remove
+        self.fail_connect_alias = fail_connect_alias
+        self.failed_connect = False
+
+    def execute(self, request, *, cancel_event=None):
+        command = request.command
+        if len(command) >= 3 and command[1:3] == ("network", "connect"):
+            alias = command[4]
+            if alias == self.fail_connect_alias and not self.failed_connect:
+                self.failed_connect = True
+                self.requests.append((request, cancel_event))
+                return _result(request.execution_id, ExecutionStatus.FAILED,
+                               exit_code=1, stderr="target attach failed")
+        if len(command) >= 3 and command[1:3] == ("network", "disconnect") and self.fail_disconnect:
+            self.fail_disconnect -= 1
+            self.requests.append((request, cancel_event))
+            return _result(request.execution_id, ExecutionStatus.FAILED,
+                           exit_code=1, stderr="daemon unavailable during disconnect")
+        if len(command) >= 3 and command[1:3] == ("network", "rm") and self.fail_remove:
+            self.fail_remove -= 1
+            self.requests.append((request, cancel_event))
+            return _result(request.execution_id, ExecutionStatus.FAILED,
+                           exit_code=1, stderr="network is still active")
+        return super().execute(request, cancel_event=cancel_event)
+
+
+def test_network_cleanup_failure_is_reported_without_false_success(tmp_path):
+    process = NetworkCleanupFaultProcess(fail_disconnect=1, fail_remove=1)
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    request = _request(tmp_path, network_targets={"service.test": "a" * 64})
+
+    result = executor.execute(request)
+
+    assert result.status is ExecutionStatus.ERROR
+    assert result.error_type == "ContainerCleanupError"
+    assert "daemon unavailable during disconnect" in result.error_message
+    assert "network is still active" in result.error_message
+    commands = [item[0].command for item in process.requests]
+    assert any(command[1:3] == ("network", "disconnect") for command in commands)
+    assert any(command[1:3] == ("network", "rm") for command in commands)
+
+
+def test_network_setup_cleanup_failure_is_retried_and_reported(tmp_path):
+    process = NetworkCleanupFaultProcess(
+        fail_disconnect=1, fail_remove=1, fail_connect_alias="b.test",
+    )
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    request = _request(tmp_path, network_targets={
+        "a.test": "a" * 64, "b.test": "b" * 64,
+    })
+
+    result = executor.execute(request)
+
+    assert result.status is ExecutionStatus.ERROR
+    assert "controlled network setup failed" in result.error_message
+    assert "cleanup succeeded on retry" in result.error_message
+    commands = [item[0].command for item in process.requests]
+    assert sum(command[1:3] == ("network", "disconnect") for command in commands) >= 2
+    assert sum(command[1:3] == ("network", "rm") for command in commands) >= 2
+    assert not any(command[1] == "run" for command in commands)
+
+
+def test_network_disconnect_only_ignores_confirmed_absence(tmp_path):
+    process = FakeProcessExecutor([
+        _result("disconnect", ExecutionStatus.FAILED, exit_code=1,
+                stderr="endpoint operation failed because daemon is unavailable"),
+    ])
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    request = _request(tmp_path, network_targets={"service.test": "a" * 64})
+
+    error = executor._cleanup_internal_network(
+        request, "qe-net-test", (("service.test", "a" * 64),),
+    )
+
+    assert error is not None
+    assert "endpoint operation failed" in error
+
+
 def test_working_directory_must_be_inside_workspace(tmp_path):
     root = tmp_path / "workspace"
     root.mkdir()
