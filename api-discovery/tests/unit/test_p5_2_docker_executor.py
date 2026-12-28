@@ -60,7 +60,7 @@ def test_config_rejects_root_and_invalid_resource_bounds(tmp_path):
     with pytest.raises(ValueError, match="pids_limit"):
         _config(tmp_path, pids_limit=0)
     with pytest.raises(ValueError, match="allowlist"):
-        "run-126", ("python", "-V"), str(tmp_path), environment={"A\nB": "C"}
+        _config(tmp_path, docker_environment={"AWS_SECRET_ACCESS_KEY": "secret"})
 
 
 def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp_path):
