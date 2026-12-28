@@ -39,7 +39,8 @@ class QualityAssetSnapshotBuilder:
             for field in view.fields:
                 add(f"effective-field:{revision.project_id}:{view.schema_ref}:{field.name}", field)
         for relation in relationships:
-            add(f"relationship:{relation.source_ref}:{relation.relation}:{relation.target_ref}", relation)
+            context = next((item.symbol for item in relation.evidence if item.symbol), "")
+            add(f"relationship:{relation.source_ref}:{relation.relation}:{relation.target_ref}:{context}", relation)
         for index, diagnostic in enumerate(sorted(diagnostics, key=lambda item: (item.code, item.subject or "", item.message))):
             add(f"diagnostic:{index}:{diagnostic.code}:{diagnostic.subject or ''}", diagnostic)
         content_fingerprint = fingerprint(sorted(assets.items()))
