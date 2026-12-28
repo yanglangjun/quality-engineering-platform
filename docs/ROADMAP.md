@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1–P6.5 independently verified and frozen; P6.6 repair workflow implementation submitted for independent verification.**
+**Status: P6.1–P6.6 independently verified and frozen; P6.7 repository-level workflow invariant hardening in progress.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -176,7 +176,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.6 — Auditable repair task workflow
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `7a1ffc165141c719f1a4dca83e273152d759f4ae`.**
 
 - Initialize an append-only workflow when an evidence-backed repair task is created.
 - Support claim, start, monotonic progress updates, blocked/resumed transitions, review submission, change requests, and verification.
@@ -186,7 +186,28 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Require a passed persisted regression verification for the reviewed fix before marking work verified.
 - Keep task verification separate from Finding resolution; only the existing human FindingService.resolve transition closes the source finding.
 
-**Acceptance:** workflow history is append-only and recoverable; invalid transitions, unauthorized progress actions, stale updates, and unverified completion are rejected; verification never resolves the source finding.
+**Acceptance:** PASSED. Independent acceptance confirmed 293 passed, 3 opt-in integration skips, 0 failures; warnings-as-errors, compileall, real Docker (2), and real RuoYi (1) passed. P6.6 workflow history is append-only, recoverable, concurrency-safe, and regression-backed; verification never resolves the source finding.
+
+### P6.7 — Repair workflow invariant hardening
+
+**Status: implementation submitted for independent verification.**
+
+- Enforce non-empty explanations for blocked and change-requested transitions inside the Repository append boundary, not only in the Service facade.
+- Ensure direct persistence callers cannot create audit events that violate workflow-level required-reason rules.
+- Preserve the existing append-only event stream, state machine, per-task locking, and actor/assignee boundaries.
+- Add negative tests that attempt to append invalid events directly through the Repository, bypassing RepairTaskService.
+
+**Acceptance:** both Service and Repository reject blank or whitespace-only reasons for blocked and changes-requested events; rejected writes leave the event stream unchanged; valid transitions and all P6.1–P6.6 behavior remain unchanged.
+
+### P6.8 — Repair operations and quality feedback (planned)
+
+- Provide read-only project-scoped repair workflow summaries by status, assignee, and linked Finding severity.
+- Derive lead time, active cycle time, blocked duration, review turnaround, and verification outcomes from immutable workflow events.
+- Surface stale/blocked work and aging queues without inventing due dates or silently changing task state.
+- Correlate repair outcomes with persisted fix/regression verification and Finding recurrence.
+- Keep all metrics as reproducible projections over source records; do not mutate tasks, events, Findings, or quality evidence.
+
+**Acceptance:** metrics are deterministic, project-scoped, explicitly define timestamp and duration semantics, and can be independently recomputed from immutable source records.
 
 ## Cross-cutting requirements
 

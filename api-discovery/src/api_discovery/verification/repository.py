@@ -139,6 +139,8 @@ class JsonVerificationRepository:
                 if record.event_type != "created" or (record.status, record.assignee, record.progress_percent) != ("open", None, 0):
                     raise ValueError("first repair task event must initialize an open unassigned workflow")
             else:
+                if record.event_type in {"blocked", "changes_requested"} and not record.note.strip():
+                    raise ValueError("blocked and change-request events require a non-empty note")
                 transitions = {
                     ("open", "claimed"): "claimed",
                     ("claimed", "started"): "in_progress",
