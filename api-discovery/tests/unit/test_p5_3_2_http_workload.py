@@ -131,7 +131,7 @@ def test_secret_references_are_preserved_as_names_not_values():
 
 
 def test_builder_rejects_header_injection_and_reserved_headers():
-    for headers in ({"X-Test": "safe\\r\\nInjected: yes"}, {"Host": "evil.example"}):
+    for headers in ({"X-Test": "safe\r\nInjected: yes"}, {"Host": "evil.example"}):
         case = _case(steps=(TestStep("step-1", "http_request", "bad",
             {"method": "GET", "path": "/x", "headers": headers}, 0),))
         with pytest.raises(ValueError):
