@@ -19,6 +19,9 @@ MANIFEST = Path(os.environ["QE_MANIFEST_PATH"])
 REPORT = os.environ["QE_JUNIT_PATH"]
 
 
+_MISSING = object()
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -35,11 +38,11 @@ def _json_path(value, path):
     for key, index in tokens:
         if key:
             if not isinstance(current, dict) or key not in current:
-                raise KeyError(key)
+                return _MISSING
             current = current[key]
         else:
             if not isinstance(current, list) or int(index) >= len(current):
-                raise IndexError(index)
+                return _MISSING
             current = current[int(index)]
     return current
 
@@ -63,8 +66,8 @@ def _assert(actual, operator, expected, message):
     elif operator == "not_equals": ok = actual != expected
     elif operator == "contains": ok = expected in actual
     elif operator == "not_contains": ok = expected not in actual
-    elif operator == "exists": ok = actual is not None
-    elif operator == "not_exists": ok = actual is None
+    elif operator == "exists": ok = actual is not _MISSING and actual is not None
+    elif operator == "not_exists": ok = actual is _MISSING or actual is None
     elif operator == "greater_than": ok = actual > expected
     elif operator == "greater_than_or_equal": ok = actual >= expected
     elif operator == "less_than": ok = actual < expected
@@ -86,8 +89,11 @@ def _request(step, manifest):
         headers[name] = value
     body = step["json"]
     data = None if body is None else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if data is not None and len(data) > 1_048_576:
+    if data is not None and len(data) > manifest["max_request_bytes"]:
         raise AssertionError("request body exceeds runner limit")
+    parsed = urllib.parse.urlsplit(step["url"])
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in manifest["allowed_hosts"] or parsed.username or parsed.password:
+        raise AssertionError("request URL violates the manifest host policy")
     request = urllib.request.Request(step["url"], data=data, headers=headers, method=step["method"])
     opener = urllib.request.build_opener(NoRedirect())
     try:
