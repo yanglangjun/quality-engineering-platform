@@ -33,6 +33,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - No test execution or JUnit parsing is claimed in this slice.
 
 ### P5.3.2 — Controlled HTTP test workload
+**Status: implementation in progress; independent verification pending.**
 - Convert only approved P4 TestCase records into a platform-generated test manifest/workload.
 - Initial executable step kind: `http_request`; unsupported step kinds fail validation before execution.
 - Support explicit method, relative or absolute URL subject to configured base URL policy, headers, JSON body, request timeout, and named environment-variable references for secrets.
@@ -41,6 +42,8 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Enforce URL scheme/host policy, request/response size limits, redirect policy, and per-request timeout. Do not allow a test case to override the configured target allowlist.
 - Generate stable pytest test identities from run ID and case ID; write JUnit XML to a known run-scoped artifact path.
 - Execute the generated workload only through an injected P5 Executor (DockerExecutor for untrusted project/test workloads; LocalProcessExecutor only for trusted platform-controlled commands).
+- Current compiler increment deliberately accepts exactly one `http_request` step per case because the P4 assertion model does not yet identify which response a multi-request case should assert against. Multi-step HTTP workflows require an explicit response/step binding model before they are enabled.
+- Redirects are disabled in this increment. The runner rechecks the manifest host allowlist before issuing each request.
 - The platform-generated runner and its dependencies are versioned platform assets, not user-controlled scripts.
 
 ### P5.3.3 — JUnit parsing and outcome reconciliation
@@ -126,7 +129,7 @@ Interfaces must be deterministic and testable. Executor injection keeps the run 
 
 - Existing P4, P5.1, and P5.2 tests remain green.
 - P5.3.1 repositories safely persist and reload all domain records, reject corrupted/unsupported records and path escapes, and demonstrate thread/process contention behavior.
-- P5.3.2 converts approved declarative cases to a controlled runner manifest and rejects unsupported steps, unsafe URLs, invalid assertions, and secret leakage.
+- P5.3.2 converts approved declarative cases to a controlled runner manifest and rejects unsupported steps, unsafe URLs, invalid assertions, and secret leakage. Current implementation is in progress and not yet accepted.
 - P5.3.3 adversarial JUnit fixtures prove DTD/XXE/entity expansion, oversized/deep XML, duplicate identities, missing cases, malformed XML, suite errors, and inconsistent counts cannot create false passed outcomes.
 - P5.3.4 runs a real RuoYi HTTP smoke suite through DockerExecutor, parses its actual JUnit XML, and retrieves persisted results/artifacts. At least one passing and one failing assertion are demonstrated.
 - A process exit code alone never creates a `TestCaseResult(passed)` outcome.
