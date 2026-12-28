@@ -23,7 +23,7 @@ Do not implement platform execution as merely importing the external Markdown ve
 
 1. A user selects project revision, test scope, environment, and execution policy.
 2. The platform validates the request and creates a VerificationRun.
-3. The scheduler creates one or more TestExecution records.
+3. The scheduler creates one or more ExecutionRecord records.
 4. An executor runs the approved test command in a bounded environment.
 5. The collector captures exit code, timestamps, stdout/stderr, environment metadata, and artifacts.
 6. Parsers ingest supported formats such as JUnit XML.
