@@ -7,10 +7,12 @@ from .repository import (
     VerificationRecordNotFoundError,
 )
 from .http_workload import HttpWorkloadBuilder, HttpWorkloadPolicy, render_manifest
+from .dispatch import DispatchResult, VerificationDispatchService
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "TestCaseResult", "TestReport",
     "VerificationRun", "JsonVerificationRepository",
     "VerificationRecordConflictError", "VerificationRecordNotFoundError",
     "HttpWorkloadBuilder", "HttpWorkloadPolicy", "render_manifest",
+    "DispatchResult", "VerificationDispatchService",
 ]
