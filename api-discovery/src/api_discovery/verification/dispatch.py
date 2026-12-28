@@ -330,23 +330,11 @@ class VerificationDispatchService:
                 run_id, "junit", "junit.xml", report_bytes,
                 "application/xml", execution_id,
             ))
-        if result.status is not ExecutionStatus.SUCCEEDED:
-            terminal_status = {
-                ExecutionStatus.TIMED_OUT: "timed_out",
-                ExecutionStatus.CANCELLED: "cancelled",
-            }.get(result.status, "error")
-            terminal = VerificationRun(
-                run_id=run_id, project_id=project_id, revision=revision,
-                case_ids=tuple(case_ids), status=terminal_status, created_at=now,
-                started_at=started, finished_at=finished,
-                execution_id=execution_id,
-                diagnostics=("runner process did not complete successfully; case outcomes are not inferred from process status",),
-                updated_at=finished,
-            )
-            self._records.save_run(terminal, expected_updated_at=running.updated_at)
-        else:
-            # Deliberately remains running: only P5.3.3 may reconcile JUnit and
-            # transition the run to a terminal state. The execution ID was
-            # attached when the queued run entered the running state.
-            terminal = running
-        return DispatchResult(terminal, record, tuple(artifacts))
+        # Every process outcome remains in the reconciliation path. In
+        # particular, pytest commonly exits non-zero for assertion failures,
+        # and timeout/cancellation may still leave a partial JUnit report.
+        # Closing the run here would prevent P5.3.3 from persisting those
+        # outcomes (or explicit unknown results when the report is absent).
+        # The process status is already immutable in ExecutionRecord; the
+        # reconciliation service alone owns the terminal run transition.
+        return DispatchResult(running, record, tuple(artifacts))
