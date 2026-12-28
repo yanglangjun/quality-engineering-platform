@@ -88,12 +88,12 @@ class LocalProcessExecutor:
                 self._terminate(process)
             status = ExecutionStatus.ERROR
         finally:
+            for reader in readers:
+                reader.join(timeout=2)
             if process is not None:
                 for stream in (process.stdout, process.stderr):
                     if stream and not stream.closed:
                         stream.close()
-            for reader in readers:
-                reader.join(timeout=2)
         duration = max(0.0, time.monotonic() - started)
         finished_at = datetime.now(timezone.utc)
         stdout = b"".join(out_parts).decode("utf-8", errors="replace")
