@@ -51,16 +51,16 @@ def _case(repo: JsonTestAssetRepository, *, secret=False):
     return case
 
 
-def _service(tmp_path, executor, *, secret_resolver=None):
+def _service(tmp_path, executor, *, secret_resolver=None, executor_kind="fake", network_targets=None):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     assets = JsonTestAssetRepository(tmp_path / "assets")
     records = JsonVerificationRepository(tmp_path / "records")
     service = VerificationDispatchService(
-        executor=executor, executor_kind="fake",
+        executor=executor, executor_kind=executor_kind,
         test_assets=assets, verification_records=records,
         workspace_root=workspace, artifact_root=tmp_path / "artifacts",
-        secret_resolver=secret_resolver,
+        secret_resolver=secret_resolver, network_targets=network_targets,
     )
     return service, assets, records, workspace
 
@@ -188,6 +188,61 @@ def test_dispatch_rejects_workspace_run_directory_symlink(tmp_path):
     assert executor.request is None
     assert not (outside / "run-symlink").exists()
 
+
+
+def test_docker_dispatch_requires_explicit_network_targets_before_run(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, _ = _service(
+        tmp_path, executor, executor_kind="docker",
+    )
+    _case(assets)
+    try:
+        service.dispatch(
+            run_id="docker-no-targets", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "controlled network targets" in str(exc)
+    else:
+        raise AssertionError("expected Docker dispatch without network targets to fail")
+    assert executor.request is None
+    assert records.list_runs("project-1") == ()
+
+
+def test_dispatch_passes_only_platform_configured_network_targets(tmp_path):
+    executor = FakeExecutor()
+    target_id = "a" * 64
+    service, assets, records, _ = _service(
+        tmp_path, executor, executor_kind="docker",
+        network_targets={"service.test": target_id},
+    )
+    _case(assets)
+    result = service.dispatch(
+        run_id="docker-target", project_id="project-1", revision="abc123",
+        case_ids=("case-1",), policy=_policy(),
+    )
+    assert executor.request.network_targets == {"service.test": target_id}
+    assert result.run.status == "running"
+
+
+def test_dispatch_rejects_unmapped_allowed_host_before_run(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, _ = _service(
+        tmp_path, executor, executor_kind="docker",
+        network_targets={"other.test": "a" * 64},
+    )
+    _case(assets)
+    try:
+        service.dispatch(
+            run_id="docker-host-mismatch", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "every allowed HTTP host" in str(exc)
+    else:
+        raise AssertionError("expected unmapped allowed host to fail")
+    assert executor.request is None
+    assert records.list_runs("project-1") == ()
 
 
 def test_dispatch_rejects_preexisting_junit_symlink_before_execution(tmp_path):
