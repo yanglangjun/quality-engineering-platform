@@ -1,6 +1,6 @@
 # P5.2 — Docker-Isolated Execution Specification
 
-**Status:** implementation in progress  
+**Status:** implemented; awaiting independent read-only verification  
 **Depends on:** frozen P5.1 Executor contract at `6761f16b12485348bb5364c3000008486120522d`  
 **Scope:** single-host Docker execution, workspace containment, container hardening, resource bounds, timeout/cancellation, output capture, and deterministic cleanup.
 
@@ -18,7 +18,7 @@ Docker isolation is a defense-in-depth boundary, not a claim of perfect containm
 - Mount only a configured workspace root at `/workspace`; the request working directory must resolve beneath that root. The workspace mount is writable because test tools may need to create reports. No other host paths are mounted.
 - Run with a non-root UID:GID, `--cap-drop=ALL`, `no-new-privileges`, `--read-only` root filesystem, bounded `/tmp` tmpfs, `--pids-limit`, `--memory`, and `--cpus`.
 - Default network policy is `none`. Network-enabled execution is not part of this increment.
-- Do not pass host environment wholesale. Only request-provided environment entries are passed to the container; platform Docker CLI environment is separately allowlisted.
+- Do not pass host environment wholesale. Only request-provided environment entries are passed to the container through Docker's environment-name forwarding; values stay out of the Docker CLI argument list. Docker CLI control variables are separately allowlisted, and request variables cannot override PATH, HOME, or DOCKER_* controls.
 - Container names are derived from validated execution IDs plus a random suffix. The executor removes the container in a finally path, including after timeout or cancellation.
 - stdout/stderr and process outcomes are returned through the existing `ExecutionResult`; bounded capture and status semantics remain consistent with P5.1.
 
