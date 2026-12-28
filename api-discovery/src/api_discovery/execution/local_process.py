@@ -7,14 +7,14 @@ import signal
 import subprocess
 import time
 from datetime import datetime, timezone
-from threading import Event
+from threading import Event, Thread
 from typing import Mapping
 
 from .models import ExecutionRequest, ExecutionResult, ExecutionStatus
 
 
 class LocalProcessExecutor:
-    """Run explicitly trusted commands without a shell and with bounded output/time."""
+    """Run trusted commands without a shell; output is drained with bounded memory."""
 
     def __init__(self, *, base_environment: Mapping[str, str] | None = None,
                  termination_grace_seconds: float = 0.5, poll_interval_seconds: float = 0.05):
@@ -25,9 +25,20 @@ class LocalProcessExecutor:
         self._poll = poll_interval_seconds
 
     @staticmethod
-    def _decode_limited(data: bytes, limit: int) -> tuple[str, bool]:
-        truncated = len(data) > limit
-        return data[:limit].decode("utf-8", errors="replace"), truncated
+    def _drain(stream, limit: int, sink: list, truncated: list) -> None:
+        size = 0
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            remaining = max(0, limit - size)
+            if remaining:
+                kept = chunk[:remaining]
+                sink.append(kept)
+                size += len(kept)
+            if len(chunk) > remaining:
+                truncated[0] = True
+        stream.close()
 
     def execute(self, request: ExecutionRequest, *, cancel_event: Event | None = None) -> ExecutionResult:
         started_at = datetime.now(timezone.utc)
@@ -35,8 +46,10 @@ class LocalProcessExecutor:
         process = None
         status = ExecutionStatus.ERROR
         exit_code = None
-        stdout = stderr = b""
+        out_parts, err_parts = [], []
+        out_truncated, err_truncated = [False], [False]
         error_type = error_message = None
+        readers = []
         try:
             cwd = Path(request.working_directory).resolve(strict=True)
             if not cwd.is_dir():
@@ -48,41 +61,48 @@ class LocalProcessExecutor:
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 shell=False, start_new_session=(os.name == "posix"),
             )
+            readers = [
+                Thread(target=self._drain, args=(process.stdout, request.output_limit_bytes, out_parts, out_truncated), daemon=True),
+                Thread(target=self._drain, args=(process.stderr, request.output_limit_bytes, err_parts, err_truncated), daemon=True),
+            ]
+            for reader in readers:
+                reader.start()
             deadline = started + request.timeout_seconds
-            while True:
+            while process.poll() is None:
                 if cancel_event is not None and cancel_event.is_set():
                     status = ExecutionStatus.CANCELLED
                     break
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                if time.monotonic() >= deadline:
                     status = ExecutionStatus.TIMED_OUT
                     break
-                try:
-                    stdout, stderr = process.communicate(timeout=min(self._poll, remaining))
-                    exit_code = process.returncode
-                    status = ExecutionStatus.SUCCEEDED if exit_code == 0 else ExecutionStatus.FAILED
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
+                time.sleep(self._poll)
             if status in (ExecutionStatus.CANCELLED, ExecutionStatus.TIMED_OUT):
                 self._terminate(process)
-                stdout, stderr = process.communicate()
+            else:
+                exit_code = process.returncode
+                status = ExecutionStatus.SUCCEEDED if exit_code == 0 else ExecutionStatus.FAILED
         except Exception as exc:
             error_type = type(exc).__name__
             error_message = str(exc)
             if process is not None and process.poll() is None:
                 self._terminate(process)
-                stdout, stderr = process.communicate()
             status = ExecutionStatus.ERROR
+        finally:
+            if process is not None:
+                for stream in (process.stdout, process.stderr):
+                    if stream and not stream.closed:
+                        stream.close()
+            for reader in readers:
+                reader.join(timeout=2)
         duration = max(0.0, time.monotonic() - started)
         finished_at = datetime.now(timezone.utc)
-        out, out_truncated = self._decode_limited(stdout, request.output_limit_bytes)
-        err, err_truncated = self._decode_limited(stderr, request.output_limit_bytes)
+        stdout = b"".join(out_parts).decode("utf-8", errors="replace")
+        stderr = b"".join(err_parts).decode("utf-8", errors="replace")
         return ExecutionResult(
             execution_id=request.execution_id, status=status, exit_code=exit_code,
             started_at=started_at, finished_at=finished_at, duration_seconds=duration,
-            stdout=out, stderr=err, stdout_truncated=out_truncated,
-            stderr_truncated=err_truncated, error_type=error_type, error_message=error_message,
+            stdout=stdout, stderr=stderr, stdout_truncated=out_truncated[0],
+            stderr_truncated=err_truncated[0], error_type=error_type, error_message=error_message,
         )
 
     def _terminate(self, process: subprocess.Popen) -> None:
