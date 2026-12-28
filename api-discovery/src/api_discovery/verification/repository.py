@@ -127,16 +127,19 @@ class JsonVerificationRepository:
     def save_fix_commit(self, record: FixCommitRecord) -> Path:
         if not isinstance(record, FixCommitRecord):
             raise TypeError("fix-commits requires FixCommitRecord")
-        task = self.load_repair_task(record.task_id)
-        if (task.finding_id, task.project_id, task.revision) != (
-            record.finding_id, record.project_id, record.source_revision
-        ):
-            raise ValueError("fix commit provenance must match its repair task")
-        if record.fix_revision == record.source_revision:
-            raise ValueError("fix revision must differ from the source revision")
-        if any(item.commit_sha == record.commit_sha for item in self.list_fix_commits(record.task_id)):
-            raise VerificationRecordConflictError("commit is already linked to this repair task")
-        return self._save("fix-commits", record)
+        # Serialize duplicate-commit detection per task, even with distinct fix IDs.
+        task_path = self._path("repair-tasks", record.task_id)
+        with self._lock(task_path):
+            task = self.load_repair_task(record.task_id)
+            if (task.finding_id, task.project_id, task.revision) != (
+                record.finding_id, record.project_id, record.source_revision
+            ):
+                raise ValueError("fix commit provenance must match its repair task")
+            if record.fix_revision == record.source_revision:
+                raise ValueError("fix revision must differ from the source revision")
+            if any(item.commit_sha == record.commit_sha for item in self.list_fix_commits(record.task_id)):
+                raise VerificationRecordConflictError("commit is already linked to this repair task")
+            return self._save("fix-commits", record)
 
     def load_fix_commit(self, fix_id: str) -> FixCommitRecord:
         return self._load("fix-commits", fix_id)
