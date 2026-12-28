@@ -60,7 +60,7 @@ def test_config_rejects_root_and_invalid_resource_bounds(tmp_path):
     with pytest.raises(ValueError, match="pids_limit"):
         _config(tmp_path, pids_limit=0)
     with pytest.raises(ValueError, match="allowlist"):
-        _config(tmp_path, docker_environment={"AWS_SECRET_ACCESS_KEY": "secret"})
+        "run-126", ("python", "-V"), str(tmp_path), environment={"A\nB": "C"}
 
 
 def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp_path):
@@ -217,7 +217,7 @@ def test_container_environment_rejects_newlines(tmp_path):
     process = FakeProcessExecutor()
     executor = DockerExecutor(_config(tmp_path), process_executor=process)
     request = ExecutionRequest(
-        "run-125", ("python", "-V"), str(tmp_path), environment={"TOKEN": "one\\ntwo"}
+        "run-125", ("python", "-V"), str(tmp_path), environment={"TOKEN": "one\ntwo"}
     )
     result = executor.execute(request)
     assert result.status is ExecutionStatus.ERROR
@@ -252,7 +252,7 @@ def test_container_environment_key_rejects_newline_injection(tmp_path):
     process = FakeProcessExecutor()
     executor = DockerExecutor(_config(tmp_path), process_executor=process)
     request = ExecutionRequest(
-        "run-126", ("python", "-V"), str(tmp_path), environment={"A\\nB": "C"}
+        "run-126", ("python", "-V"), str(tmp_path), environment={"A\nB": "C"}
     )
     result = executor.execute(request)
     assert result.status is ExecutionStatus.ERROR
