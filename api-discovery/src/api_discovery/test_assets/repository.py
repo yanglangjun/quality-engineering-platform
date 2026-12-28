@@ -1,0 +1,124 @@
+"""Atomic JSON persistence for test scenarios and cases."""
+from dataclasses import asdict
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import tempfile
+from typing import Any
+
+from .models import TestAssertion, TestCase, TestScenario, TestStep, TEST_ASSET_FORMAT_VERSION
+
+
+class TestAssetNotFoundError(LookupError):
+    pass
+
+
+class TestAssetConflictError(ValueError):
+    pass
+
+
+def _datetime(value: str | datetime) -> datetime:
+    return value if isinstance(value, datetime) else datetime.fromisoformat(value)
+
+
+def _scenario(data: dict[str, Any]) -> TestScenario:
+    values = dict(data)
+    values["created_at"] = _datetime(values["created_at"])
+    values["updated_at"] = _datetime(values["updated_at"])
+    for key in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags"):
+        values[key] = tuple(values.get(key, ()))
+    return TestScenario(**values)
+
+
+def _case(data: dict[str, Any]) -> TestCase:
+    values = dict(data)
+    values["created_at"] = _datetime(values["created_at"])
+    values["updated_at"] = _datetime(values["updated_at"])
+    values["steps"] = tuple(TestStep(**item) for item in values.get("steps", ()))
+    values["assertions"] = tuple(TestAssertion(**item) for item in values.get("assertions", ()))
+    for key in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags", "preconditions"):
+        values[key] = tuple(values.get(key, ()))
+    return TestCase(**values)
+
+
+class JsonTestAssetRepository:
+    """Store each test asset as an atomic, schema-versioned JSON document.
+
+    Replacing an existing ID requires expected_updated_at as an optimistic
+    concurrency guard. A conflicting update is never silently overwritten.
+    """
+    def __init__(self, root: Path | str = Path(".workspace/test-assets")):
+        self.root = Path(root)
+        self.scenarios = self.root / "scenarios"
+        self.cases = self.root / "cases"
+
+    def save_scenario(self, scenario: TestScenario, *, expected_updated_at: datetime | None = None) -> Path:
+        return self._save(self.scenarios / f"{scenario.scenario_id}.json", scenario, expected_updated_at)
+
+    def save_case(self, case: TestCase, *, expected_updated_at: datetime | None = None) -> Path:
+        return self._save(self.cases / f"{case.case_id}.json", case, expected_updated_at)
+
+    def load_scenario(self, scenario_id: str) -> TestScenario:
+        return _scenario(self._load(self.scenarios / f"{scenario_id}.json"))
+
+    def load_case(self, case_id: str) -> TestCase:
+        return _case(self._load(self.cases / f"{case_id}.json"))
+
+    def list_scenarios(self, project_id: str) -> tuple[TestScenario, ...]:
+        found = []
+        for path in sorted(self.scenarios.glob("*.json")):
+            item = self.load_scenario(path.stem)
+            if item.project_id == project_id:
+                found.append(item)
+        return tuple(found)
+
+    def list_cases(self, project_id: str, *, scenario_id: str | None = None) -> tuple[TestCase, ...]:
+        found = []
+        for path in sorted(self.cases.glob("*.json")):
+            item = self.load_case(path.stem)
+            if item.project_id == project_id and (scenario_id is None or item.scenario_id == scenario_id):
+                found.append(item)
+        return tuple(found)
+
+    def _save(self, path: Path, asset: TestScenario | TestCase,
+              expected_updated_at: datetime | None) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            current = self._load(path)
+            current_updated = _datetime(current["updated_at"])
+            if expected_updated_at is None or current_updated != expected_updated_at:
+                raise TestAssetConflictError("asset already exists; provide matching expected_updated_at")
+        elif expected_updated_at is not None:
+            raise TestAssetConflictError("cannot update a missing asset")
+        payload = {"format_version": TEST_ASSET_FORMAT_VERSION, "asset": asdict(asset)}
+        fd, temporary = tempfile.mkstemp(prefix=f".{path.stem}-", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2,
+                          allow_nan=False, default=_json_default)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+        return path
+
+    def _load(self, path: Path) -> dict[str, Any]:
+        if not path.exists():
+            raise TestAssetNotFoundError(str(path))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("format_version") != TEST_ASSET_FORMAT_VERSION:
+            raise ValueError(f"unsupported test asset format version: {payload.get('format_version')}")
+        return payload["asset"]
+
+
+def _json_default(value: Any):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    raise TypeError(f"cannot serialize {type(value).__name__}")
