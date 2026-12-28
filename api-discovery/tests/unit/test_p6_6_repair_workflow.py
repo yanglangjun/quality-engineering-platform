@@ -6,7 +6,7 @@ from api_discovery.verification import (
     ArtifactRecord, FindingService, JsonVerificationRepository, QualityGateService,
     RepairTaskService, TestCaseResult, TestReport, VerificationRun,
 )
-from api_discovery.verification.repository import VerificationRecordConflictError
+from api_discovery.verification.repository import VerificationRecordConflictError, VerificationRecordNotFoundError
 
 NOW = datetime(2026, 12, 28, tzinfo=timezone.utc)
 
