@@ -19,7 +19,8 @@ _SUPPORTED_OPERATORS = {
     "is_true", "is_false",
 }
 _SUPPORTED_TARGETS = {"status_code", "response_text"}
-_JSON_TARGET = re.compile(r"^json:(\$|\$\.[A-Za-z0-9_.$\[\]-]+)$")
+_JSON_PATH = re.compile(r"^\$(?:\.[A-Za-z0-9_]+|\[\d+\])*$")
+_JSON_TARGET = re.compile(r"^json:(?:\$|\$\.[A-Za-z0-9_]+(?:\[\d+\])*(?:\.[A-Za-z0-9_]+(?:\[\d+\])*)*)$")
 _HEADER_TARGET = re.compile(r"^header:([!#$%&'*+.^_`|~0-9A-Za-z-]+)$")
 
 
@@ -58,13 +59,13 @@ class HttpWorkloadPolicy:
         object.__setattr__(self, "allowed_hosts", normalized)
 
 
-def _json_value(value: Any, name: str) -> None:
+def _json_value(value: Any, name: str, *, max_bytes: int | None = None) -> None:
     try:
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{name} must be finite JSON data") from exc
-    if len(encoded.encode("utf-8")) > 65_536:
-        raise ValueError(f"{name} exceeds 65536 bytes")
+    if max_bytes is not None and len(encoded.encode("utf-8")) > max_bytes:
+        raise ValueError(f"{name} exceeds {max_bytes} bytes")
 
 
 def _safe_url(raw: str, policy: HttpWorkloadPolicy) -> str:
@@ -76,7 +77,7 @@ def _safe_url(raw: str, policy: HttpWorkloadPolicy) -> str:
             raise ValueError("absolute request URL must be HTTP(S) without credentials")
         if parsed.hostname.lower().rstrip(".") not in policy.allowed_hosts:
             raise ValueError("request URL host is not allowlisted")
-        if parsed.port and not 1 <= parsed.port <= 65535:
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
             raise ValueError("request URL port is invalid")
         target = raw
     else:
@@ -139,7 +140,7 @@ def _compile_assertion(assertion) -> dict[str, Any]:
     target = assertion.actual.strip()
     if target in _SUPPORTED_TARGETS:
         normalized = target
-    elif target.startswith("$."):
+    elif target.startswith("$.") and _JSON_PATH.fullmatch(target):
         normalized = "json:" + target
     elif _JSON_TARGET.fullmatch(target) or _HEADER_TARGET.fullmatch(target):
         normalized = target
@@ -168,9 +169,9 @@ class HttpWorkloadBuilder:
 
     def build(self, *, run_id: str, project_id: str, revision: str,
               cases: tuple[TestCase, ...], policy: HttpWorkloadPolicy) -> dict[str, Any]:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", run_id):
+        if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", run_id):
             raise ValueError("run_id must be a safe identifier")
-        if not project_id.strip() or not revision.strip():
+        if not isinstance(project_id, str) or not project_id.strip() or not isinstance(revision, str) or not revision.strip():
             raise ValueError("project_id and revision must not be empty")
         if not cases or len(cases) > policy.max_cases:
             raise ValueError("case count must be within the configured limit")
@@ -201,9 +202,7 @@ class HttpWorkloadBuilder:
                 headers = _compile_headers(config.get("headers"))
                 body = config.get("json", config.get("body"))
                 if body is not None:
-                    _json_value(body, f"case {case.case_id} request body")
-                    if len(json.dumps(body, ensure_ascii=False).encode("utf-8")) > policy.max_request_bytes:
-                        raise ValueError(f"case {case.case_id} request body exceeds configured limit")
+                    _json_value(body, f"case {case.case_id} request body", max_bytes=policy.max_request_bytes)
                 timeout = config.get("timeout_seconds", policy.request_timeout_seconds)
                 if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= policy.request_timeout_seconds:
                     raise ValueError(f"case {case.case_id} request timeout exceeds policy")
@@ -229,7 +228,7 @@ class HttpWorkloadBuilder:
             "allow_redirects": False,
             "cases": compiled,
         }
-        _json_value(manifest, "workload manifest")
+        _json_value(manifest, "workload manifest", max_bytes=min(64 * 1024 * 1024, policy.max_request_bytes * policy.max_cases + 1_048_576))
         return manifest
 
 
