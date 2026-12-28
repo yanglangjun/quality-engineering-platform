@@ -46,28 +46,51 @@ def _parse_value(raw: str):
     if not value:
         return None
     if value.startswith('"') and value.endswith('"'):
-        # Java source is already decoded as Unicode by Tree-sitter. Only
-        # interpret Java escape sequences; never round-trip UTF-8 through
-        # Python's unicode_escape codec (which corrupts non-ASCII text).
+        # Decode Java escapes one character at a time so an escaped
+        # backslash (\\\\) cannot accidentally activate a following \uXXXX.
         text = value[1:-1]
         escapes = {
-            "b": "\\b", "t": "\\t", "n": "\\n", "f": "\\f",
-            "r": "\\r", '"': '"', "'": "'", "\\\\": "\\\\",
+            "b": "\b", "t": "\t", "n": "\n", "f": "\f",
+            "r": "\r", '"': '"', "'": "'", "\\\\": "\\\\",
         }
-        text = re.sub(r"\\\\u+([0-9a-fA-F]{4})", lambda match: chr(int(match.group(1), 16)), text)
-        return re.sub(r"\\\\([btnfr\"'\\\\])", lambda match: escapes[match.group(1)], text)
+        decoded = []
+        index = 0
+        while index < len(text):
+            char = text[index]
+            if char != "\\\\" or index + 1 >= len(text):
+                decoded.append(char)
+                index += 1
+                continue
+            escaped = text[index + 1]
+            if escaped == "u":
+                cursor = index + 2
+                while cursor < len(text) and text[cursor] == "u":
+                    cursor += 1
+                digits = text[cursor:cursor + 4]
+                if len(digits) == 4 and re.fullmatch(r"[0-9a-fA-F]{4}", digits):
+                    decoded.append(chr(int(digits, 16)))
+                    index = cursor + 4
+                    continue
+            if escaped in escapes:
+                decoded.append(escapes[escaped])
+                index += 2
+                continue
+            # Preserve unknown/invalid escape pairs rather than silently
+            # changing source text; javac will report invalid Java syntax.
+            decoded.extend((char, escaped))
+            index += 2
+        return "".join(decoded)
     if value.startswith("'") and value.endswith("'"):
         return value[1:-1]
     if value in {"true", "false"}:
         return value == "true"
     if value == "null":
         return None
-    if re.fullmatch(r"-?\d+", value):
+    if re.fullmatch(r"-?\\d+", value):
         return int(value)
-    if re.fullmatch(r"-?(?:\d+\.\d*|\d*\.\d+)", value):
+    if re.fullmatch(r"-?(?:\\d+\\.\\d*|\\d*\\.\\d+)", value):
         return float(value)
     return value
-
 
 def _annotation_attributes(source: JavaSource, annotation: Node) -> dict:
     args = next((n for n in annotation.named_children if n.type == "annotation_argument_list"), None)
