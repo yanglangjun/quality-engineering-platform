@@ -18,7 +18,7 @@ Docker isolation is a defense-in-depth boundary, not a claim of perfect containm
 - Mount only a configured workspace root at `/workspace`; the request working directory must resolve beneath that root. The workspace mount is writable because test tools may need to create reports. No other host paths are mounted.
 - Run with a non-root UID:GID, `--cap-drop=ALL`, `no-new-privileges`, `--read-only` root filesystem, bounded `/tmp` tmpfs, `--pids-limit`, `--memory`, and `--cpus`.
 - Default network policy is `none`. Network-enabled execution is not part of this increment.
-- Do not pass host environment wholesale. Only request-provided environment entries are passed to the container through a private mode-0600 temporary env file; values stay out of the Docker CLI argument list and host Docker CLI process environment. The env file is removed after container start/run returns. Newline-containing values are rejected. Docker CLI control variables are separately allowlisted.
+- Do not pass host environment wholesale. Only request-provided environment entries with shell-style identifier keys and newline-free values are passed through a private mode-0600 temporary env file; values stay out of the Docker CLI argument list and host Docker CLI process environment. The env file is removed after container start/run returns. Docker CLI control variables are separately allowlisted.
 - Container names are derived from validated execution IDs plus a random suffix. The executor removes the container in a finally path, including after timeout or cancellation.
 - stdout/stderr and process outcomes are returned through the existing `ExecutionResult`; bounded capture and status semantics remain consistent with P5.1.
 
@@ -34,7 +34,8 @@ The initial executor supports a single configured image and one workspace mount.
 2. Build a deterministic Docker argument vector with security/resource flags and the configured image.
 3. Start the container attached with a unique name and no automatic removal, so cleanup remains explicit and observable.
 4. Delegate bounded stdout/stderr, timeout, and cooperative cancellation of the Docker CLI process to the P5.1 local process primitive.
-5. In all cases, issue a bounded `docker rm --force` for the named container. Cleanup failure is reflected as an execution error when the workload otherwise appeared successful; it must not silently report a clean success.
+5. In all cases, reconcile the named container with repeated `docker container inspect` and `docker rm --force` calls until absence is confirmed. A missing-container response from a single `rm` is not proof of cleanup: the Docker daemon may still be completing an in-flight create after the local CLI is cancelled or timed out. If no container has appeared, retain an absence-observation window for the full cleanup deadline; after a container is observed, require a quiet absence interval after removal. Cleanup is bounded by `cleanup_timeout_seconds`.
+6. Cleanup failure must never turn a successful workload into a success result. Preserve an existing workload failure, timeout, or cancellation status while attaching `ContainerCleanupError` evidence; a successful workload with unconfirmed cleanup becomes `ERROR`.
 6. Map normal exit, non-zero exit, timeout, cancellation, Docker/launch failure, and cleanup failure to the existing terminal statuses.
 
 A Docker daemon outage or unavailable CLI returns a structured `ERROR`; it must not fall back to host execution.
@@ -59,6 +60,6 @@ No distributed runner/fleet, remote executor, scheduler, Docker-in-Docker, runti
 ## 7. Acceptance
 
 - Existing P5.1 tests and behavior remain unchanged.
-- Unit tests validate configuration, command construction, workspace containment (including symlinks), non-root/security flags, explicit environment passing, bounded resource flags, status mapping, cancellation/timeout cleanup, and cleanup failure behavior using a fake Docker CLI or mocked process primitive.
+- Unit tests validate configuration, command construction, workspace containment (including symlinks), non-root/security flags, explicit environment passing, bounded resource flags, status mapping, delayed daemon container creation after CLI timeout/cancellation, repeated inspect/remove reconciliation, and cleanup failure behavior using a fake Docker CLI or mocked process primitive.
 - Docker integration tests run only when Docker is available; otherwise they are explicitly skipped and the report records that limitation.
 - A real container probe demonstrates non-root identity, no network, read-only root filesystem, workspace-only write access, bounded resources, captured output, and removal after success, failure, timeout, and cancellation.
