@@ -72,6 +72,7 @@ def test_ci_status_maps_persisted_gate_decisions(tmp_path, outcomes, decision, c
     assert payload["schema_version"] == "1"
     assert payload["status"] == "completed"
     assert payload["conclusion"] == conclusion
+    assert payload["title"] == f"Quality gate {decision}"
     assert payload["exit_code"] == exit_code
     assert payload["provenance"]["revision"] == "rev-ci"
     assert json.loads(json.dumps(payload)) == payload

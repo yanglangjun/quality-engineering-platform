@@ -31,7 +31,7 @@ class CIQualityGateStatus:
             "status": "completed",
             "conclusion": self.conclusion,
             "exit_code": self.exit_code,
-            "title": f"Quality gate {self.conclusion}",
+            "title": f"Quality gate {self.decision}",
             "summary": (
                 f"Project {self.project_id}, revision {self.revision}: "
                 f"{self.pass_rate:.1%} pass rate; decision={self.decision}."
