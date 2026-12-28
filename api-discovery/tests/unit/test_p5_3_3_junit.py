@@ -223,7 +223,7 @@ def test_timeout_and_cancellation_are_not_overridden_by_partial_report(tmp_path,
 def test_reconciliation_rejects_artifact_from_another_run(tmp_path):
     repo, root = _running_repository(tmp_path)
     _save_junit(repo, root, suite())
-    with pytest.raises(ValueError, match="does not belong"):
+    with pytest.raises(FileNotFoundError):
         _reconciler(repo, root).reconcile(
             run_id="run-1", execution_id="run-1-execution", junit_artifact_id="missing",
         )
@@ -238,3 +238,39 @@ def test_reconciliation_cannot_be_replayed_after_terminal_transition(tmp_path):
     with pytest.raises(ValueError, match="matching running"):
         service.reconcile(run_id="run-1", execution_id="run-1-execution",
                           junit_artifact_id="artifact-junit")
+
+def test_suite_level_error_and_summary_count_mismatch_downgrade_all_cases(tmp_path):
+    data = (
+        '<testsuite tests="2" errors="1">'
+        + xml_case("run-1", "case-1")
+        + xml_case("run-1", "case-2")
+        + '<error message="fixture setup failed">setup failed</error>'
+        + '</testsuite>'
+    ).encode()
+    parsed = parser().parse(data, run_id="run-1", case_ids=("case-1", "case-2"))
+    assert not parsed.structurally_valid
+    assert [item.outcome for item in parsed.cases] == ["unknown", "unknown"]
+    assert any("suite-level error" in item for item in parsed.diagnostics)
+    assert any("errors count" in item for item in parsed.diagnostics)
+
+
+def test_reconciliation_rejects_symlinked_artifact_path(tmp_path):
+    repo, root = _running_repository(tmp_path)
+    directory = root / "run-1"
+    directory.mkdir()
+    outside = tmp_path / "outside.xml"
+    data = suite()
+    outside.write_bytes(data)
+    (directory / "junit.xml").symlink_to(outside)
+    artifact = ArtifactRecord(
+        artifact_id="artifact-junit", run_id="run-1", kind="junit",
+        relative_path="run-1/junit.xml", media_type="application/xml",
+        size_bytes=len(data), sha256=sha256(data).hexdigest(),
+        execution_id="run-1-execution",
+    )
+    repo.save_artifact(artifact)
+    run = _reconciler(repo, root).reconcile(
+        run_id="run-1", execution_id="run-1-execution", junit_artifact_id="artifact-junit",
+    )
+    assert run.status == "error"
+    assert {item.outcome for item in repo.list_case_results("run-1")} == {"unknown"}
