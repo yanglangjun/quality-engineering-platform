@@ -161,7 +161,11 @@ class ObjectSchema:
         for item in data.get("fields", ()):
             constraints = tuple(
                 ValidationConstraint(
-                    **{**constraint, "evidence": evidence_items(constraint.get("evidence", ()))}
+                    **{
+                        **constraint,
+                        "groups": tuple(constraint.get("groups", ())),
+                        "evidence": evidence_items(constraint.get("evidence", ())),
+                    }
                 )
                 for constraint in item.get("constraints", ())
             )
