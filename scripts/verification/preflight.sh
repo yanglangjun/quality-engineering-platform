@@ -21,7 +21,7 @@ if [[ -f "$BASELINE_FILE" ]]; then
 fi
 { printf 'TARGET_SHA=%q\n' "$TARGET_SHA"; printf 'BASELINE_SHA=%q\n' "$BASELINE_SHA"; printf 'BRANCH=%q\n' "$BRANCH"; } > "$RUN_FILE"
 # Reset test evidence for every preflight and bind it to this exact target.
-STATUS_TMP="$STATUS_FILE.tmp.$"
+STATUS_TMP="$STATUS_FILE.tmp.${BASHPID}"
 { printf 'STATUS_TARGET_SHA=%q\n' "$TARGET_SHA"; printf 'TEST_EXIT=%q\n' "NOT_RUN"; } > "$STATUS_TMP"
 mv "$STATUS_TMP" "$STATUS_FILE"
 echo

@@ -9,6 +9,7 @@ cd "$ROOT"
 
 STATE_DIR="$(git rev-parse --git-path qe-verification)"
 RUN_FILE="$STATE_DIR/current-run"
+STATUS_FILE="$STATE_DIR/test-status"
 if [[ ! -f "$RUN_FILE" ]]; then
   echo "ERROR: run preflight.sh first." >&2
   exit 3
@@ -26,7 +27,7 @@ fi
 
 write_test_status() {
   local exit_value="$1"
-  local tmp="$STATUS_FILE.tmp.$"
+  local tmp="$STATUS_FILE.tmp.${BASHPID}"
   { printf 'STATUS_TARGET_SHA=%q\n' "$TARGET_SHA"; printf 'TEST_EXIT=%q\n' "$exit_value"; } > "$tmp"
   mv "$tmp" "$STATUS_FILE"
 }
@@ -35,7 +36,6 @@ write_test_status "NOT_RUN"
 ARTIFACT_DIR="${TMPDIR:-/tmp}/qe-verification/$TARGET_SHA"
 mkdir -p "$ARTIFACT_DIR"
 LOG_FILE="$ARTIFACT_DIR/pytest.log"
-STATUS_FILE="$STATE_DIR/test-status"
 BACKEND_DIR="$ROOT/backend/quality-engine"
 
 PYTHON=""
