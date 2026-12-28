@@ -1,0 +1,223 @@
+"""Atomic single-host JSON persistence for P5.3 verification records."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+from typing import TypeVar
+
+from .models import (
+    ArtifactRecord, ExecutionRecord, TestCaseResult, TestReport, VerificationRun,
+    record_from_dict, record_to_dict,
+)
+
+VERIFICATION_FORMAT_VERSION = 1
+T = TypeVar("T")
+_TYPES = {
+    "runs": (VerificationRun, "run_id"),
+    "executions": (ExecutionRecord, "execution_id"),
+    "case-results": (TestCaseResult, "result_id"),
+    "reports": (TestReport, "report_id"),
+    "artifacts": (ArtifactRecord, "artifact_id"),
+}
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+class VerificationRecordNotFoundError(FileNotFoundError):
+    pass
+
+
+class VerificationRecordConflictError(RuntimeError):
+    pass
+
+
+class JsonVerificationRepository:
+    """One JSON document per record; locks serialize each record's full write cycle.
+
+    Guarantees are for a single host and a filesystem that supports the relevant
+    OS locking and atomic replace semantics. This is not distributed coordination.
+    """
+
+    def __init__(self, root: Path | str = Path(".workspace/verification")):
+        self.root = Path(root)
+        for directory in _TYPES:
+            setattr(self, directory.replace("-", "_"), self.root / directory)
+
+    def save_run(self, record: VerificationRun, *, expected_updated_at: datetime | None = None) -> Path:
+        return self._save("runs", record, expected_updated_at=expected_updated_at, mutable=True)
+
+    def save_execution(self, record: ExecutionRecord) -> Path:
+        self.load_run(record.run_id)
+        return self._save("executions", record)
+
+    def save_case_result(self, record: TestCaseResult) -> Path:
+        run = self.load_run(record.run_id)
+        if record.case_id not in run.case_ids:
+            raise ValueError("case result case_id is not selected by its run")
+        return self._save("case-results", record)
+
+    def save_report(self, record: TestReport) -> Path:
+        self.load_run(record.run_id)
+        artifact = self.load_artifact(record.source_artifact_id)
+        if artifact.run_id != record.run_id:
+            raise ValueError("report source artifact belongs to a different run")
+        return self._save("reports", record)
+
+    def save_artifact(self, record: ArtifactRecord) -> Path:
+        self.load_run(record.run_id)
+        if record.execution_id is not None:
+            execution = self.load_execution(record.execution_id)
+            if execution.run_id != record.run_id:
+                raise ValueError("artifact execution belongs to a different run")
+        return self._save("artifacts", record)
+
+    def load_run(self, record_id: str) -> VerificationRun:
+        return self._load("runs", record_id)
+
+    def load_execution(self, record_id: str) -> ExecutionRecord:
+        return self._load("executions", record_id)
+
+    def load_case_result(self, record_id: str) -> TestCaseResult:
+        return self._load("case-results", record_id)
+
+    def load_report(self, record_id: str) -> TestReport:
+        return self._load("reports", record_id)
+
+    def load_artifact(self, record_id: str) -> ArtifactRecord:
+        return self._load("artifacts", record_id)
+
+    def list_runs(self, project_id: str) -> tuple[VerificationRun, ...]:
+        return tuple(item for item in self._list("runs") if item.project_id == project_id)
+
+    def list_executions(self, run_id: str) -> tuple[ExecutionRecord, ...]:
+        return tuple(item for item in self._list("executions") if item.run_id == run_id)
+
+    def list_case_results(self, run_id: str) -> tuple[TestCaseResult, ...]:
+        return tuple(item for item in self._list("case-results") if item.run_id == run_id)
+
+    def list_reports(self, run_id: str) -> tuple[TestReport, ...]:
+        return tuple(item for item in self._list("reports") if item.run_id == run_id)
+
+    def list_artifacts(self, run_id: str) -> tuple[ArtifactRecord, ...]:
+        return tuple(item for item in self._list("artifacts") if item.run_id == run_id)
+
+    def _path(self, collection: str, record_id: str) -> Path:
+        if collection not in _TYPES or not isinstance(record_id, str) or not _ID.fullmatch(record_id) or record_id in {".", ".."}:
+            raise ValueError("invalid collection or record identifier")
+        base = (self.root / collection).resolve()
+        root = self.root.resolve()
+        if base.parent != root:
+            raise ValueError("record directory escapes repository root")
+        path = (base / f"{record_id}.json").resolve()
+        if path.parent != base:
+            raise ValueError("record path escapes repository directory")
+        return path
+
+    @contextmanager
+    def _lock(self, path: Path):
+        lock_path = path.with_name(f".{path.name}.lock")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(lock_path, flags, 0o600)
+        locked = False
+        try:
+            if os.name == "nt":
+                import msvcrt
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            locked = True
+            yield
+        finally:
+            if locked:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+    def _save(self, collection: str, record, *, expected_updated_at=None, mutable=False) -> Path:
+        record_type, id_field = _TYPES[collection]
+        if not isinstance(record, record_type):
+            raise TypeError(f"{collection} requires {record_type.__name__}")
+        record_id = getattr(record, id_field)
+        path = self._path(collection, record_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock(path):
+            if path.exists():
+                if not mutable or expected_updated_at is None:
+                    raise VerificationRecordConflictError("record already exists; immutable records cannot be overwritten")
+                current = self._read_payload(path, record_type)
+                current_updated = current.updated_at
+                if current_updated != expected_updated_at:
+                    raise VerificationRecordConflictError("record updated_at does not match expected value")
+                if record.updated_at <= current_updated:
+                    raise VerificationRecordConflictError("updated_at must be strictly later than current value")
+                if current.status in {"completed", "failed", "timed_out", "cancelled", "error"}:
+                    raise VerificationRecordConflictError("terminal verification runs are immutable")
+                if current.project_id != record.project_id or current.revision != record.revision or current.case_ids != record.case_ids:
+                    raise VerificationRecordConflictError("run identity, revision, and selected cases are immutable")
+            elif expected_updated_at is not None:
+                raise VerificationRecordConflictError("cannot update a missing record")
+            payload = {"format_version": VERIFICATION_FORMAT_VERSION, "record": record_to_dict(record)}
+            fd, temporary = tempfile.mkstemp(prefix=f".{record_id}-", suffix=".tmp", dir=path.parent)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
+                    stream.write("\\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, path)
+            except Exception:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
+                raise
+        return path
+
+    def _read_payload(self, path: Path, record_type):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"corrupt verification record: {path.name}") from exc
+        if not isinstance(payload, dict) or payload.get("format_version") != VERIFICATION_FORMAT_VERSION:
+            raise ValueError("unsupported verification record format version")
+        if not isinstance(payload.get("record"), dict):
+            raise ValueError("verification record payload must be an object")
+        try:
+            return record_from_dict(record_type, payload["record"])
+        except (TypeError, KeyError, ValueError) as exc:
+            raise ValueError(f"invalid verification record: {path.name}") from exc
+
+    def _load(self, collection: str, record_id: str):
+        record_type, id_field = _TYPES[collection]
+        path = self._path(collection, record_id)
+        if not path.exists():
+            raise VerificationRecordNotFoundError(str(path))
+        record = self._read_payload(path, record_type)
+        if getattr(record, id_field) != record_id:
+            raise ValueError("stored record ID does not match requested ID")
+        return record
+
+    def _list(self, collection: str):
+        record_type, id_field = _TYPES[collection]
+        directory = self.root / collection
+        if not directory.exists():
+            return ()
+        found = []
+        for path in sorted(directory.glob("*.json")):
+            record = self._load(collection, path.stem)
+            found.append(record)
+        return tuple(found)
