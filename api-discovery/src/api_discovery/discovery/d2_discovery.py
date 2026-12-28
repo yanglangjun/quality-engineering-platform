@@ -126,7 +126,8 @@ class JavaSchemaRelationshipDiscovery:
         known = {schema.name: schema.name for schema in schemas}
         by_simple = {}
         for schema in schemas:
-            by_simple.setdefault(schema.name.rsplit(".", 1)[-1], schema.name)
+            by_simple.setdefault(schema.name.rsplit(".", 1)[-1], []).append(schema.name)
+        by_simple = {name: tuple(sorted(refs)) for name, refs in by_simple.items()}
 
         effective = self.project_inheritance(schemas)
         relationships = []
@@ -137,8 +138,12 @@ class JavaSchemaRelationshipDiscovery:
                 ref = field.type_ref
                 if ref is None:
                     continue
-                for target, relation in self._field_targets(ref, by_simple):
+                targets, issues = self._field_targets(ref, by_simple)
+                for target, relation in targets:
                     relationships.append(SchemaRelationship(schema.name, target, relation, field.evidence, "high"))
+                for code, raw_type, reason in issues:
+                    relationships.append(SchemaRelationship(schema.name, raw_type, "unresolved_type", field.evidence, "low",
+                        (SchemaDiagnostic(code, reason, f"{schema.name}.{field.name}: {raw_type}", "warning", field.evidence),)))
 
         # Join APIs to the exact source declaration using scanner Evidence.
         # This naturally supports one method mapped to multiple routes and prevents
@@ -257,10 +262,12 @@ class JavaSchemaRelationshipDiscovery:
                 if target:
                     return target
         resolved = imports.get(simple)
-        if resolved and resolved in by_simple.values():
+        if resolved and resolved in {ref for refs in by_simple.values() for ref in refs}:
             return resolved
-        if simple in by_simple and not args:
-            return by_simple[simple]
+        if simple in by_simple and not args and len(by_simple[simple]) == 1:
+            return by_simple[simple][0]
+        if simple in by_simple and len(by_simple[simple]) > 1 and not args:
+            return None
         for candidate in args:
             target = self._resolve_nested(candidate, package, imports, by_simple)
             if target:
