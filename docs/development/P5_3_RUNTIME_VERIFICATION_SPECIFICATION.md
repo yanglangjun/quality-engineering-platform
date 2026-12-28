@@ -138,8 +138,8 @@ Interfaces must be deterministic and testable. Executor injection keeps the run 
 
 - Existing P4, P5.1, and P5.2 tests remain green.
 - P5.3.1 repositories safely persist and reload all domain records, reject corrupted/unsupported records and path escapes, and demonstrate thread/process contention behavior.
-- P5.3.2 converts approved declarative cases to a controlled runner manifest and rejects unsupported steps, unsafe URLs, invalid assertions, and secret leakage. Current implementation is in progress and not yet accepted.
-- P5.3.3 adversarial JUnit fixtures prove DTD/XXE/entity expansion, oversized/deep XML, duplicate identities, missing cases, malformed XML, suite errors, and inconsistent counts cannot create false passed outcomes.
+- P5.3.2 acceptance: PASSED at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1`; 196 passed, 2 default-suite Docker opt-in skips, 0 failed, 0 collection warnings; both real-Docker integration tests separately passed.
+- P5.3.3 implementation adds adversarial JUnit fixtures for DTD/XXE/entity expansion, UTF-16 payload rejection, oversized/deep XML, duplicate/unknown identities, missing cases, malformed XML, suite errors, and inconsistent counts. Independent verification is pending.
 - P5.3.4 runs a real RuoYi HTTP smoke suite through DockerExecutor, parses its actual JUnit XML, and retrieves persisted results/artifacts. At least one passing and one failing assertion are demonstrated.
 - A process exit code alone never creates a `TestCaseResult(passed)` outcome.
 - AI output, Markdown imports, and external CI reports cannot bypass platform parsing and persistence.
