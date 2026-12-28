@@ -207,7 +207,7 @@ class JavaDtoScanner:
             class_ref = f"{package}.{class_name}" if package else class_name
             declared_fields: list[FieldSchema] = []
             field_nodes: dict[str, Node] = {}
-            for field_node in descendants(body, "field_declaration"):
+            for field_node in (item for item in body.named_children if item.type == "field_declaration"):
                 modifiers = source.text(_modifiers(field_node)) if _modifiers(field_node) else ""
                 if re.search(r"\bstatic\b", modifiers):
                     continue
@@ -278,7 +278,7 @@ class JavaDtoScanner:
                     field_nodes[field_name] = field_node
 
             # Getter annotations augment the same declared field without changing its declaration evidence.
-            for method_node in descendants(body, "method_declaration"):
+            for method_node in (item for item in body.named_children if item.type == "method_declaration"):
                 method_name_node = method_node.child_by_field_name("name")
                 if method_name_node is None:
                     continue
@@ -305,6 +305,7 @@ class JavaDtoScanner:
                             evidence=(annotation_evidence,),
                         ))
                 json_input, json_output, inclusion = field.json_input, field.json_output, field.json_inclusion
+                field_format = field.format
                 read_only, write_only = field.read_only, field.write_only
                 for annotation_node in _annotations(source, method_node):
                     annotation_name = _annotation_name(source, annotation_node)
@@ -320,6 +321,8 @@ class JavaDtoScanner:
                         json_input = json_output = not bool(ignored)
                     elif annotation_name == "JsonInclude":
                         inclusion = str(attrs.get("value", ""))
+                    elif annotation_name == "JsonFormat":
+                        field_format = attrs.get("pattern")
                 declared_fields[index] = FieldSchema(
                     name=field.name, data_type=field.data_type, required=field.required, nullable=field.nullable,
                     description=field.description, format=field.format, default=field.default,
