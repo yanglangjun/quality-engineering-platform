@@ -46,7 +46,16 @@ def _parse_value(raw: str):
     if not value:
         return None
     if value.startswith('"') and value.endswith('"'):
-        return bytes(value[1:-1], "utf-8").decode("unicode_escape")
+        # Java source is already decoded as Unicode by Tree-sitter. Only
+        # interpret Java escape sequences; never round-trip UTF-8 through
+        # Python's unicode_escape codec (which corrupts non-ASCII text).
+        text = value[1:-1]
+        escapes = {
+            "b": "\\b", "t": "\\t", "n": "\\n", "f": "\\f",
+            "r": "\\r", '"': '"', "'": "'", "\\\\": "\\\\",
+        }
+        text = re.sub(r"\\\\u+([0-9a-fA-F]{4})", lambda match: chr(int(match.group(1), 16)), text)
+        return re.sub(r"\\\\([btnfr\"'\\\\])", lambda match: escapes[match.group(1)], text)
     if value.startswith("'") and value.endswith("'"):
         return value[1:-1]
     if value in {"true", "false"}:
@@ -325,7 +334,7 @@ class JavaDtoScanner:
                         field_format = attrs.get("pattern")
                 declared_fields[index] = FieldSchema(
                     name=field.name, data_type=field.data_type, required=field.required, nullable=field.nullable,
-                    description=field.description, format=field.format, default=field.default,
+                    description=field.description, format=field_format, default=field.default,
                     read_only=read_only, write_only=write_only, constraints=tuple(constraints),
                     evidence=field.evidence, declaring_schema_ref=field.declaring_schema_ref, type_ref=field.type_ref,
                     json_input=json_input, json_output=json_output, json_inclusion=inclusion,
