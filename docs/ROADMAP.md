@@ -64,15 +64,15 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P5 — Platform-managed verification execution
 
-**Status: P5.1, P5.2, P5.3.1, and P5.3.2 implemented, independently verified, and frozen; P5.3.3 implementation is in progress and awaiting independent verification; P5.3.4 remains planned.**
+**Status: P5.1, P5.2, and P5.3.1–P5.3.3 implemented, independently verified, and frozen; P5.3.4 remains planned.**
 
 - Verification run/task lifecycle and execution plan.
 - P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
 - P5.2: Docker-isolated execution with non-root identity, dropped capabilities, no-new-privileges, read-only root filesystem, bounded tmpfs/CPU/memory/PIDs, network disabled, workspace-only bind mount, explicit environment forwarding, timeout/cancellation, and reconciled container cleanup. Independently verified at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`: 98 passed, 2 skipped, 0 failed/warnings; real Docker integration 2 passed; 12 timeout/cancellation stress iterations left zero orphan containers.
 - P5.3.1: run/execution/case-result/report/artifact domain records and safe, versioned single-host JSON persistence. Independently verified and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`: 141 passed, 2 opt-in Docker tests skipped in the default suite, 0 failed, 0 warnings; warnings-as-errors and preflight/run-tests/postflight passed; Repository integrity probes 27/27 passed; both real-Docker opt-in integration probes separately passed. This slice does not yet execute HTTP tests or parse JUnit.
 - P5.3.2: convert approved P4 cases into a controlled platform-generated HTTP test workload and execute it through an injected P5 Executor. Independently accepted at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1`: 196 passed, 2 default-suite Docker opt-in skips, 0 failed, 0 collection warnings; both real-Docker integration tests separately passed. Controlled HTTP service networking uses an opt-in per-execution Docker internal bridge with only platform-configured immutable target container IDs attached; no-network remains the default. End-to-end RuoYi execution remains outstanding.
-- P5.3.3: implementation in progress. A bounded JUnit parser and result reconciliation service now map exact run/case identities, reject unsafe XML and inconsistent reports, persist case outcomes/report summaries, and reconcile process status without treating exit code as test success. Independent verification is pending.
-- P5.3.4: run a real RuoYi HTTP smoke suite through DockerExecutor and retrieve persisted results and artifacts.
+- P5.3.3: bounded JUnit parsing and result reconciliation are implemented, independently verified, and frozen at `1616cd107dd53ef6137e62139b1c8259c6fb9ba2`. Independent acceptance: 230 passed, 2 opt-in Docker skips, 0 failures, 0 collection warnings; P5.3.3 unit tests 34 passed; security probes 24/24 passed, including proof that BOM-less UTF-16LE/BE and UTF-32 entity payloads are rejected before ElementTree/Expat; real pytest JUnit integration passed; real Docker integration 2 passed.
+- P5.3.4: run a real RuoYi HTTP smoke suite through DockerExecutor and retrieve persisted results and artifacts. This is the next implementation increment.
 - Full design and security boundaries: [P5.3 Runtime Verification Specification](development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
 - Executor contract; CI-triggered and AI-assisted integrations may be added through adapters.
 - Capture stdout/stderr, exit status, timing, environment metadata, and artifacts.
@@ -123,7 +123,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - P0 discovery, P1 relationships, and P2 versioning/diff are implemented and frozen.
 - P4 test asset management is implemented, independently verified (68/68 tests), and frozen at `fd2bea29110b039d06694151156e9987955646f1`.
 - P5.1 is implemented, independently verified (80/80 tests), and frozen at `6761f16b12485348bb5364c3000008486120522d`. P5.2 Docker isolation is implemented, independently verified, and frozen at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`.
-- P5.3.1 persistence is implemented, independently verified, and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`. P5.3.2 implementation is in progress; P5.3.3–P5.3.4 remain planned.
+- P5.3.1 persistence is implemented, independently verified, and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`. P5.3.2 and P5.3.3 are implemented, independently verified, and frozen; P5.3.4 remains planned.
 - P3 AI workflows remain planned. P5 is underway with a single-host local/Docker execution model, not a distributed runtime fleet.
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
