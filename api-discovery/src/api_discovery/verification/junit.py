@@ -321,8 +321,15 @@ class VerificationResultReconciliationService:
             existing_report = existing_reports.get(report.report_id)
             if existing_report is None:
                 self._records.save_report(report)
-            elif existing_report != report:
-                raise ValueError("conflicting partial reconciliation report")
+            else:
+                if (
+                    existing_report.source_artifact_id != report.source_artifact_id
+                    or existing_report.parser_version != report.parser_version
+                    or existing_report.counts != report.counts
+                    or existing_report.suite_diagnostics != report.suite_diagnostics
+                ):
+                    raise ValueError("conflicting partial reconciliation report")
+                report = existing_report
 
         outcomes = {item.outcome for item in cases}
         if execution.process_status is ExecutionStatus.TIMED_OUT:
