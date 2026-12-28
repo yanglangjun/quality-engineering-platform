@@ -3,7 +3,7 @@
 Prerequisites:
 - Start the repository's MySQL/Redis and RuoYi fixture.
 - Set QE_P534_RUOYI_CONTAINER to the running RuoYi container name or ID.
-- Ensure QE_DOCKER_INTEGRATION_IMAGE (default python:3.11-slim) is already local.
+- Build or provide QE_P534_RUNNER_IMAGE (default qe-verification-runner:local); the image must already be local.
 The test never pulls images and uses a per-run internal Docker network.
 """
 from __future__ import annotations
