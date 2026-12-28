@@ -1,0 +1,102 @@
+from dataclasses import replace
+from datetime import datetime, timezone
+
+import pytest
+
+from api_discovery.test_assets import (JsonTestAssetRepository, TestAssertion, TestAssetConflictError,
+    TestAssetCoverageAnalyzer, TestCase, TestScenario, TestStep)
+
+
+NOW = datetime(2026, 12, 28, tzinfo=timezone.utc)
+
+
+def _scenario(**overrides):
+    values = dict(scenario_id="scenario-user-read", project_id="ruoyi", name="Read user",
+        objective="Verify user read contract", api_refs=("api:ruoyi:GET:/system/user/{id}",),
+        schema_refs=("ruoyi.User",), risk_refs=("risk:user-read-auth",), revision_refs=("a" * 40,),
+        status="approved", created_at=NOW, updated_at=NOW)
+    values.update(overrides)
+    return TestScenario(**values)
+
+
+def _case(**overrides):
+    values = dict(case_id="case-user-found", project_id="ruoyi", scenario_id="scenario-user-read",
+        name="Read existing user", objective="Existing user returns expected contract",
+        steps=(TestStep("step-1", "http_request", "GET user",
+            {"method": "GET", "path": "/system/user/{id}"}, 0),),
+        assertions=(TestAssertion("assert-1", "$.code", "equals", 200),),
+        api_refs=("api:ruoyi:GET:/system/user/{id}",), schema_refs=("ruoyi.User",),
+        risk_refs=("risk:user-read-auth",), status="approved", created_at=NOW, updated_at=NOW)
+    values.update(overrides)
+    return TestCase(**values)
+
+
+def test_test_case_normalizes_steps_and_rejects_duplicate_ids():
+    case = _case(steps=(TestStep("second", "custom", "second", order=2),
+                        TestStep("first", "custom", "first", order=1)))
+    assert [step.step_id for step in case.steps] == ["first", "second"]
+    with pytest.raises(ValueError, match="unique"):
+        _case(steps=(TestStep("same", "custom", "one"), TestStep("same", "custom", "two", order=1)))
+
+
+def test_approved_case_requires_assertion():
+    with pytest.raises(ValueError, match="assertion"):
+        _case(assertions=())
+
+
+def test_repository_round_trip_and_project_listing(tmp_path):
+    repository = JsonTestAssetRepository(tmp_path / "test-assets")
+    scenario, case = _scenario(), _case()
+    repository.save_scenario(scenario)
+    repository.save_case(case)
+    assert repository.load_scenario(scenario.scenario_id) == scenario
+    assert repository.load_case(case.case_id) == case
+    assert repository.list_scenarios("ruoyi") == (scenario,)
+    assert repository.list_cases("ruoyi", scenario_id=scenario.scenario_id) == (case,)
+    assert repository.list_cases("another-project") == ()
+
+
+def test_repository_requires_optimistic_lock_for_updates(tmp_path):
+    repository = JsonTestAssetRepository(tmp_path)
+    original = _scenario()
+    repository.save_scenario(original)
+    changed = replace(original, description="reviewed",
+        updated_at=datetime(2026, 12, 29, tzinfo=timezone.utc))
+    with pytest.raises(TestAssetConflictError):
+        repository.save_scenario(changed)
+    repository.save_scenario(changed, expected_updated_at=original.updated_at)
+    assert repository.load_scenario(original.scenario_id) == changed
+
+
+def test_repository_rejects_unsupported_format_version(tmp_path):
+    repository = JsonTestAssetRepository(tmp_path)
+    path = repository.scenarios / "bad.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"format_version": 999, "asset": {}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="format version"):
+        repository.load_scenario("bad")
+
+
+def test_coverage_only_counts_approved_assets_in_approved_scenarios():
+    approved = _scenario()
+    pending_scenario = _scenario(scenario_id="pending", status="in_review",
+        api_refs=("api:ruoyi:POST:/system/user",), risk_refs=("risk:write",))
+    pending_case = _case(case_id="pending-case", scenario_id="pending",
+        api_refs=("api:ruoyi:POST:/system/user",), risk_refs=("risk:write",))
+    report = TestAssetCoverageAnalyzer().analyze(project_id="ruoyi",
+        required_api_refs=("api:ruoyi:GET:/system/user/{id}", "api:ruoyi:POST:/system/user"),
+        required_schema_refs=("ruoyi.User", "ruoyi.Role"),
+        required_risk_refs=("risk:user-read-auth", "risk:write"),
+        scenarios=(approved, pending_scenario), cases=(_case(), pending_case))
+    assert report.covered_api_refs == ("api:ruoyi:GET:/system/user/{id}",)
+    assert report.uncovered_api_refs == ("api:ruoyi:POST:/system/user",)
+    assert report.covered_schema_refs == ("ruoyi.User",)
+    assert report.uncovered_schema_refs == ("ruoyi.Role",)
+    assert report.uncovered_risk_refs == ("risk:write",)
+    assert [gap.target_type for gap in report.gaps] == ["api", "schema", "risk"]
+
+
+def test_coverage_does_not_mix_projects():
+    report = TestAssetCoverageAnalyzer().analyze(project_id="other",
+        required_api_refs=("api:ruoyi:GET:/system/user/{id}",), scenarios=(_scenario(),), cases=(_case(),))
+    assert report.uncovered_api_refs == ("api:ruoyi:GET:/system/user/{id}",)
