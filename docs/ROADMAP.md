@@ -64,7 +64,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P5 — Platform-managed verification execution
 
-**Status: P5.1 implementation committed; independent read-only verification pending.**
+**Status: P5.1 implemented, independently verified, and frozen.**
 
 - Verification run/task lifecycle and execution plan.
 - P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
@@ -78,7 +78,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Capture first-party diagnostic Evidence such as request/response details, failed assertions, exception stack traces, correlated logs, execution revision, and environment metadata.
 - Keep diagnostic collection useful without requiring changes to the application source or mandatory runtime agents.
 
-**P5.1 acceptance:** the platform dispatches a validated request through LocalProcessExecutor and returns a structured process result, distinguishing exit failure, timeout, cancellation, and launch error. LocalProcessExecutor is explicitly for trusted commands and is not a sandbox.
+**P5.1 acceptance:** PASSED at `6761f16b12485348bb5364c3000008486120522d` (80/80 tests passed; 0 failures, 0 skips, 0 warnings; preflight/run-tests/postflight passed). The platform dispatches a validated request through LocalProcessExecutor and returns a structured process result, distinguishing exit failure, timeout, cancellation, and launch error. POSIX process-group descendants are cleaned up, but deliberately detached descendants that escape the process group are outside the trusted executor's cleanup boundary. LocalProcessExecutor is not a sandbox.
 
 **P5 end-to-end acceptance:** a user launches a run in the platform; the platform executes the selected test suite, validates and stores structured results, and makes the report and Evidence retrievable. An AI narrative or imported Markdown file alone cannot satisfy this criterion.
 
@@ -114,7 +114,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 - P0 discovery, P1 relationships, and P2 versioning/diff are implemented and frozen.
 - P4 test asset management is implemented, independently verified (68/68 tests), and frozen at `fd2bea29110b039d06694151156e9987955646f1`.
-- P5.1 specification and initial implementation are committed; independent read-only verification is the current gate.
+- P5.1 is implemented, independently verified (80/80 tests), and frozen at `6761f16b12485348bb5364c3000008486120522d`. P5.2 Docker isolation remains unimplemented.
 - P3 AI workflows remain planned. P5 is underway with a single-host local/Docker execution model, not a distributed runtime fleet.
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
