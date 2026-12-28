@@ -15,14 +15,15 @@ from .service import VerificationRunBundle, VerificationRunService
 from .quality_gate import QualityGatePolicy, QualityGateService
 from .quality_history import QualityHistoryEntry, QualityHistoryService, RevisionQualityComparison
 from .findings import FindingService
+from .repair_tasks import RepairTaskService
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "FindingEvent", "FindingRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
-    "VerificationRun", "JsonVerificationRepository",
+    "VerificationRun", "RepairTaskRecord", "JsonVerificationRepository",
     "VerificationRecordConflictError", "VerificationRecordNotFoundError",
     "HttpWorkloadBuilder", "HttpWorkloadPolicy", "render_manifest",
     "DispatchResult", "VerificationDispatchService",
     "JUnitParser", "JUnitReportError", "VerificationResultReconciliationService",
     "VerificationRunBundle", "VerificationRunService", "QualityGatePolicy", "QualityGateService",
-    "QualityHistoryEntry", "QualityHistoryService", "RevisionQualityComparison", "FindingService",
+    "QualityHistoryEntry", "QualityHistoryService", "RevisionQualityComparison", "FindingService", "RepairTaskService",
 ]

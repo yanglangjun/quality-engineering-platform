@@ -12,7 +12,7 @@ import tempfile
 from typing import TypeVar
 
 from .models import (
-    ArtifactRecord, ExecutionRecord, FindingEvent, QualityGateEvaluation, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, QualityGateEvaluation, RepairTaskRecord, TestCaseResult, TestReport, VerificationRun,
     record_from_dict, record_to_dict,
 )
 
@@ -26,6 +26,7 @@ _TYPES = {
     "artifacts": (ArtifactRecord, "artifact_id"),
     "quality-gates": (QualityGateEvaluation, "evaluation_id"),
     "finding-events": (FindingEvent, "event_id"),
+    "repair-tasks": (RepairTaskRecord, "task_id"),
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -98,6 +99,28 @@ class JsonVerificationRepository:
     def list_gate_evaluations(self, run_id: str) -> tuple[QualityGateEvaluation, ...]:
         return tuple(item for item in self._list("quality-gates") if item.run_id == run_id)
 
+
+    def save_repair_task(self, record: RepairTaskRecord) -> Path:
+        if not isinstance(record, RepairTaskRecord):
+            raise TypeError("repair-tasks requires RepairTaskRecord")
+        events = self.list_finding_events(record.finding_id)
+        if not events:
+            raise ValueError("repair task source finding does not exist")
+        latest = events[-1]
+        if (latest.sequence, latest.project_id, latest.revision, latest.run_id, latest.case_id) != (
+            record.finding_version, record.project_id, record.revision, record.run_id, record.case_id
+        ):
+            raise VerificationRecordConflictError("repair task source finding version or provenance is stale")
+        return self._save("repair-tasks", record)
+
+    def load_repair_task(self, task_id: str) -> RepairTaskRecord:
+        return self._load("repair-tasks", task_id)
+
+    def list_repair_tasks(self, project_id: str) -> tuple[RepairTaskRecord, ...]:
+        return tuple(sorted(
+            (item for item in self._list("repair-tasks") if item.project_id == project_id),
+            key=lambda item: (item.created_at, item.task_id), reverse=True,
+        ))
 
     def append_finding_event(self, record: FindingEvent, *, expected_sequence: int) -> Path:
         if not isinstance(record, FindingEvent):

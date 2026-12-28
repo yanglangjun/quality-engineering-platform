@@ -15,7 +15,7 @@ The platform is responsible for:
 - Creating and scheduling verification runs.
 - Executing tests through controlled execution infrastructure.
 - Validating, storing, and reporting real execution results and evidence.
-- Supporting quality gates, history, and auditability.
+- Supporting quality gates, history, findings, and evidence-backed repair task drafts.
 
 AI capabilities are replaceable collaborators. They can analyze quality context, propose risk assessments and test designs, and help diagnose failures. AI-generated conclusions are not execution results: the platform validates structured outputs, and only actual execution plus deterministic result processing can establish test outcomes.
 

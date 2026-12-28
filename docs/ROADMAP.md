@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1 and P6.2 independently verified and frozen; P6.3 finding lifecycle and audit trail implemented and submitted for independent verification.**
+**Status: P6.1–P6.3 independently verified and frozen; P6.4 evidence-backed repair task drafts implemented and submitted for independent verification.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -101,7 +101,8 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Optional runtime diagnostic ingestion through a vendor-neutral Evidence adapter, prioritizing OpenTelemetry/OTLP.
 - Optional vendor-specific adapters, such as Alibaba Cloud ARMS, when supported by concrete user demand.
 - Evidence correlation across API/DTO/source facts, test results, logs, traces, and runtime exceptions.
-- Structured repair tasks containing confirmed facts, code/API location clues, root-cause hypotheses with confidence, fix suggestions, and acceptance criteria.
+- Structured repair tasks containing confirmed facts, code/API location clues, root-cause hypotheses with explicit confidence, fix suggestions, and acceptance criteria.
+- Preserve finding/run/revision/evidence provenance in immutable repair task drafts; keep confirmed facts distinct from hypotheses.
 - Link repair tasks to fix commits and platform-managed regression verification; close or reopen findings based on verified outcomes.
 - Additional languages/frameworks and executor adapters based on demand.
 
@@ -142,6 +143,19 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Use optimistic version checks to reject stale transitions; never edit or delete historical events.
 
 **Acceptance:** lifecycle transitions are validated; each successful change adds exactly one auditable event; stale writes and invalid transitions are rejected; finding provenance must match its run; historical events remain immutable.
+
+### P6.4 — Evidence-backed repair task drafts
+
+**Status: implementation submitted for independent verification.**
+
+- Create immutable repair task drafts from a specific finding version.
+- Carry forward project, revision, run, optional case, severity, and evidence artifact provenance.
+- Separate confirmed facts, code-location clues, root-cause hypotheses, explicit hypothesis confidence, fix suggestions, and acceptance criteria.
+- Require at least one confirmed fact and one acceptance criterion; hypotheses require an explicit confidence value.
+- Reject stale finding versions and prevent duplicate task IDs from overwriting existing records.
+- Keep drafts reviewable and human-owned; task creation does not resolve or otherwise mutate the source finding.
+
+**Acceptance:** task provenance matches the exact source finding version; structured diagnostic categories remain distinct; invalid or stale drafts are rejected; persisted drafts are immutable and project-scoped.
 
 ## Cross-cutting requirements
 

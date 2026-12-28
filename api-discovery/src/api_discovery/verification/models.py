@@ -251,6 +251,61 @@ class QualityGateEvaluation:
 
 
 @dataclass(frozen=True, slots=True)
+class RepairTaskRecord:
+    """Immutable, evidence-backed repair task draft derived from a finding."""
+    task_id: str
+    finding_id: str
+    finding_version: int
+    project_id: str
+    revision: str
+    run_id: str
+    case_id: str | None
+    title: str
+    description: str
+    severity: str
+    evidence_artifact_ids: tuple[str, ...]
+    confirmed_facts: tuple[str, ...]
+    code_location_clues: tuple[str, ...]
+    root_cause_hypotheses: tuple[str, ...]
+    hypothesis_confidence: float | None
+    fix_suggestions: tuple[str, ...]
+    acceptance_criteria: tuple[str, ...]
+    created_by: str
+    created_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+
+    def __post_init__(self):
+        for name in ("task_id", "finding_id", "run_id"):
+            _id(getattr(self, name), name)
+        if not isinstance(self.finding_version, int) or isinstance(self.finding_version, bool) or self.finding_version < 1:
+            raise ValueError("finding_version must be a positive integer")
+        for name in ("project_id", "revision", "title", "description", "created_by"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must not be empty")
+        if self.case_id is not None:
+            _id(self.case_id, "case_id")
+        if self.severity not in {"critical", "high", "medium", "low", "info"}:
+            raise ValueError("unsupported repair task severity")
+        for name in ("evidence_artifact_ids", "confirmed_facts", "code_location_clues",
+                     "root_cause_hypotheses", "fix_suggestions", "acceptance_criteria"):
+            values = _strings(getattr(self, name), name)
+            object.__setattr__(self, name, values)
+        if not self.confirmed_facts:
+            raise ValueError("repair task requires at least one confirmed fact")
+        if not self.acceptance_criteria:
+            raise ValueError("repair task requires at least one acceptance criterion")
+        confidence = self.hypothesis_confidence
+        if confidence is not None and (
+            isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+            or not math.isfinite(confidence) or not 0 <= confidence <= 1
+        ):
+            raise ValueError("hypothesis_confidence must be between 0 and 1")
+        if self.root_cause_hypotheses and confidence is None:
+            raise ValueError("root cause hypotheses require an explicit confidence")
+        _time(self.created_at, "created_at")
+
+
+@dataclass(frozen=True, slots=True)
 class FindingEvent:
     """Append-only lifecycle event carrying a complete finding snapshot."""
     event_id: str
@@ -374,6 +429,9 @@ def record_from_dict(record_type: type, data: dict[str, Any]):
     for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics", "reasons", "evidence_artifact_ids"):
         if key in values and not isinstance(values[key], (str, bytes)):
             values[key] = tuple(values[key])
+    if record_type is RepairTaskRecord:
+        for key in ("evidence_artifact_ids", "confirmed_facts", "code_location_clues", "root_cause_hypotheses", "fix_suggestions", "acceptance_criteria"):
+            values[key] = tuple(values.get(key, ()))
     if record_type is FindingEvent:
         values["evidence_artifact_ids"] = tuple(values.get("evidence_artifact_ids", ()))
     if record_type is ExecutionRecord:
