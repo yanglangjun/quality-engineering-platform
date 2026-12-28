@@ -1,6 +1,8 @@
 # P5.3 — Runtime Verification, Reports, and Persistence Specification
 
-**Status:** specification approved for implementation; not yet implemented  
+**Status:** P5.3.1 implemented, independently verified, and frozen; P5.3.2–P5.3.4 remain planned  
+**P5.3.1 frozen baseline:** `fbe2f273d7750912390b86d4aa13c3bc96da9a70`  
+**P5.3.1 acceptance:** 141 passed, 2 default-suite opt-in skips, 0 failed, 0 warnings; both real-Docker opt-in integration probes separately passed  
 **Depends on:** frozen P4 test assets, P5.1 Executor contract, and P5.2 DockerExecutor  
 **Initial deployment:** single-host workspace and JSON persistence  
 **Initial system under test:** Java Spring Boot / RuoYi fixture  
@@ -19,11 +21,15 @@ A process exit code is not a test outcome. Only a validated machine-readable tes
 P5.3 is delivered in independently verifiable vertical slices:
 
 ### P5.3.1 — Run and result persistence foundation
+**Status: implemented, independently verified, and frozen.**
+
 - Define immutable, validated domain records for VerificationRun, ExecutionRecord, TestCaseResult, TestReport, and ArtifactRecord.
 - Define run lifecycle separately from process ExecutionStatus and test-case outcome.
 - Add atomic, schema-versioned JSON repositories with safe identifiers, path containment, per-record OS locks, and optimistic concurrency where records are mutable.
 - Preserve links to project, revision, selected TestCase IDs, and P4 asset references.
 - Unit tests cover serialization, invalid state transitions, path traversal, corruption, concurrency, and referential consistency.
+- Acceptance at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`: 141 passed, 2 opt-in Docker tests skipped in the default suite, 0 failed, 0 warnings; warnings-as-errors passed; preflight, run-tests, and postflight passed; repository integrity probes 27/27 passed; both real-Docker opt-in integration probes separately passed.
+- Verified on a single-host Linux/WSL2 local filesystem. Multi-host and network-filesystem locking are explicitly not guaranteed.
 - No test execution or JUnit parsing is claimed in this slice.
 
 ### P5.3.2 — Controlled HTTP test workload
@@ -41,7 +47,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Parse JUnit XML as untrusted input with DTD/external entities disabled; reject entity declarations and enforce byte, element, nesting, attribute, text, and testcase-count limits.
 - Support a `testsuites` root and a single `testsuite` root; reject unsupported or malformed structures deterministically.
 - Map testcase identities only through an explicit run manifest; do not trust arbitrary classname/name values as database IDs.
-- Distinguish passed, failure, error, skipped, and unknown outcomes. Suite-level errors, duplicate/unknown testcase identities, missing expected cases, and malformed XML become diagnostics and cannot produce a false pass.
+- Distinguish passed, failure, error, skipped, and unknown outcomes. Suite-level errors, duplicate/unknown testcase identities, missing expected cases, and malformed XML become diagnostics and cannot produce a false passed outcome.
 - Preserve failure/error message and bounded traceback as evidence; do not infer root cause.
 - Reconcile process status and report status without conflating them:
   - Valid report with one or more failures => run completed with failed test outcomes, even if process exit code is zero.
@@ -121,7 +127,7 @@ Interfaces must be deterministic and testable. Executor injection keeps the run 
 - Existing P4, P5.1, and P5.2 tests remain green.
 - P5.3.1 repositories safely persist and reload all domain records, reject corrupted/unsupported records and path escapes, and demonstrate thread/process contention behavior.
 - P5.3.2 converts approved declarative cases to a controlled runner manifest and rejects unsupported steps, unsafe URLs, invalid assertions, and secret leakage.
-- P5.3.3 adversarial JUnit fixtures prove DTD/XXE/entity expansion, oversized/deep XML, duplicate identities, missing cases, malformed XML, suite errors, and inconsistent counts cannot create false `passed` outcomes.
+- P5.3.3 adversarial JUnit fixtures prove DTD/XXE/entity expansion, oversized/deep XML, duplicate identities, missing cases, malformed XML, suite errors, and inconsistent counts cannot create false passed outcomes.
 - P5.3.4 runs a real RuoYi HTTP smoke suite through DockerExecutor, parses its actual JUnit XML, and retrieves persisted results/artifacts. At least one passing and one failing assertion are demonstrated.
 - A process exit code alone never creates a `TestCaseResult(passed)` outcome.
 - AI output, Markdown imports, and external CI reports cannot bypass platform parsing and persistence.
