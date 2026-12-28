@@ -108,10 +108,10 @@ A metadata record for a run-scoped file such as JUnit XML, stdout/stderr, genera
 
 ## 5. Execution and security boundary
 
-- The platform controls the runner command, working directory, image, report path, and resource limits. A TestCase cannot provide an executable, command, image, mount, or arbitrary file path.
+- The platform controls the runner command, working directory, Docker image (through the injected DockerExecutor configuration), report path, and resource limits. A TestCase cannot provide an executable, command, image, mount, or arbitrary file path.
 - DockerExecutor is the default for project-controlled workloads. It remains no-network by default; HTTP access to a service running in a separate container requires a separately reviewed, narrowly scoped network design and is not silently enabled in P5.3.2.
 - LocalProcessExecutor may run only trusted platform-owned runner commands.
-- Secrets are supplied by the caller through an explicit secret resolver at dispatch time; they are not part of persisted TestCase assets, run records, command arguments, logs, JUnit XML, or artifacts.
+- Secrets are supplied by the caller through an explicit secret resolver before dispatch; they are not part of persisted TestCase assets, run records, command arguments, logs, JUnit XML, or artifacts. Resolved values are passed only as executor environment values and redacted from captured output and report artifacts before persistence.
 - Apply bounded execution time, output, report size, response size, case count, and artifact storage.
 - No fallback from Docker to host execution on Docker failure.
 
