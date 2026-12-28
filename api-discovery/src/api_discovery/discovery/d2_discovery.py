@@ -138,7 +138,7 @@ class JavaSchemaRelationshipDiscovery:
                 ref = field.type_ref
                 if ref is None:
                     continue
-                targets, issues = self._field_targets(ref, by_simple)
+                targets, issues = self._field_targets_checked(ref, by_simple)
                 for target, relation in targets:
                     relationships.append(SchemaRelationship(schema.name, target, relation, field.evidence, "high"))
                 for code, raw_type, reason in issues:
