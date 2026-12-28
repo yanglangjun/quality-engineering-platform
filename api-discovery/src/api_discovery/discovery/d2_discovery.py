@@ -1,0 +1,224 @@
+"""Deterministic Java DTO projection and API/schema relationship discovery."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Iterable
+
+from api_discovery.adapters.java.parser import JavaParser, JavaSource, annotation_nodes, descendants
+from api_discovery.models import ApiAsset, Evidence, ObjectSchema, SchemaDiagnostic, TypeReference
+from api_discovery.models.relationships import EffectiveObjectSchema, SchemaRelationship
+
+
+def _mods(node):
+    return next((child for child in node.named_children if child.type == "modifiers"), None)
+
+
+def _ann_name(source, node):
+    name = node.child_by_field_name("name")
+    if name is not None:
+        return source.text(name).split(".")[-1]
+    found = descendants(node, "identifier", "scoped_identifier")
+    return source.text(found[0]).split(".")[-1] if found else ""
+
+
+def _ann_values(source, node):
+    values = {}
+    args = next((child for child in node.named_children if child.type == "annotation_argument_list"), None)
+    if args is None:
+        return values
+    for pair in args.named_children:
+        if pair.type == "element_value_pair":
+            key, value = pair.child_by_field_name("key"), pair.child_by_field_name("value")
+            if key is not None and value is not None:
+                raw = source.text(value).strip()
+                values[source.text(key)] = raw.strip('"') if raw.startswith('"') and raw.endswith('"') else raw
+    return values
+
+
+def _imports(source):
+    package, imports = "", {}
+    for node in source.root.named_children:
+        if node.type == "package_declaration":
+            package = source.text(node).removeprefix("package").removesuffix(";").strip()
+        elif node.type == "import_declaration":
+            name = source.text(node).removeprefix("import").removesuffix(";").strip()
+            if not name.endswith(".*"):
+                imports[name.rsplit(".", 1)[-1]] = name
+    return package, imports
+
+
+def _resolve(name, package, imports, known):
+    name = re.sub(r"<.*", "", name).replace("[]", "").strip()
+    if not name or name in {"void", "boolean", "byte", "short", "int", "long", "char", "float", "double"}:
+        return None
+    if name in known:
+        return known[name]
+    if name in imports and imports[name] in known:
+        return imports[name]
+    candidate = f"{package}.{name}" if package else name
+    return candidate if candidate in known else None
+
+
+def _type_nodes(source, node):
+    return [n for n in node.named_children if n.type in {"type_identifier", "generic_type", "array_type", "scoped_type_identifier", "integral_type", "floating_point_type", "boolean_type", "void_type"}]
+
+
+def _generic_parts(raw):
+    raw = raw.strip()
+    if "<" not in raw or not raw.endswith(">"):
+        return raw, []
+    name, body = raw.split("<", 1)
+    body = body[:-1]
+    parts, start, depth = [], 0, 0
+    for i, char in enumerate(body):
+        if char == "<": depth += 1
+        elif char == ">": depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(body[start:i].strip()); start = i + 1
+    parts.append(body[start:].strip())
+    return name, parts
+
+
+class JavaSchemaRelationshipDiscovery:
+    """Derive inheritance projections and API/DTO links from Java source ASTs."""
+
+    WRAPPERS = {"ResponseEntity", "AjaxResult", "TableDataInfo", "Result", "ApiResponse"}
+
+    def __init__(self, parser: JavaParser | None = None):
+        self.parser = parser or JavaParser()
+
+    def project_inheritance(self, schemas: Iterable[ObjectSchema]) -> dict[str, EffectiveObjectSchema]:
+        by_ref = {item.name: item for item in schemas}
+        result = {}
+
+        def build(ref, stack):
+            if ref in result:
+                return result[ref]
+            schema = by_ref[ref]
+            diagnostics = []
+            ordered = {}
+            for parent_ref in schema.parent_schema_refs:
+                if parent_ref in stack:
+                    diagnostics.append(SchemaDiagnostic("INHERITANCE_CYCLE", f"Inheritance cycle detected at {parent_ref}", ref, "error", schema.evidence))
+                    continue
+                if parent_ref not in by_ref:
+                    diagnostics.append(SchemaDiagnostic("PARENT_SCHEMA_NOT_FOUND", f"Parent schema {parent_ref} was not discovered", ref, "warning", schema.evidence))
+                    continue
+                parent = build(parent_ref, stack + (ref,))
+                diagnostics.extend(parent.diagnostics)
+                for field in parent.fields:
+                    ordered[field.name] = field
+            # Child declarations override inherited fields but retain their own declaring_schema_ref.
+            for field in schema.fields:
+                ordered[field.name] = field
+            view = EffectiveObjectSchema(ref, tuple(ordered.values()), tuple(diagnostics))
+            result[ref] = view
+            return view
+
+        for ref in sorted(by_ref):
+            build(ref, ())
+        return result
+
+    def discover(self, project_root: Path, schemas: Iterable[ObjectSchema], apis: Iterable[ApiAsset]):
+        schemas = tuple(schemas)
+        apis = tuple(apis)
+        known = {schema.name: schema.name for schema in schemas}
+        by_simple = {}
+        for schema in schemas:
+            by_simple.setdefault(schema.name.rsplit(".", 1)[-1], schema.name)
+
+        effective = self.project_inheritance(schemas)
+        relationships = []
+        for schema in schemas:
+            for parent in schema.parent_schema_refs:
+                relationships.append(SchemaRelationship(schema.name, parent, "inherits", schema.evidence, "high" if parent in known else "low"))
+            for field in schema.fields:
+                ref = field.type_ref
+                if ref is None:
+                    continue
+                for target, relation in self._field_targets(ref, by_simple):
+                    relationships.append(SchemaRelationship(schema.name, target, relation, field.evidence, "high"))
+
+        api_by_controller_method = {(api.operation.controller, api.operation.name): api for api in apis}
+        for path in sorted(Path(project_root).rglob("*.java")):
+            if any(part in {".git", "target", "build", ".idea"} for part in path.parts):
+                continue
+            source = self.parser.parse_file(path)
+            package, imports = _imports(source)
+            for cls in descendants(source.root, "class_declaration"):
+                cname = cls.child_by_field_name("name")
+                if cname is None:
+                    continue
+                controller = source.text(cname)
+                body = cls.child_by_field_name("body")
+                if body is None:
+                    continue
+                for method in (n for n in body.named_children if n.type == "method_declaration"):
+                    mn = method.child_by_field_name("name")
+                    if mn is None:
+                        continue
+                    api = api_by_controller_method.get((controller, source.text(mn)))
+                    if api is None:
+                        continue
+                    method_symbol = f"{controller}.{source.text(mn)}"
+                    evidence = (Evidence("java", path.relative_to(project_root).as_posix(), "tree_sitter_java_method_signature",
+                                         source.line(method), method.end_point.row + 1, method_symbol, source.text(method)[:500]),)
+                    params = method.child_by_field_name("parameters")
+                    if params is not None:
+                        for param in (n for n in params.named_children if n.type in {"formal_parameter", "spread_parameter"}):
+                            type_node = param.child_by_field_name("type")
+                            if type_node is None:
+                                continue
+                            raw_type = source.text(type_node)
+                            annotations = annotation_nodes(_mods(param)) if _mods(param) is not None else []
+                            names = {_ann_name(source, a) for a in annotations}
+                            target = self._resolve_nested(raw_type, package, imports, by_simple)
+                            if target:
+                                relation = "api_request" if "RequestBody" in names else "api_parameter"
+                                relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
+                    return_node = method.child_by_field_name("type")
+                    if return_node is not None:
+                        raw_return = source.text(return_node)
+                        target = self._resolve_nested(raw_return, package, imports, by_simple)
+                        if target:
+                            relationships.append(SchemaRelationship(api.api_id, target, "api_response", evidence))
+        # Stable output and exact duplicate suppression.
+        unique = {}
+        for item in relationships:
+            key = (item.source_ref, item.target_ref, item.relation, item.evidence)
+            unique[key] = item
+        return effective, tuple(sorted(unique.values(), key=lambda r: (r.source_ref, r.relation, r.target_ref)))
+
+    def _resolve_nested(self, raw, package, imports, by_simple):
+        name, args = _generic_parts(raw)
+        candidates = [name, *args]
+        for candidate in candidates:
+            candidate = candidate.replace("[]", "").strip()
+            simple = candidate.rsplit(".", 1)[-1]
+            if simple in self.WRAPPERS or simple in {"List", "Set", "Collection", "Iterable", "Optional", "Page", "Map"}:
+                continue
+            if simple in by_simple:
+                return by_simple[simple]
+            resolved = imports.get(simple)
+            if resolved and resolved in by_simple.values():
+                return resolved
+        return None
+
+    def _field_targets(self, ref: TypeReference, by_simple):
+        if ref.kind == "array" and ref.component_type:
+            yield from self._field_targets(ref.component_type, by_simple)
+        elif ref.kind == "parameterized":
+            simple = ref.name.rsplit(".", 1)[-1]
+            if simple == "Map":
+                args = ref.arguments[1:2]
+                relation = "map_value"
+            else:
+                args = ref.arguments
+                relation = "collection_item" if simple in {"List", "Set", "Collection", "Iterable", "Optional"} else "field_type"
+            for arg in args:
+                yield from self._field_targets(arg, by_simple)
+        elif ref.kind in {"named", "type_variable"}:
+            target = by_simple.get(ref.name.rsplit(".", 1)[-1])
+            if target:
+                yield target, "field_type"
