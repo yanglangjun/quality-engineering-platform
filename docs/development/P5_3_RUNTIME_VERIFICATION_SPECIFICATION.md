@@ -1,0 +1,131 @@
+# P5.3 — Runtime Verification, Reports, and Persistence Specification
+
+**Status:** specification approved for implementation; not yet implemented  
+**Depends on:** frozen P4 test assets, P5.1 Executor contract, and P5.2 DockerExecutor  
+**Initial deployment:** single-host workspace and JSON persistence  
+**Initial system under test:** Java Spring Boot / RuoYi fixture  
+**Out of scope:** distributed scheduling, runtime fleet, web UI, CI orchestration, AI diagnosis/repair, arbitrary user scripts, browser/UI testing, and mandatory application-side agents
+
+## 1. Purpose
+
+P5.3 connects approved P4 test assets to the platform-owned execution engine. A user starts a verification run; the platform resolves approved cases, renders a controlled HTTP test workload, executes it through an injected P5 Executor, parses the real JUnit XML report, and persists the run, process execution, per-case outcomes, report summary, and evidence artifacts.
+
+The platform—not an external CI system, AI agent, or Markdown report—owns execution dispatch, result interpretation, and the formal record.
+
+A process exit code is not a test outcome. Only a validated machine-readable test report can establish per-case PASS, FAIL, ERROR, or SKIPPED. Missing or invalid reports must never be interpreted as success.
+
+## 2. Increment boundaries
+
+P5.3 is delivered in independently verifiable vertical slices:
+
+### P5.3.1 — Run and result persistence foundation
+- Define immutable, validated domain records for VerificationRun, ExecutionRecord, TestCaseResult, TestReport, and ArtifactRecord.
+- Define run lifecycle separately from process ExecutionStatus and test-case outcome.
+- Add atomic, schema-versioned JSON repositories with safe identifiers, path containment, per-record OS locks, and optimistic concurrency where records are mutable.
+- Preserve links to project, revision, selected TestCase IDs, and P4 asset references.
+- Unit tests cover serialization, invalid state transitions, path traversal, corruption, concurrency, and referential consistency.
+- No test execution or JUnit parsing is claimed in this slice.
+
+### P5.3.2 — Controlled HTTP test workload
+- Convert only approved P4 TestCase records into a platform-generated test manifest/workload.
+- Initial executable step kind: `http_request`; unsupported step kinds fail validation before execution.
+- Support explicit method, relative or absolute URL subject to configured base URL policy, headers, JSON body, request timeout, and named environment-variable references for secrets.
+- Support deterministic assertions over status code, response headers, JSON body paths, and response text.
+- No eval, Python expressions, shell interpolation, arbitrary imports, user-provided source files, or dynamic code execution.
+- Enforce URL scheme/host policy, request/response size limits, redirect policy, and per-request timeout. Do not allow a test case to override the configured target allowlist.
+- Generate stable pytest test identities from run ID and case ID; write JUnit XML to a known run-scoped artifact path.
+- Execute the generated workload only through an injected P5 Executor (DockerExecutor for untrusted project/test workloads; LocalProcessExecutor only for trusted platform-controlled commands).
+- The platform-generated runner and its dependencies are versioned platform assets, not user-controlled scripts.
+
+### P5.3.3 — JUnit parsing and outcome reconciliation
+- Parse JUnit XML as untrusted input with DTD/external entities disabled; reject entity declarations and enforce byte, element, nesting, attribute, text, and testcase-count limits.
+- Support a `testsuites` root and a single `testsuite` root; reject unsupported or malformed structures deterministically.
+- Map testcase identities only through an explicit run manifest; do not trust arbitrary classname/name values as database IDs.
+- Distinguish passed, failure, error, skipped, and unknown outcomes. Suite-level errors, duplicate/unknown testcase identities, missing expected cases, and malformed XML become diagnostics and cannot produce a false pass.
+- Preserve failure/error message and bounded traceback as evidence; do not infer root cause.
+- Reconcile process status and report status without conflating them:
+  - Valid report with one or more failures => run completed with failed test outcomes, even if process exit code is zero.
+  - Valid all-pass report and successful process => completed/pass.
+  - Process timeout/cancel => run timed_out/cancelled; parsed partial results may be retained but cannot make the run pass.
+  - Non-zero process exit with a valid report => retain test outcomes and mark execution diagnostics; run is failed if report has failures, otherwise execution/run is error because the runner did not complete cleanly.
+  - Missing, oversized, malformed, or inconsistent report => execution/run error or unknown; never pass.
+- SKIPPED is not PASS. UNKNOWN is not silently counted as passed.
+
+### P5.3.4 — End-to-end RuoYi runtime verification
+- Confirm the available RuoYi fixture can be started reproducibly and document its required services/profile without committing credentials.
+- Provide a small approved smoke suite with real HTTP requests and deterministic assertions.
+- Start the fixture using a documented local profile or isolated Docker environment; do not assume the source-only scanner fixture is already a running service.
+- Create a run through the platform API/library entry point, execute it via DockerExecutor, parse JUnit XML, and retrieve persisted structured records and artifacts.
+- Validate success, assertion failure, server error, timeout/cancellation, missing report, malformed report, and cleanup failure paths.
+
+## 3. Domain model
+
+### VerificationRun
+One user-requested verification of a project revision and a selected immutable set of approved test cases.
+- `run_id`, `project_id`, `revision`, `case_ids`, `status`, `created_at`, `started_at`, `finished_at`, optional `execution_id`, `report_id`, and bounded diagnostics.
+- Lifecycle: `queued`, `running`, `completed`, `failed`, `timed_out`, `cancelled`, `error`.
+- Terminal state is immutable. A run cannot be restarted in place; retries create a new run.
+
+### ExecutionRecord
+A persisted snapshot of one invocation of the P5 Executor.
+- Store the exact validated command vector (with secret values redacted), executor kind, process status, exit code, timestamps, duration, bounded stdout/stderr, truncation flags, error type/message, and artifact references.
+- Do not persist secret values or environment contents. Persist only allowlisted non-secret environment metadata and secret variable names.
+- ExecutionStatus remains P5.1's process-level enum and is not reused as the run or test-case status.
+
+### TestCaseResult
+One outcome for one selected case in one run.
+- Stable `result_id`, `run_id`, `case_id`, outcome (`passed`, `failed`, `error`, `skipped`, `unknown`), duration, bounded message/traceback, and report testcase identity.
+- A run may have one result per selected case. Duplicate report identities are diagnostics and cannot overwrite an existing result.
+
+### TestReport
+A validated summary of a parsed report.
+- `report_id`, `run_id`, source artifact ID, parser/schema version, counts by outcome, suite diagnostics, and parse timestamp.
+- Counts must reconcile with persisted TestCaseResult records; no AI-authored summary is authoritative.
+
+### ArtifactRecord
+A metadata record for a run-scoped file such as JUnit XML, stdout/stderr, generated manifest, or bounded diagnostic attachment.
+- `artifact_id`, `run_id`, optional `execution_id`, kind, safe relative path, media type, byte size, SHA-256, created timestamp.
+- Files are written atomically beneath a configured artifact root; reject symlinks/path traversal, enforce per-file and aggregate quotas, and verify size/hash on read.
+- Secrets must be redacted before artifact persistence. Raw environment files and secret-bearing request headers/bodies are never stored.
+
+## 4. Persistence and consistency
+
+- Initial repositories are local JSON repositories under a configured workspace root; no database server is required.
+- Use one atomic JSON document per record, schema/format versioning, fsync + atomic replace, and per-record OS locks consistent with the P4 repository's proven single-host model.
+- Run creation stores the immutable selected case IDs and revision before dispatch.
+- Execution and report records are written as distinct records; a partial failure must remain visible as an error/diagnostic, not erase already collected evidence.
+- Repository reads validate format version, record identity, enum values, timestamps, and cross-record ownership.
+- Do not claim multi-host or network-filesystem locking guarantees. SQLite/PostgreSQL and distributed coordination are deferred.
+
+## 5. Execution and security boundary
+
+- The platform controls the runner command, working directory, image, report path, and resource limits. A TestCase cannot provide an executable, command, image, mount, or arbitrary file path.
+- DockerExecutor is the default for project-controlled workloads. It remains no-network by default; HTTP access to a service running in a separate container requires a separately reviewed, narrowly scoped network design and is not silently enabled in P5.3.2.
+- LocalProcessExecutor may run only trusted platform-owned runner commands.
+- Secrets are supplied by the caller through an explicit secret resolver at dispatch time; they are not part of persisted TestCase assets, run records, command arguments, logs, JUnit XML, or artifacts.
+- Apply bounded execution time, output, report size, response size, case count, and artifact storage.
+- No fallback from Docker to host execution on Docker failure.
+
+## 6. API and integration shape
+
+P5.3 initially exposes Python library/service interfaces, not a web UI or REST server:
+- create a run from project/revision and approved case IDs;
+- execute the run through an injected Executor;
+- parse and reconcile the report;
+- retrieve run, execution, case results, report, and artifacts.
+
+Interfaces must be deterministic and testable. Executor injection keeps the run service independent of Docker CLI details.
+
+## 7. Acceptance criteria
+
+- Existing P4, P5.1, and P5.2 tests remain green.
+- P5.3.1 repositories safely persist and reload all domain records, reject corrupted/unsupported records and path escapes, and demonstrate thread/process contention behavior.
+- P5.3.2 converts approved declarative cases to a controlled runner manifest and rejects unsupported steps, unsafe URLs, invalid assertions, and secret leakage.
+- P5.3.3 adversarial JUnit fixtures prove DTD/XXE/entity expansion, oversized/deep XML, duplicate identities, missing cases, malformed XML, suite errors, and inconsistent counts cannot create false PASS outcomes.
+- P5.3.4 runs a real RuoYi HTTP smoke suite through DockerExecutor, parses its actual JUnit XML, and retrieves persisted results/artifacts. At least one passing and one failing assertion are demonstrated.
+- A process exit code alone never creates a TestCaseResult PASS.
+- AI output, Markdown imports, and external CI reports cannot bypass platform parsing and persistence.
+
+## 8. Explicit non-goals
+
+No distributed scheduler/runtime fleet, remote executor, arbitrary user scripts, shell execution, browser automation, UI testing, self-hosted APM, mandatory OpenTelemetry/ARMS agent, AI-generated root-cause claims, automatic code repair, web UI, CI orchestration, or multi-tenant authorization in this increment.
