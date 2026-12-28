@@ -16,6 +16,7 @@ from .quality_gate import QualityGatePolicy, QualityGateService
 from .quality_history import QualityHistoryEntry, QualityHistoryService, RevisionQualityComparison
 from .findings import FindingService
 from .repair_tasks import RepairTaskService
+from .repair_operations import RepairOperationsService, RepairOperationsSummary, RepairTaskOperationalEntry
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "FindingEvent", "FindingRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
@@ -26,4 +27,5 @@ __all__ = [
     "JUnitParser", "JUnitReportError", "VerificationResultReconciliationService",
     "VerificationRunBundle", "VerificationRunService", "QualityGatePolicy", "QualityGateService",
     "QualityHistoryEntry", "QualityHistoryService", "RevisionQualityComparison", "FindingService", "RepairTaskService",
+    "RepairOperationsService", "RepairOperationsSummary", "RepairTaskOperationalEntry",
 ]

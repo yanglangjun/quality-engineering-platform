@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1–P6.6 independently verified and frozen; P6.7 repository-level workflow invariant hardening in progress.**
+**Status: P6.1–P6.7 independently verified and frozen; P6.8 repair operations and quality feedback in progress.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -190,21 +190,25 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.7 — Repair workflow invariant hardening
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `da7fca7fe5c0778b1c51a6171abf13ee13869e64`.**
 
 - Enforce non-empty explanations for blocked and change-requested transitions inside the Repository append boundary, not only in the Service facade.
 - Ensure direct persistence callers cannot create audit events that violate workflow-level required-reason rules.
 - Preserve the existing append-only event stream, state machine, per-task locking, and actor/assignee boundaries.
 - Add negative tests that attempt to append invalid events directly through the Repository, bypassing RepairTaskService.
 
-**Acceptance:** both Service and Repository reject blank or whitespace-only reasons for blocked and changes-requested events; rejected writes leave the event stream unchanged; valid transitions and all P6.1–P6.6 behavior remain unchanged.
+**Acceptance:** PASSED. Independent acceptance confirmed 294 passed, 3 opt-in integration skips, 0 failures; warnings-as-errors, compileall, real Docker (2), and real RuoYi (1) passed. Repository-level reason checks run inside the per-task lock before persistence; rejected writes leave event history and files unchanged.
+
+### P6.8 — Repair operations and quality feedback
+
+**Status: implementation submitted for independent verification.**
 
 ### P6.8 — Repair operations and quality feedback (planned)
 
 - Provide read-only project-scoped repair workflow summaries by status, assignee, and linked Finding severity.
-- Derive lead time, active cycle time, blocked duration, review turnaround, and verification outcomes from immutable workflow events.
-- Surface stale/blocked work and aging queues without inventing due dates or silently changing task state.
-- Correlate repair outcomes with persisted fix/regression verification and Finding recurrence.
+- Derive elapsed age, verified lead time, active cycle time, blocked duration, and review turnaround from immutable workflow events using an explicit caller-supplied `as_of` timestamp.
+- Surface stale/blocked work using a configurable age threshold; do not invent due dates or silently change task state.
+- Correlate current workflow verification decisions with persisted regression records and count Finding reopen events as recurrence signals.
 - Keep all metrics as reproducible projections over source records; do not mutate tasks, events, Findings, or quality evidence.
 
 **Acceptance:** metrics are deterministic, project-scoped, explicitly define timestamp and duration semantics, and can be independently recomputed from immutable source records.

@@ -125,6 +125,31 @@ class JsonVerificationRepository:
             key=lambda item: (item.created_at, item.task_id), reverse=True,
         ))
 
+    def list_repair_task_events_for_project(self, project_id: str) -> tuple[RepairTaskEvent, ...]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise ValueError("project_id must not be empty")
+        task_ids = {item.task_id for item in self.list_repair_tasks(project_id)}
+        return tuple(sorted(
+            (item for item in self._list("repair-task-events") if item.task_id in task_ids),
+            key=lambda item: (item.task_id, item.sequence),
+        ))
+
+    def list_fix_commits_for_project(self, project_id: str) -> tuple[FixCommitRecord, ...]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise ValueError("project_id must not be empty")
+        return tuple(sorted(
+            (item for item in self._list("fix-commits") if item.project_id == project_id),
+            key=lambda item: (item.linked_at, item.fix_id),
+        ))
+
+    def list_repair_verifications_for_project(self, project_id: str) -> tuple[RepairVerificationRecord, ...]:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise ValueError("project_id must not be empty")
+        return tuple(sorted(
+            (item for item in self._list("repair-verifications") if item.project_id == project_id),
+            key=lambda item: (item.recorded_at, item.verification_id),
+        ))
+
     def append_repair_task_event(self, record: RepairTaskEvent, *, expected_sequence: int) -> Path:
         if not isinstance(record, RepairTaskEvent):
             raise TypeError("repair-task-events requires RepairTaskEvent")
