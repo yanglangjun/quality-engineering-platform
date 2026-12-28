@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from typing import Any
 
-from .models import TestAssertion, TestCase, TestScenario, TestStep, TEST_ASSET_FORMAT_VERSION
+from .models import TestAssertion, TestCase, TestScenario, TestStep, TEST_ASSET_FORMAT_VERSION, validate_asset_id
 
 
 class TestAssetNotFoundError(LookupError):
@@ -15,7 +15,7 @@ class TestAssetNotFoundError(LookupError):
 
 
 class TestAssetConflictError(ValueError):
-    pass
+    __test__ = False
 
 
 def _datetime(value: str | datetime) -> datetime:
@@ -54,16 +54,22 @@ class JsonTestAssetRepository:
         self.cases = self.root / "cases"
 
     def save_scenario(self, scenario: TestScenario, *, expected_updated_at: datetime | None = None) -> Path:
-        return self._save(self.scenarios / f"{scenario.scenario_id}.json", scenario, expected_updated_at)
+        return self._save(self._asset_path(self.scenarios, scenario.scenario_id), scenario, expected_updated_at)
 
     def save_case(self, case: TestCase, *, expected_updated_at: datetime | None = None) -> Path:
-        return self._save(self.cases / f"{case.case_id}.json", case, expected_updated_at)
+        return self._save(self._asset_path(self.cases, case.case_id), case, expected_updated_at)
 
     def load_scenario(self, scenario_id: str) -> TestScenario:
-        return _scenario(self._load(self.scenarios / f"{scenario_id}.json"))
+        item = _scenario(self._load(self._asset_path(self.scenarios, scenario_id)))
+        if item.scenario_id != scenario_id:
+            raise ValueError("stored scenario ID does not match requested ID")
+        return item
 
     def load_case(self, case_id: str) -> TestCase:
-        return _case(self._load(self.cases / f"{case_id}.json"))
+        item = _case(self._load(self._asset_path(self.cases, case_id)))
+        if item.case_id != case_id:
+            raise ValueError("stored case ID does not match requested ID")
+        return item
 
     def list_scenarios(self, project_id: str) -> tuple[TestScenario, ...]:
         found = []
@@ -81,6 +87,14 @@ class JsonTestAssetRepository:
                 found.append(item)
         return tuple(found)
 
+    def _asset_path(self, directory: Path, asset_id: str) -> Path:
+        validate_asset_id(asset_id)
+        base = directory.resolve()
+        path = (base / f"{asset_id}.json").resolve()
+        if path.parent != base:
+            raise ValueError("asset path escapes repository directory")
+        return path
+
     def _save(self, path: Path, asset: TestScenario | TestCase,
               expected_updated_at: datetime | None) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +103,8 @@ class JsonTestAssetRepository:
             current_updated = _datetime(current["updated_at"])
             if expected_updated_at is None or current_updated != expected_updated_at:
                 raise TestAssetConflictError("asset already exists; provide matching expected_updated_at")
+            if asset.updated_at <= current_updated:
+                raise TestAssetConflictError("updated_at must be strictly later than the current asset version")
         elif expected_updated_at is not None:
             raise TestAssetConflictError("cannot update a missing asset")
         payload = {"format_version": TEST_ASSET_FORMAT_VERSION, "asset": asdict(asset)}
