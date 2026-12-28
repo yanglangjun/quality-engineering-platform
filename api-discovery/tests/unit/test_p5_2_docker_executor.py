@@ -197,7 +197,7 @@ def test_container_environment_uses_private_file_not_cli_arguments(tmp_path):
                 self.env_path = env_path
                 assert "secret-value" not in " ".join(argv)
                 assert request.environment == {}
-            return _result(request.execution_id)
+            return super().execute(request, cancel_event=cancel_event)
 
     process = InspectingProcess()
     executor = DockerExecutor(_config(tmp_path), process_executor=process)
