@@ -95,6 +95,9 @@ class DockerExecutor:
 
     def _run_argv(self, request: ExecutionRequest, container_name: str) -> tuple[str, ...]:
         workdir = self._workspace_location(request.working_directory)
+        reserved = {key for key in request.environment if key in {'PATH', 'HOME'} or key.startswith('DOCKER_')}
+        if reserved:
+            raise ValueError('request environment cannot override Docker CLI control variables')
         c = self._config
         argv = [
             c.docker_executable, "run", "--name", container_name,
