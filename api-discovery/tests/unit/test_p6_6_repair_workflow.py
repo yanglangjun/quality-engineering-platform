@@ -28,27 +28,30 @@ def setup_task(tmp_path):
     return repo, service
 
 def create_fix(repo, service, *, outcome="passed", run_status="completed", fix_id="fix-1", verification_id="verification-1"):
-    run = VerificationRun(run_id="fix-run", project_id="workflow-project", revision="fix-rev",
+    run = VerificationRun(run_id=f"{fix_id}-run", project_id="workflow-project", revision=f"{fix_id}-rev",
         case_ids=("fix-case",), status="running", created_at=NOW + timedelta(minutes=1),
         started_at=NOW + timedelta(minutes=1, seconds=1))
     repo.save_run(run)
     repo.save_run(VerificationRun(run_id=run.run_id, project_id=run.project_id, revision=run.revision,
         case_ids=run.case_ids, status=run_status, created_at=run.created_at, started_at=run.started_at,
-        finished_at=NOW + timedelta(minutes=1, seconds=2), report_id="fix-report",
+        finished_at=NOW + timedelta(minutes=1, seconds=2), report_id=f"{fix_id}-report",
         updated_at=NOW + timedelta(minutes=1, seconds=3)), expected_updated_at=run.updated_at)
-    repo.save_case_result(TestCaseResult(result_id="fix-result", run_id=run.run_id, case_id="fix-case", outcome=outcome))
-    artifact = ArtifactRecord(artifact_id="fix-artifact", run_id=run.run_id, kind="junit",
-        relative_path="runs/fix-run/junit.xml", media_type="application/xml", size_bytes=1,
+    repo.save_case_result(TestCaseResult(result_id=f"{fix_id}-result", run_id=run.run_id, case_id="fix-case", outcome=outcome))
+    artifact = ArtifactRecord(artifact_id=f"{fix_id}-artifact", run_id=run.run_id, kind="junit",
+        relative_path=f"runs/{fix_id}-run/junit.xml", media_type="application/xml", size_bytes=1,
         sha256=hashlib.sha256(b"fix").hexdigest())
     repo.save_artifact(artifact)
-    repo.save_report(TestReport(report_id="fix-report", run_id=run.run_id,
+    repo.save_report(TestReport(report_id=f"{fix_id}-report", run_id=run.run_id,
         source_artifact_id=artifact.artifact_id, parser_version="1", counts={outcome: 1}))
     evaluation = QualityGateService(repo).evaluate(run.run_id)
     fix = service.link_fix_commit("task-1", fix_id, commit_sha=("a" if fix_id == "fix-1" else "b")*40, fix_revision="fix-rev",
         actor="developer", description="Implement repair")
-    verification = service.record_regression_verification(fix.fix_id, "verification-1",
+    verification = service.record_regression_verification(fix.fix_id, verification_id,
         run_id=run.run_id, evaluation_id=evaluation.evaluation_id, actor="qa")
     return fix, verification
+
+def create_passed_fix(repo, service):
+    return create_fix(repo, service)
 
 def test_workflow_full_lifecycle_is_auditable_and_does_not_resolve_finding(tmp_path):
     repo, service = setup_task(tmp_path)
