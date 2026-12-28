@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import re
+import tempfile
 import uuid
 from typing import Mapping
 from types import MappingProxyType
@@ -95,11 +96,9 @@ class DockerExecutor:
             raise ValueError("working_directory must resolve beneath the configured workspace_root") from exc
         return "/workspace" if str(relative) == "." else "/workspace/" + relative.as_posix()
 
-    def _run_argv(self, request: ExecutionRequest, container_name: str) -> tuple[str, ...]:
+    def _run_argv(self, request: ExecutionRequest, container_name: str,
+                  environment_file: str | None = None) -> tuple[str, ...]:
         workdir = self._workspace_location(request.working_directory)
-        reserved = {key for key in request.environment if key in {'PATH', 'HOME'} or key.startswith('DOCKER_')}
-        if reserved:
-            raise ValueError('request environment cannot override Docker CLI control variables')
         c = self._config
         argv = [
             c.docker_executable, "run", "--pull=never", "--name", container_name,
@@ -111,17 +110,30 @@ class DockerExecutor:
             "--mount", f"type=bind,src={self._workspace_root},dst=/workspace",
             "--workdir", workdir,
         ]
-        for key, value in sorted(request.environment.items()):
-            argv.extend(["--env", key])
+        if environment_file is not None:
+            argv.extend(["--env-file", environment_file])
         argv.extend([c.image, *request.command])
         return tuple(argv)
 
     def execute(self, request: ExecutionRequest, *, cancel_event: Event | None = None) -> ExecutionResult:
         container_name = self._container_name(request.execution_id)
+        environment_file = None
         try:
-            argv = self._run_argv(request, container_name)
+            if any("\n" in value or "\r" in value for value in request.environment.values()):
+                raise ValueError("container environment values cannot contain newlines")
+            if request.environment:
+                fd, environment_file = tempfile.mkstemp(prefix="qe-docker-env-")
+                os.chmod(environment_file, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+                    for key, value in sorted(request.environment.items()):
+                        stream.write(f"{key}={value}\n")
+            argv = self._run_argv(request, container_name, environment_file)
         except Exception as exc:
-            # Reuse P5.1 result semantics for validation/launch errors.
+            if environment_file:
+                try:
+                    os.unlink(environment_file)
+                except FileNotFoundError:
+                    pass
             from datetime import datetime, timezone
             now = datetime.now(timezone.utc)
             return ExecutionResult(
@@ -130,28 +142,42 @@ class DockerExecutor:
                 error_type=type(exc).__name__, error_message=str(exc),
             )
 
-        result = self._process.execute(
-            ExecutionRequest(
-                execution_id=request.execution_id, command=argv,
-                working_directory=str(self._workspace_root),
-                timeout_seconds=request.timeout_seconds,
-                environment={**self._config.docker_environment, **dict(request.environment)}, project_id=request.project_id,
-                revision=request.revision, output_limit_bytes=request.output_limit_bytes,
-            ),
-            cancel_event=cancel_event,
-        )
+        try:
+            result = self._process.execute(
+                ExecutionRequest(
+                    execution_id=request.execution_id, command=argv,
+                    working_directory=str(self._workspace_root),
+                    timeout_seconds=request.timeout_seconds,
+                    environment=dict(self._config.docker_environment), project_id=request.project_id,
+                    revision=request.revision, output_limit_bytes=request.output_limit_bytes,
+                ),
+                cancel_event=cancel_event,
+            )
+        except Exception as exc:
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc)
+            result = ExecutionResult(
+                execution_id=request.execution_id, status=ExecutionStatus.ERROR,
+                started_at=now, finished_at=now, duration_seconds=0.0,
+                error_type=type(exc).__name__, error_message=str(exc),
+            )
+        finally:
+            if environment_file:
+                try:
+                    os.unlink(environment_file)
+                except FileNotFoundError:
+                    pass
+
         cleanup = self._process.execute(
             ExecutionRequest(
                 execution_id=f"{container_name}-cleanup",
                 command=(self._config.docker_executable, "rm", "--force", container_name),
                 working_directory=str(self._workspace_root),
                 timeout_seconds=self._config.cleanup_timeout_seconds,
-                environment={}, output_limit_bytes=16_384,
+                environment=dict(self._config.docker_environment), output_limit_bytes=16_384,
             )
         )
         if cleanup.status is not ExecutionStatus.SUCCEEDED:
-            # Preserve the original failure outcome, but never claim success if
-            # the executor could not confirm container removal.
             if result.status in (ExecutionStatus.SUCCEEDED, ExecutionStatus.FAILED):
                 return ExecutionResult(
                     execution_id=result.execution_id, status=ExecutionStatus.ERROR,
