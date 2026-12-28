@@ -1,6 +1,6 @@
 # P5.3 — Runtime Verification, Reports, and Persistence Specification
 
-**Status:** P5.3.1 implemented, independently verified, and frozen; P5.3.2 implementation in progress; P5.3.3–P5.3.4 remain planned  
+**Status:** P5.3.1, P5.3.2 implemented, independently verified, and frozen; P5.3.3 implementation in progress and awaiting independent verification; P5.3.4 planned  
 **P5.3.1 frozen baseline:** `fbe2f273d7750912390b86d4aa13c3bc96da9a70`  
 **P5.3.1 acceptance:** 141 passed, 2 default-suite opt-in skips, 0 failed, 0 warnings; both real-Docker opt-in integration probes separately passed  
 **Depends on:** frozen P4 test assets, P5.1 Executor contract, and P5.2 DockerExecutor  
@@ -33,7 +33,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - No test execution or JUnit parsing is claimed in this slice.
 
 ### P5.3.2 — Controlled HTTP test workload
-**Status: implementation in progress; independent verification pending.**
+**Status: implemented, independently verified, and frozen at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1`.**
 - Convert only approved P4 TestCase records into a platform-generated test manifest/workload.
 - Initial executable step kind: `http_request`; unsupported step kinds fail validation before execution.
 - Support explicit method, relative or absolute URL subject to configured base URL policy, headers, JSON body, request timeout, and named environment-variable references for secrets.
@@ -50,6 +50,9 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Workspace workload paths reject symlinks and path escapes; manifest creation uses exclusive no-follow file creation, JUnit reads use no-follow regular-file access, and report reads are size bounded. Run IDs are bounded to keep derived execution IDs valid before any run record is created.
 
 ### P5.3.3 — JUnit parsing and outcome reconciliation
+**Status: implementation in progress; independent verification pending.**
+
+- Implemented in `verification/junit.py`: bounded JUnit parsing, exact `run_id::case_id` mapping, duplicate/unknown/missing identity diagnostics, bounded failure evidence, artifact hash/size/path checks, per-case result persistence, report count reconciliation, and terminal run-state reconciliation. This implementation is not yet independently accepted.
 - Parse JUnit XML as untrusted input with DTD/external entities disabled; reject entity declarations and enforce byte, element, nesting, attribute, text, and testcase-count limits.
 - Support a `testsuites` root and a single `testsuite` root; reject unsupported or malformed structures deterministically.
 - Map testcase identities only through an explicit run manifest; do not trust arbitrary classname/name values as database IDs.
