@@ -67,7 +67,7 @@ def test_real_ruoyi_run_persists_pass_and_assertion_failure(tmp_path):
     if not shutil.which("docker"):
         pytest.fail("Docker CLI is required when QE_P534_RUOYI_CONTAINER is configured")
 
-    image = os.environ.get("QE_DOCKER_INTEGRATION_IMAGE", "python:3.11-slim")
+    image = os.environ.get("QE_P534_RUNNER_IMAGE", "qe-verification-runner:local")
     image_check = _docker("image", "inspect", image)
     if image_check.returncode != 0:
         pytest.skip(f"runner image is not available locally; refusing to pull: {image}")
