@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 RUOYI_DIR="${ROOT_DIR}/.workspace/ruoyi"
 SQL_DIR="${RUOYI_DIR}/sql"
 INIT_DIR="${ROOT_DIR}/.workspace/docker/mysql/init"
 
 if [[ ! -d "${SQL_DIR}" ]]; then
   echo "Error: RuoYi SQL directory not found: ${SQL_DIR}" >&2
-  echo "Run ./scripts/bootstrap-ruoyi.sh first." >&2
+  echo "Run bash scripts/integrations/ruoyi/bootstrap.sh first." >&2
   exit 1
 fi
 

@@ -142,3 +142,7 @@ This project uses a folder-partitioned **Monorepo**: the web application, Python
 RuoYi remains an external system under test in its own upstream repository. This repository keeps only bootstrap/runtime/integration scripts and configuration; the external checkout is not committed as platform source and must be pinned to a recorded commit for reproducible acceptance.
 
 See [Repository Structure](docs/REPOSITORY_STRUCTURE.md) and [ADR-001: Monorepo Strategy](docs/decisions/ADR-001-monorepo-strategy.md) for directory ownership, migration rules, and the Git decision.
+
+## Local RuoYi integration environment
+
+The RuoYi system under test remains an external, read-only checkout pinned to commit `72973e0687b1aa371c942cc7d7727c2f4d5635ce`. Bootstrap it with `bash scripts/integrations/ruoyi/bootstrap.sh`, start MySQL/Redis with `bash scripts/dev/start-infra.sh`, and start the application with `bash scripts/integrations/ruoyi/start.sh`. The Compose definition and Dockerfile live under `infrastructure/compose/` and `infrastructure/docker/`; use `bash scripts/dev/compose.sh` for Compose commands so paths and the root `.env` resolve consistently. See [Local Docker Environment](docs/DOCKER_ENVIRONMENT.md) and [System Under Test Baseline](docs/TARGET_BASELINE.md).

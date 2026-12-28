@@ -1,12 +1,12 @@
-# Keep the build context focused on the checked-out RuoYi source.
+# Keep the build context focused on the pinned external RuoYi checkout.
 **
 !.workspace/
-!.workspace/ruoyi-vue/
-!.workspace/ruoyi-vue/**
+!.workspace/ruoyi/
+!.workspace/ruoyi/**
 
 # Never send local Git metadata, build output, secrets, or generated artifacts.
-.workspace/ruoyi-vue/.git
-.workspace/ruoyi-vue/**/target/
+.workspace/ruoyi/.git
+.workspace/ruoyi/**/target/
 .env
 .env.*
 !.env.example

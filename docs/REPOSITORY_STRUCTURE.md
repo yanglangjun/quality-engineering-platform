@@ -8,7 +8,7 @@ It is not a general-purpose workspace for unrelated products.
 
 ## Target layout
 
-```text
+~~~text
 quality-engineering-platform/
 ├── apps/
 │   └── web/                       # The platform's single web application
@@ -19,16 +19,16 @@ quality-engineering-platform/
 │   └── shared-types/              # Cross-application types, when genuinely shared
 ├── examples/                      # Small, maintained sample systems under test
 ├── infrastructure/
-│   ├── docker/
-│   ├── compose/
+│   ├── docker/                    # Dockerfiles and image build definitions
+│   ├── compose/                   # Compose application definitions
 │   ├── database/
 │   └── observability/
 ├── scripts/
-│   ├── dev/
+│   ├── dev/                       # Local developer environment entry points
 │   ├── build/
 │   ├── verification/
 │   ├── integrations/
-│   │   └── ruoyi/                 # Scripts/configuration only; no RuoYi source
+│   │   └── ruoyi/                 # RuoYi bootstrap/runtime/database scripts only
 │   └── maintenance/
 ├── tests/
 │   ├── e2e/
@@ -44,25 +44,25 @@ quality-engineering-platform/
 ├── .claude/
 ├── .github/
 └── repository-level configuration files
-```
+~~~
 
 This is the target organization, not a requirement to create empty directories in advance. Create directories when they contain maintained assets.
 
 ## Directory ownership and boundaries
 
-- `apps/`: runnable user-facing applications. The initial product has one web application; business capabilities are modules inside it, not separate deployable apps by default.
-- `backend/`: platform backend services. Keep the current Python distribution/import package name `api_discovery` during the directory migration; package renaming is a separate change.
-- `packages/`: code or machine-readable contracts genuinely shared across application boundaries. Do not move backend domain logic here merely to make it look reusable.
-- `examples/`: small platform-owned sample systems used for demonstrations and deterministic tests. User-registered projects are runtime data, not repository contents.
-- `infrastructure/`: container, database, deployment, and observability configuration.
-- `scripts/`: maintained developer, build, verification, integration, and maintenance entry points.
-- `tests/`: cross-application end-to-end and system tests. Tests tightly coupled to a backend package remain with that package.
-- `docs/`: product, architecture, API, development, testing, operations, and decision records.
-- `.claude/` and `.github/`: repository-level agent guidance and automation.
+- apps/: runnable user-facing applications. The initial product has one web application; business capabilities are modules inside it, not separate deployable apps by default.
+- backend/: platform backend services. Keep the current Python distribution/import package name api_discovery during the directory migration; package renaming is a separate change.
+- packages/: code or machine-readable contracts genuinely shared across application boundaries. Do not move backend domain logic here merely to make it look reusable.
+- examples/: small platform-owned sample systems used for demonstrations and deterministic tests. User-registered projects are runtime data, not repository contents.
+- infrastructure/: container, database, deployment, and observability configuration. RuoYi's Dockerfile and Compose definition are under infrastructure/docker/ and infrastructure/compose/.
+- scripts/: maintained developer, build, verification, integration, and maintenance entry points. Local Compose commands use scripts/dev/compose.sh to anchor paths and the root .env; RuoYi fixture operations live under scripts/integrations/ruoyi/.
+- tests/: cross-application end-to-end and system tests. Tests tightly coupled to a backend package remain with that package.
+- docs/: product, architecture, API, development, testing, operations, and decision records.
+- .claude/ and .github/: repository-level agent guidance and automation.
 
 ## Git and delivery rules
 
-1. Use one Git repository and one canonical integration branch, `main`.
+1. Use one Git repository and one canonical integration branch, main.
 2. Do not create long-lived frontend/backend branches.
 3. Deliver each user-visible vertical slice with its required frontend, backend, contracts, tests, and documentation in one commit whenever practical; that commit SHA is the independent acceptance target.
 4. Keep each application independently buildable/testable through its own manifest and scripts, while retaining repository-level integration checks.
@@ -79,9 +79,9 @@ The platform repository may contain:
 - Docker build/Compose configuration that consumes an external checkout.
 - A documented upstream repository URL and an explicit tested ref/commit.
 
-The checkout belongs in an ignored workspace/cache outside tracked platform source (the existing default `.workspace/ruoyi` may remain if ignored). Integration tests must treat maintained RuoYi source as read-only.
+The checkout belongs in the ignored workspace/cache .workspace/ruoyi, not tracked platform source. Integration tests must treat maintained RuoYi source as read-only.
 
-For reproducibility, CI and documented acceptance runs must use a pinned RuoYi commit or immutable release reference. A moving branch such as `springboot3` may be used only for an explicit update workflow that records the resolved commit before validation; it must not silently define the test baseline.
+The current fixture is pinned to 72973e0687b1aa371c942cc7d7727c2f4d5635ce from https://gitee.com/y_project/RuoYi-Vue.git, with springboot3 recorded as branch provenance. Bootstrap and runtime startup must verify this exact commit. A moving branch must never silently define the test baseline.
 
 ## Migration policy
 
@@ -95,9 +95,9 @@ For reproducibility, CI and documented acceptance runs must use a pinned RuoYi c
 ## Current migration sequence
 
 1. Establish this structure and the Monorepo decision record.
-2. Move `api-discovery/` to `backend/quality-engine/`, preserving the Python package/import name.
+2. Move api-discovery/ to backend/quality-engine/, preserving the Python package/import name.
 3. Move Docker/Compose assets and organize RuoYi integration scripts; make the external checkout reproducible and pinned.
 4. Classify existing documentation and scripts, updating all references.
-5. Create `apps/web/` when the V1 frontend implementation begins.
+5. Create apps/web/ when the V1 frontend implementation begins.
 
 The migration is complete only when the standard verification workflow and the relevant real integration checks work from the new paths.

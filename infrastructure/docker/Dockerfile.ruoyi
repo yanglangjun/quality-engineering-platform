@@ -1,4 +1,4 @@
-# Build the upstream RuoYi SB3 source with the JDK version declared by its pom.xml.
+# Build the pinned external RuoYi SB3 checkout from the repository-root build context.
 FROM maven:3.9.9-eclipse-temurin-17 AS builder
 
 WORKDIR /build
