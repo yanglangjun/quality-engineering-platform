@@ -151,7 +151,7 @@ def test_builder_accepts_bare_root_json_path():
     case = _case(assertions=(TestAssertion("root", "$", "exists", None),))
     manifest = HttpWorkloadBuilder().build(run_id="run-1", project_id="ruoyi", revision="r1",
         cases=(case,), policy=_policy())
-    assert manifest["cases"][0]["assertions"][0]["target"] == "$"
+    assert manifest["cases"][0]["assertions"][0]["target"] == "json:$"
 
 
 def test_builder_accepts_request_body_above_64k_when_policy_allows_it():
