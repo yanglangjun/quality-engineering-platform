@@ -13,7 +13,6 @@ import pytest
 from api_discovery.execution import DockerExecutionConfig, DockerExecutor, ExecutionRequest, ExecutionStatus
 
 
-@pytest.mark.integration
 def test_real_container_security_workspace_and_cleanup(tmp_path, monkeypatch):
     image = os.environ.get("QE_DOCKER_INTEGRATION_IMAGE")
     if not image or not shutil.which("docker"):
