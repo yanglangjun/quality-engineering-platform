@@ -160,7 +160,7 @@ class DockerExecutor:
                 return inspect
             if quiet_since is None:
                 quiet_since = time.monotonic()
-            quiet_required = 0.5 if saw_container else min(1.0, self._config.cleanup_timeout_seconds / 2)
+            quiet_required = 0.5 if saw_container else self._config.cleanup_timeout_seconds
             if time.monotonic() - quiet_since >= quiet_required:
                 return None
             time.sleep(0.1)
