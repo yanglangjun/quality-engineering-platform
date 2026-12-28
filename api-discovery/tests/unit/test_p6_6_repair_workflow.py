@@ -1,0 +1,130 @@
+from datetime import datetime, timedelta, timezone
+import hashlib
+from concurrent.futures import ThreadPoolExecutor
+import pytest
+from api_discovery.verification import (
+    ArtifactRecord, FindingService, JsonVerificationRepository, QualityGateService,
+    RepairTaskService, TestCaseResult, TestReport, VerificationRun,
+)
+from api_discovery.verification.repository import VerificationRecordConflictError
+
+NOW = datetime(2026, 12, 28, tzinfo=timezone.utc)
+
+def setup_task(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    run = VerificationRun(run_id="source-run", project_id="workflow-project", revision="source-rev",
+        case_ids=("case-1",), status="running", created_at=NOW, started_at=NOW + timedelta(seconds=1))
+    repo.save_run(run)
+    repo.save_run(VerificationRun(run_id=run.run_id, project_id=run.project_id, revision=run.revision,
+        case_ids=run.case_ids, status="failed", created_at=run.created_at, started_at=run.started_at,
+        finished_at=NOW + timedelta(seconds=2), updated_at=NOW + timedelta(seconds=3)),
+        expected_updated_at=run.updated_at)
+    repo.save_case_result(TestCaseResult(result_id="source-result", run_id=run.run_id, case_id="case-1", outcome="failed"))
+    FindingService(repo).create("source-finding", project_id="workflow-project", revision="source-rev",
+        run_id="source-run", case_id="case-1", title="Broken behavior", description="Expected behavior is missing.", actor="qa")
+    service = RepairTaskService(repo)
+    service.create_from_finding("task-1", "source-finding", actor="qa",
+        confirmed_facts=("case-1 failed",), acceptance_criteria=("case-1 passes on fix revision",))
+    return repo, service
+
+def create_passed_fix(repo, service):
+    run = VerificationRun(run_id="fix-run", project_id="workflow-project", revision="fix-rev",
+        case_ids=("fix-case",), status="running", created_at=NOW + timedelta(minutes=1),
+        started_at=NOW + timedelta(minutes=1, seconds=1))
+    repo.save_run(run)
+    repo.save_run(VerificationRun(run_id=run.run_id, project_id=run.project_id, revision=run.revision,
+        case_ids=run.case_ids, status="completed", created_at=run.created_at, started_at=run.started_at,
+        finished_at=NOW + timedelta(minutes=1, seconds=2), report_id="fix-report",
+        updated_at=NOW + timedelta(minutes=1, seconds=3)), expected_updated_at=run.updated_at)
+    repo.save_case_result(TestCaseResult(result_id="fix-result", run_id=run.run_id, case_id="fix-case", outcome="passed"))
+    artifact = ArtifactRecord(artifact_id="fix-artifact", run_id=run.run_id, kind="junit",
+        relative_path="runs/fix-run/junit.xml", media_type="application/xml", size_bytes=1,
+        sha256=hashlib.sha256(b"fix").hexdigest())
+    repo.save_artifact(artifact)
+    repo.save_report(TestReport(report_id="fix-report", run_id=run.run_id,
+        source_artifact_id=artifact.artifact_id, parser_version="1", counts={"passed": 1}))
+    evaluation = QualityGateService(repo).evaluate(run.run_id)
+    fix = service.link_fix_commit("task-1", "fix-1", commit_sha="a"*40, fix_revision="fix-rev",
+        actor="developer", description="Implement repair")
+    verification = service.record_regression_verification(fix.fix_id, "verification-1",
+        run_id=run.run_id, evaluation_id=evaluation.evaluation_id, actor="qa")
+    return fix, verification
+
+def test_workflow_full_lifecycle_is_auditable_and_does_not_resolve_finding(tmp_path):
+    repo, service = setup_task(tmp_path)
+    assert service.workflow("task-1").status == "open"
+    assert service.claim("task-1", actor="dev").status == "claimed"
+    assert service.start("task-1", actor="dev").status == "in_progress"
+    service.update_progress("task-1", actor="dev", progress_percent=100)
+    fix, verification = create_passed_fix(repo, service)
+    review = service.submit_for_review("task-1", actor="dev", fix_id=fix.fix_id)
+    assert review.status == "in_review"
+    done = service.verify_work("task-1", actor="reviewer", verification_id=verification.verification_id)
+    assert (done.status, done.progress_percent, done.verification_id) == ("verified", 100, verification.verification_id)
+    events = repo.list_repair_task_events("task-1")
+    assert [e.sequence for e in events] == list(range(1, len(events)+1))
+    assert FindingService(repo).get("source-finding").status == "open"
+
+def test_workflow_enforces_assignee_and_monotonic_progress(tmp_path):
+    _, service = setup_task(tmp_path)
+    service.claim("task-1", actor="dev")
+    with pytest.raises(ValueError, match="assigned owner"):
+        service.start("task-1", actor="other")
+    service.start("task-1", actor="dev")
+    with pytest.raises(ValueError, match="assigned owner"):
+        service.update_progress("task-1", actor="other", progress_percent=10)
+    service.update_progress("task-1", actor="dev", progress_percent=50)
+    with pytest.raises(ValueError, match="backwards"):
+        service.update_progress("task-1", actor="dev", progress_percent=40)
+
+def test_block_resume_and_change_request_transitions(tmp_path):
+    _, service = setup_task(tmp_path)
+    service.claim("task-1", actor="dev")
+    service.start("task-1", actor="dev")
+    assert service.block("task-1", actor="dev", reason="Waiting on API").status == "blocked"
+    assert service.resume("task-1", actor="dev").status == "in_progress"
+    with pytest.raises(ValueError, match="reason"):
+        service.request_changes("task-1", actor="reviewer", reason="")
+
+def test_review_requires_fix_and_100_percent_progress(tmp_path):
+    _, service = setup_task(tmp_path)
+    service.claim("task-1", actor="dev")
+    service.start("task-1", actor="dev")
+    with pytest.raises(ValueError, match="linked fix commit"):
+        service.submit_for_review("task-1", actor="dev")
+    service.update_progress("task-1", actor="dev", progress_percent=100)
+    with pytest.raises(VerificationRecordNotFoundError):
+        service.submit_for_review("task-1", actor="dev", fix_id="unknown")
+
+def test_review_changes_requested_returns_to_in_progress(tmp_path):
+    repo, service = setup_task(tmp_path)
+    service.claim("task-1", actor="dev")
+    service.start("task-1", actor="dev")
+    service.update_progress("task-1", actor="dev", progress_percent=100)
+    fix, _ = create_passed_fix(repo, service)
+    service.submit_for_review("task-1", actor="dev", fix_id=fix.fix_id)
+    assert service.request_changes("task-1", actor="reviewer", reason="Add edge case").status == "in_progress"
+
+def test_workflow_history_is_immutable_recoverable_and_project_scoped(tmp_path):
+    repo, service = setup_task(tmp_path)
+    service.claim("task-1", actor="dev")
+    events = repo.list_repair_task_events("task-1")
+    with pytest.raises(VerificationRecordConflictError):
+        repo.append_repair_task_event(events[-1], expected_sequence=1)
+    restored = RepairTaskService(JsonVerificationRepository(tmp_path))
+    assert restored.workflow("task-1") == service.workflow("task-1")
+    assert restored.list_workflows("workflow-project") == (service.workflow("task-1"),)
+    assert restored.list_workflows("other-project") == ()
+
+def test_concurrent_claims_have_exactly_one_winner(tmp_path):
+    _, service = setup_task(tmp_path)
+    def attempt(actor):
+        try:
+            service.claim("task-1", actor=actor)
+            return "ok"
+        except VerificationRecordConflictError:
+            return "conflict"
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(attempt, [f"dev-{i}" for i in range(8)]))
+    assert outcomes.count("ok") == 1
+    assert outcomes.count("conflict") == 7

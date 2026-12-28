@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1–P6.4 independently verified and frozen; P6.5 fix-commit and regression-verification traceability implemented and submitted for independent verification.**
+**Status: P6.1–P6.5 independently verified and frozen; P6.6 repair workflow implementation submitted for independent verification.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -104,6 +104,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Structured repair tasks containing confirmed facts, code/API location clues, root-cause hypotheses with explicit confidence, fix suggestions, and acceptance criteria.
 - Preserve finding/run/revision/evidence provenance in immutable repair task drafts; keep confirmed facts distinct from hypotheses.
 - Link repair tasks to immutable fix-commit records and persisted platform-managed regression verification records.
+- Operate repair tasks through an auditable lifecycle: claim/assignment, progress updates, blocked/resumed states, review submission, change requests, and regression-backed verification.
 - Require the regression run and its persisted quality-gate evaluation to match the fix project and fix revision; only a `passed` gate is a successful repair verification, while `failed` and `inconclusive` remain explicit non-success outcomes.
 - Keep source findings open until a human explicitly resolves them; regression success never closes a finding automatically.
 - Additional languages/frameworks and executor adapters based on demand.
@@ -172,6 +173,20 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Never resolve a finding automatically; a human must explicitly confirm resolution through the existing Finding lifecycle.
 
 **Acceptance:** a repair task can be traced to a fix commit and to persisted regression evidence for that exact fix revision; mismatched provenance is rejected; failed/inconclusive results cannot be mistaken for success; successful verification does not mutate the source finding.
+
+### P6.6 — Auditable repair task workflow
+
+**Status: implementation submitted for independent verification.**
+
+- Initialize an append-only workflow when an evidence-backed repair task is created.
+- Support claim, start, monotonic progress updates, blocked/resumed transitions, review submission, change requests, and verification.
+- Preserve actor, timestamp, note, assignee, progress, linked fix, and regression verification in sequenced immutable events.
+- Enforce optimistic sequence checks and per-task locking; stale concurrent transitions must conflict.
+- Require 100% progress and a task-linked fix commit before review.
+- Require a passed persisted regression verification for the reviewed fix before marking work verified.
+- Keep task verification separate from Finding resolution; only the existing human FindingService.resolve transition closes the source finding.
+
+**Acceptance:** workflow history is append-only and recoverable; invalid transitions, unauthorized progress actions, stale updates, and unverified completion are rejected; verification never resolves the source finding.
 
 ## Cross-cutting requirements
 

@@ -367,6 +367,62 @@ class RepairVerificationRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class RepairTaskEvent:
+    """Append-only workflow event and complete task-workflow snapshot."""
+    event_id: str
+    task_id: str
+    sequence: int
+    event_type: str
+    actor: str
+    status: str
+    assignee: str | None = None
+    progress_percent: int = 0
+    note: str = ""
+    fix_id: str | None = None
+    verification_id: str | None = None
+    occurred_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+
+    def __post_init__(self):
+        for name in ("event_id", "task_id"):
+            _id(getattr(self, name), name)
+        if not isinstance(self.sequence, int) or isinstance(self.sequence, bool) or self.sequence < 1:
+            raise ValueError("repair task event sequence must be a positive integer")
+        if self.event_type not in {"created", "claimed", "started", "progress_updated", "blocked", "resumed", "submitted_for_review", "changes_requested", "verified"}:
+            raise ValueError("unsupported repair task event type")
+        if not isinstance(self.actor, str) or not self.actor.strip():
+            raise ValueError("actor must not be empty")
+        if self.status not in {"open", "claimed", "in_progress", "blocked", "in_review", "verified"}:
+            raise ValueError("unsupported repair task workflow status")
+        if self.assignee is not None and (not isinstance(self.assignee, str) or not self.assignee.strip()):
+            raise ValueError("assignee must be a non-empty string")
+        if not isinstance(self.progress_percent, int) or isinstance(self.progress_percent, bool) or not 0 <= self.progress_percent <= 100:
+            raise ValueError("progress_percent must be an integer from 0 to 100")
+        if not isinstance(self.note, str):
+            raise ValueError("note must be a string")
+        for name in ("fix_id", "verification_id"):
+            value = getattr(self, name)
+            if value is not None:
+                _id(value, name)
+        _time(self.occurred_at, "occurred_at")
+
+
+@dataclass(frozen=True, slots=True)
+class RepairTaskWorkflowRecord:
+    """Current workflow projection derived from append-only events."""
+    task_id: str
+    project_id: str
+    status: str
+    assignee: str | None
+    progress_percent: int
+    version: int
+    fix_id: str | None
+    verification_id: str | None
+    created_at: datetime
+    updated_at: datetime
+    updated_by: str
+
+
+@dataclass(frozen=True, slots=True)
 class FindingEvent:
     """Append-only lifecycle event carrying a complete finding snapshot."""
     event_id: str

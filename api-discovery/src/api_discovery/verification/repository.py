@@ -12,7 +12,7 @@ import tempfile
 from typing import TypeVar
 
 from .models import (
-    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, FixCommitRecord, QualityGateEvaluation, RepairTaskRecord, RepairVerificationRecord, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, FixCommitRecord, QualityGateEvaluation, RepairTaskEvent, RepairTaskRecord, RepairVerificationRecord, TestCaseResult, TestReport, VerificationRun,
     record_from_dict, record_to_dict,
 )
 
@@ -27,6 +27,7 @@ _TYPES = {
     "quality-gates": (QualityGateEvaluation, "evaluation_id"),
     "finding-events": (FindingEvent, "event_id"),
     "repair-tasks": (RepairTaskRecord, "task_id"),
+    "repair-task-events": (RepairTaskEvent, "event_id"),
     "fix-commits": (FixCommitRecord, "fix_id"),
     "repair-verifications": (RepairVerificationRecord, "verification_id"),
 }
@@ -122,6 +123,69 @@ class JsonVerificationRepository:
         return tuple(sorted(
             (item for item in self._list("repair-tasks") if item.project_id == project_id),
             key=lambda item: (item.created_at, item.task_id), reverse=True,
+        ))
+
+    def append_repair_task_event(self, record: RepairTaskEvent, *, expected_sequence: int) -> Path:
+        if not isinstance(record, RepairTaskEvent):
+            raise TypeError("repair-task-events requires RepairTaskEvent")
+        task = self.load_repair_task(record.task_id)
+        with self._lock(self._path("repair-tasks", record.task_id)):
+            events = self.list_repair_task_events(record.task_id)
+            current = events[-1] if events else None
+            sequence = current.sequence if current else 0
+            if sequence != expected_sequence or record.sequence != sequence + 1:
+                raise VerificationRecordConflictError("repair task workflow version does not match expected sequence")
+            if current is None:
+                if record.event_type != "created" or (record.status, record.assignee, record.progress_percent) != ("open", None, 0):
+                    raise ValueError("first repair task event must initialize an open unassigned workflow")
+            else:
+                transitions = {
+                    ("open", "claimed"): "claimed",
+                    ("claimed", "started"): "in_progress",
+                    ("in_progress", "progress_updated"): "in_progress",
+                    ("claimed", "blocked"): "blocked",
+                    ("in_progress", "blocked"): "blocked",
+                    ("blocked", "resumed"): "in_progress",
+                    ("in_progress", "submitted_for_review"): "in_review",
+                    ("in_review", "changes_requested"): "in_progress",
+                    ("in_review", "verified"): "verified",
+                }
+                if transitions.get((current.status, record.event_type)) != record.status:
+                    raise ValueError("invalid repair task workflow transition")
+                if record.event_type == "claimed":
+                    if record.assignee != record.actor or current.assignee is not None:
+                        raise ValueError("claim must assign the task to its claiming actor")
+                elif record.event_type in {"started", "progress_updated", "blocked", "resumed", "submitted_for_review"}:
+                    if record.actor != current.assignee or record.assignee != current.assignee:
+                        raise ValueError("only the assigned owner may perform this workflow action")
+                elif record.assignee != current.assignee:
+                    raise ValueError("workflow transition cannot silently change task assignee")
+                if record.progress_percent < current.progress_percent:
+                    raise ValueError("repair task progress cannot move backwards")
+                if record.event_type == "progress_updated" and record.progress_percent == current.progress_percent:
+                    raise ValueError("progress update must change the percentage")
+                if record.event_type == "submitted_for_review":
+                    if record.progress_percent != 100 or not record.fix_id:
+                        raise ValueError("review submission requires 100% progress and a linked fix commit")
+                    fix = self.load_fix_commit(record.fix_id)
+                    if fix.task_id != task.task_id:
+                        raise ValueError("review fix commit must belong to this repair task")
+                elif record.fix_id != current.fix_id and record.event_type != "verified":
+                    raise ValueError("fix commit can only be selected when submitting for review")
+                if record.event_type == "verified":
+                    if not record.verification_id or record.fix_id != current.fix_id:
+                        raise ValueError("verification must reference the reviewed fix commit")
+                    verification = self.load_repair_verification(record.verification_id)
+                    if verification.task_id != task.task_id or verification.fix_id != record.fix_id or not verification.passed:
+                        raise ValueError("task can only be verified by a passed regression for its reviewed fix")
+                elif record.verification_id != current.verification_id:
+                    raise ValueError("verification can only be selected when verifying the task")
+            return self._save("repair-task-events", record)
+
+    def list_repair_task_events(self, task_id: str) -> tuple[RepairTaskEvent, ...]:
+        return tuple(sorted(
+            (item for item in self._list("repair-task-events") if item.task_id == task_id),
+            key=lambda item: item.sequence,
         ))
 
     def save_fix_commit(self, record: FixCommitRecord) -> Path:
