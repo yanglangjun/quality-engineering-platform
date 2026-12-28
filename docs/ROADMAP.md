@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1–P6.3 independently verified and frozen; P6.4 evidence-backed repair task drafts implemented and submitted for independent verification.**
+**Status: P6.1–P6.4 independently verified and frozen; P6.5 fix-commit and regression-verification traceability implemented and submitted for independent verification.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -103,7 +103,9 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Evidence correlation across API/DTO/source facts, test results, logs, traces, and runtime exceptions.
 - Structured repair tasks containing confirmed facts, code/API location clues, root-cause hypotheses with explicit confidence, fix suggestions, and acceptance criteria.
 - Preserve finding/run/revision/evidence provenance in immutable repair task drafts; keep confirmed facts distinct from hypotheses.
-- Link repair tasks to fix commits and platform-managed regression verification; close or reopen findings based on verified outcomes.
+- Link repair tasks to immutable fix-commit records and persisted platform-managed regression verification records.
+- Require the regression run and its persisted quality-gate evaluation to match the fix project and fix revision; only a `passed` gate is a successful repair verification, while `failed` and `inconclusive` remain explicit non-success outcomes.
+- Keep source findings open until a human explicitly resolves them; regression success never closes a finding automatically.
 - Additional languages/frameworks and executor adapters based on demand.
 
 **Acceptance:** quality gates use persisted, validated results and can report a traceable decision for a project revision. A supported failure workflow can produce an evidence-backed, reviewable repair task and associate a fix with regression results.
@@ -146,7 +148,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.4 — Evidence-backed repair task drafts
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `652c9945eb57b1d2d6aeaeef193d5ab8a3660e80`.**
 
 - Create immutable repair task drafts from a specific finding version.
 - Carry forward project, revision, run, optional case, severity, and evidence artifact provenance.
@@ -156,6 +158,20 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Keep drafts reviewable and human-owned; task creation does not resolve or otherwise mutate the source finding.
 
 **Acceptance:** task provenance matches the exact source finding version; structured diagnostic categories remain distinct; invalid or stale drafts are rejected; persisted drafts are immutable and project-scoped.
+
+### P6.5 — Fix commit and regression verification traceability
+
+**Status: implementation submitted for independent verification.**
+
+- Link a repair task to a full Git commit object ID, fix revision, actor, and description in an immutable record.
+- Preserve the originating task, finding, project, and source revision provenance.
+- Associate one or more persisted regression runs and quality-gate evaluations with a specific fix record.
+- Require exact project, fix-revision, run, and evaluation identity agreement before recording a regression result.
+- Record all three gate decisions; only `passed` counts as successful verification. `failed` and `inconclusive` remain non-success outcomes.
+- Keep fix and verification records append-only and immutable.
+- Never resolve a finding automatically; a human must explicitly confirm resolution through the existing Finding lifecycle.
+
+**Acceptance:** a repair task can be traced to a fix commit and to persisted regression evidence for that exact fix revision; mismatched provenance is rejected; failed/inconclusive results cannot be mistaken for success; successful verification does not mutate the source finding.
 
 ## Cross-cutting requirements
 

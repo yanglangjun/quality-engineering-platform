@@ -12,7 +12,7 @@ import tempfile
 from typing import TypeVar
 
 from .models import (
-    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, QualityGateEvaluation, RepairTaskRecord, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, FixCommitRecord, QualityGateEvaluation, RepairTaskRecord, RepairVerificationRecord, TestCaseResult, TestReport, VerificationRun,
     record_from_dict, record_to_dict,
 )
 
@@ -27,6 +27,8 @@ _TYPES = {
     "quality-gates": (QualityGateEvaluation, "evaluation_id"),
     "finding-events": (FindingEvent, "event_id"),
     "repair-tasks": (RepairTaskRecord, "task_id"),
+    "fix-commits": (FixCommitRecord, "fix_id"),
+    "repair-verifications": (RepairVerificationRecord, "verification_id"),
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -120,6 +122,59 @@ class JsonVerificationRepository:
         return tuple(sorted(
             (item for item in self._list("repair-tasks") if item.project_id == project_id),
             key=lambda item: (item.created_at, item.task_id), reverse=True,
+        ))
+
+    def save_fix_commit(self, record: FixCommitRecord) -> Path:
+        if not isinstance(record, FixCommitRecord):
+            raise TypeError("fix-commits requires FixCommitRecord")
+        task = self.load_repair_task(record.task_id)
+        if (task.finding_id, task.project_id, task.revision) != (
+            record.finding_id, record.project_id, record.source_revision
+        ):
+            raise ValueError("fix commit provenance must match its repair task")
+        if record.fix_revision == record.source_revision:
+            raise ValueError("fix revision must differ from the source revision")
+        if any(item.commit_sha == record.commit_sha for item in self.list_fix_commits(record.task_id)):
+            raise VerificationRecordConflictError("commit is already linked to this repair task")
+        return self._save("fix-commits", record)
+
+    def load_fix_commit(self, fix_id: str) -> FixCommitRecord:
+        return self._load("fix-commits", fix_id)
+
+    def list_fix_commits(self, task_id: str) -> tuple[FixCommitRecord, ...]:
+        return tuple(sorted(
+            (item for item in self._list("fix-commits") if item.task_id == task_id),
+            key=lambda item: (item.linked_at, item.fix_id), reverse=True,
+        ))
+
+    def save_repair_verification(self, record: RepairVerificationRecord) -> Path:
+        if not isinstance(record, RepairVerificationRecord):
+            raise TypeError("repair-verifications requires RepairVerificationRecord")
+        fix = self.load_fix_commit(record.fix_id)
+        if (fix.task_id, fix.finding_id, fix.project_id, fix.source_revision, fix.fix_revision) != (
+            record.task_id, record.finding_id, record.project_id, record.source_revision, record.fix_revision
+        ):
+            raise ValueError("repair verification provenance must match its fix commit")
+        run = self.load_run(record.run_id)
+        if run.project_id != record.project_id or run.revision != record.fix_revision:
+            raise ValueError("regression run must target the fix project and revision")
+        evaluation = self.load_gate_evaluation(record.evaluation_id)
+        if (
+            evaluation.run_id != record.run_id
+            or evaluation.project_id != record.project_id
+            or evaluation.revision != record.fix_revision
+            or evaluation.decision != record.decision
+        ):
+            raise ValueError("quality-gate evaluation must match the regression run and recorded decision")
+        return self._save("repair-verifications", record)
+
+    def load_repair_verification(self, verification_id: str) -> RepairVerificationRecord:
+        return self._load("repair-verifications", verification_id)
+
+    def list_repair_verifications(self, fix_id: str) -> tuple[RepairVerificationRecord, ...]:
+        return tuple(sorted(
+            (item for item in self._list("repair-verifications") if item.fix_id == fix_id),
+            key=lambda item: (item.recorded_at, item.verification_id), reverse=True,
         ))
 
     def append_finding_event(self, record: FindingEvent, *, expected_sequence: int) -> Path:

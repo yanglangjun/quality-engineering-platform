@@ -1,6 +1,6 @@
 """Platform-managed verification run, persistence, and workload generation."""
 from .models import (
-    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, QualityGateEvaluation, RepairTaskRecord, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, FixCommitRecord, QualityGateEvaluation, RepairTaskRecord, RepairVerificationRecord, TestCaseResult, TestReport, VerificationRun,
 )
 from .repository import (
     JsonVerificationRepository, VerificationRecordConflictError,
@@ -19,7 +19,7 @@ from .repair_tasks import RepairTaskService
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "FindingEvent", "FindingRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
-    "VerificationRun", "RepairTaskRecord", "JsonVerificationRepository",
+    "VerificationRun", "RepairTaskRecord", "FixCommitRecord", "RepairVerificationRecord", "JsonVerificationRepository",
     "VerificationRecordConflictError", "VerificationRecordNotFoundError",
     "HttpWorkloadBuilder", "HttpWorkloadPolicy", "render_manifest",
     "DispatchResult", "VerificationDispatchService",

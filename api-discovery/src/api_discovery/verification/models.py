@@ -306,6 +306,67 @@ class RepairTaskRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class FixCommitRecord:
+    """Immutable association between a repair task and a claimed source-control fix."""
+    fix_id: str
+    task_id: str
+    finding_id: str
+    project_id: str
+    source_revision: str
+    commit_sha: str
+    fix_revision: str
+    description: str
+    linked_by: str
+    linked_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+
+    def __post_init__(self):
+        for name in ("fix_id", "task_id", "finding_id"):
+            _id(getattr(self, name), name)
+        for name in ("project_id", "source_revision", "fix_revision", "description", "linked_by"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must not be empty")
+        if not isinstance(self.commit_sha, str) or not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", self.commit_sha):
+            raise ValueError("commit_sha must be a full lowercase 40- or 64-character Git object ID")
+        _time(self.linked_at, "linked_at")
+
+
+@dataclass(frozen=True, slots=True)
+class RepairVerificationRecord:
+    """Immutable association between a fix and its persisted regression gate result."""
+    verification_id: str
+    fix_id: str
+    task_id: str
+    finding_id: str
+    project_id: str
+    source_revision: str
+    fix_revision: str
+    run_id: str
+    evaluation_id: str
+    decision: str
+    recorded_by: str
+    note: str = ""
+    recorded_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+
+    def __post_init__(self):
+        for name in ("verification_id", "fix_id", "task_id", "finding_id", "run_id", "evaluation_id"):
+            _id(getattr(self, name), name)
+        for name in ("project_id", "source_revision", "fix_revision", "recorded_by"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must not be empty")
+        if self.decision not in {"passed", "failed", "inconclusive"}:
+            raise ValueError("unsupported repair verification decision")
+        if not isinstance(self.note, str):
+            raise ValueError("note must be a string")
+        _time(self.recorded_at, "recorded_at")
+
+    @property
+    def passed(self) -> bool:
+        return self.decision == "passed"
+
+
+@dataclass(frozen=True, slots=True)
 class FindingEvent:
     """Append-only lifecycle event carrying a complete finding snapshot."""
     event_id: str
@@ -423,7 +484,7 @@ def record_to_dict(record: Any) -> dict[str, Any]:
 
 def record_from_dict(record_type: type, data: dict[str, Any]):
     values = dict(data)
-    for key in ("created_at", "updated_at", "started_at", "finished_at", "parsed_at", "evaluated_at", "occurred_at"):
+    for key in ("created_at", "updated_at", "started_at", "finished_at", "parsed_at", "evaluated_at", "occurred_at", "linked_at", "recorded_at"):
         if values.get(key) is not None:
             values[key] = datetime.fromisoformat(values[key])
     for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics", "reasons", "evidence_artifact_ids"):

@@ -15,7 +15,7 @@ The platform is responsible for:
 - Creating and scheduling verification runs.
 - Executing tests through controlled execution infrastructure.
 - Validating, storing, and reporting real execution results and evidence.
-- Supporting quality gates, history, findings, and evidence-backed repair task drafts.
+- Supporting quality gates, history, findings, evidence-backed repair tasks, fix-commit links, and regression verification traceability.
 
 AI capabilities are replaceable collaborators. They can analyze quality context, propose risk assessments and test designs, and help diagnose failures. AI-generated conclusions are not execution results: the platform validates structured outputs, and only actual execution plus deterministic result processing can establish test outcomes.
 
@@ -71,13 +71,18 @@ Planned:
 
 P4, P5.1, P5.2, and P5.3.1–P5.3.3 are frozen. P5.1 LocalProcessExecutor is for trusted commands only; deliberately detached descendants that escape its POSIX process group are outside its cleanup boundary. P5.2 cleanup has a finite daemon-observation window: an exceptionally late Docker create may outlive it, in which case cleanup reports an explicit timeout rather than claiming success. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md), [P5.1 Execution Foundation Specification](docs/development/P5_1_EXECUTION_FOUNDATION_SPECIFICATION.md), and [P5.3 Runtime Verification Specification](docs/development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
 
-P6.1 deterministic quality gates and P6.2 quality history/revision comparison are independently verified and frozen. P6.3 finding lifecycle and audit trail is implemented and submitted for independent verification.
+P6.1 deterministic quality gates and P6.2 quality history/revision comparison are independently verified and frozen. P6.3 finding lifecycle and audit trail, P6.4 evidence-backed repair task drafts, and P6.5 fix-commit/regression traceability are implemented and submitted for independent verification.
 
 ## Quality governance
 
 - P6.1 deterministic quality gates evaluate validated persisted run evidence and persist immutable, policy-versioned decisions.
 - P6.2 quality history and revision comparison provide read-only project/policy-scoped history, pass-rate and outcome deltas, and shared-case regression/improvement signals.
 - P6.3 finding lifecycle provides run/revision/case/evidence-linked findings with append-only actor-attributed audit events, acknowledgement, resolution, reopening, and optimistic version checks.
+
+## Quality governance
+
+- P6.4 repair task drafts preserve finding version and evidence provenance, with confirmed facts kept separate from hypotheses.
+- P6.5 links immutable repair task records to fix commit identities and persisted regression quality-gate evaluations. Only a passed gate is a successful verification; findings remain human-resolved.
 
 ## Development and verification
 
