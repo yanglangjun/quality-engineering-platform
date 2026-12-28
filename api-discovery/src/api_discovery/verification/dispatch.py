@@ -143,7 +143,7 @@ class VerificationDispatchService:
         running = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
             case_ids=tuple(case_ids), status="running", created_at=now,
-            started_at=started, updated_at=started,
+            started_at=started, execution_id=f"{run_id}-execution", updated_at=started,
         )
         self._records.save_run(running, expected_updated_at=run.updated_at)
 
@@ -227,13 +227,7 @@ class VerificationDispatchService:
             self._records.save_run(terminal, expected_updated_at=running.updated_at)
         else:
             # Deliberately remains running: only P5.3.3 may reconcile JUnit and
-            # transition the run to a terminal state.
-            terminal = VerificationRun(
-                run_id=run_id, project_id=project_id, revision=revision,
-                case_ids=tuple(case_ids), status="running", created_at=now,
-                started_at=started, execution_id=execution_id,
-                diagnostics=("runner completed; awaiting validated JUnit outcome reconciliation",),
-                updated_at=finished,
-            )
-            self._records.save_run(terminal, expected_updated_at=running.updated_at)
+            # transition the run to a terminal state. The execution ID was
+            # attached when the queued run entered the running state.
+            terminal = running
         return DispatchResult(terminal, record, tuple(artifacts))
