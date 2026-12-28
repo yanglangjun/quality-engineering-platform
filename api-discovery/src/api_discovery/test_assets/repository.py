@@ -89,7 +89,10 @@ class JsonTestAssetRepository:
 
     def _asset_path(self, directory: Path, asset_id: str) -> Path:
         validate_asset_id(asset_id)
+        root = self.root.resolve()
         base = directory.resolve()
+        if base.parent != root or base.name not in {"scenarios", "cases"}:
+            raise ValueError("asset directory escapes repository root")
         path = (base / f"{asset_id}.json").resolve()
         if path.parent != base:
             raise ValueError("asset path escapes repository directory")
