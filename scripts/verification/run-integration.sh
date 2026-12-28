@@ -22,7 +22,7 @@ They never pull images or modify the RuoYi fixture.
 USAGE
 }
 
-PROFILE="\${1:-}"
+PROFILE="${1:-}"
 if [[ "$PROFILE" == "--help" || "$PROFILE" == "-h" || -z "$PROFILE" ]]; then
   usage
   [[ -n "$PROFILE" ]] && exit 0
@@ -55,7 +55,7 @@ case "$PROFILE" in
     (cd "$BACKEND_DIR" && "$PYTHON" -m pytest -v)
     ;;
   docker-executor)
-    if [[ -z "\${QE_DOCKER_INTEGRATION_IMAGE:-}" ]]; then
+    if [[ -z "${QE_DOCKER_INTEGRATION_IMAGE:-}" ]]; then
       echo "BLOCKED: set QE_DOCKER_INTEGRATION_IMAGE to a prebuilt local image." >&2
       exit 10
     fi
@@ -71,7 +71,7 @@ case "$PROFILE" in
     (cd "$BACKEND_DIR" && "$PYTHON" -m pytest -v tests/integration/test_p5_2_docker_executor_integration.py)
     ;;
   ruoyi-runtime)
-    if [[ -z "\${QE_P534_RUOYI_CONTAINER:-}" ]]; then
+    if [[ -z "${QE_P534_RUOYI_CONTAINER:-}" ]]; then
       echo "BLOCKED: set QE_P534_RUOYI_CONTAINER to the running RuoYi container name or ID." >&2
       exit 10
     fi
@@ -79,7 +79,7 @@ case "$PROFILE" in
       echo "BLOCKED: Docker CLI is not available." >&2
       exit 10
     fi
-    RUNNER_IMAGE="\${QE_P534_RUNNER_IMAGE:-qe-verification-runner:local}"
+    RUNNER_IMAGE="${QE_P534_RUNNER_IMAGE:-qe-verification-runner:local}"
     if ! docker image inspect "$RUNNER_IMAGE" >/dev/null 2>&1; then
       echo "BLOCKED: runner image '$RUNNER_IMAGE' is not available locally; this profile never pulls images." >&2
       exit 10
