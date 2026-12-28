@@ -84,6 +84,48 @@ def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp
     assert argv[-3:] == ("python", "-c", "print('hello')")
 
 
+def test_execution_request_validates_immutable_network_targets(tmp_path):
+    from api_discovery.execution import ExecutionRequest
+
+    with pytest.raises(ValueError, match="immutable 64-character"):
+        ExecutionRequest(
+            "network-invalid", ("python", "-V"), str(tmp_path),
+            network_targets={"service.test": "container-name"},
+        )
+    with pytest.raises(ValueError, match="DNS hostnames"):
+        ExecutionRequest(
+            "network-invalid", ("python", "-V"), str(tmp_path),
+            network_targets={"Bad Host": "a" * 64},
+        )
+
+
+def test_controlled_network_is_internal_and_removed_after_execution(tmp_path):
+    process = FakeProcessExecutor()
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    request = _request(
+        tmp_path,
+        network_targets={"service.test": "a" * 64},
+    )
+
+    result = executor.execute(request)
+    assert result.status is ExecutionStatus.SUCCEEDED
+    commands = [item[0].command for item in process.requests]
+    create = next(command for command in commands if command[1:3] == ("network", "create"))
+    assert "--internal" in create
+    assert "--driver" in create and "bridge" in create
+    network_name = create[-1]
+    connect = next(command for command in commands if command[1:3] == ("network", "connect"))
+    assert connect[-2:] == (network_name, "a" * 64)
+    assert connect[3:5] == ("--alias", "service.test")
+    run = next(command for command in commands if command[1] == "run")
+    assert run[run.index("--network") + 1] == network_name
+    assert "--network" in run and "none" not in run
+    disconnect = next(command for command in commands if command[1:3] == ("network", "disconnect"))
+    assert disconnect[-2:] == (network_name, "a" * 64)
+    remove = next(command for command in commands if command[1:3] == ("network", "rm"))
+    assert remove[-1] == network_name
+
+
 def test_working_directory_must_be_inside_workspace(tmp_path):
     root = tmp_path / "workspace"
     root.mkdir()
