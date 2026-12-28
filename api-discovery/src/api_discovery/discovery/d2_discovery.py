@@ -175,7 +175,7 @@ class JavaSchemaRelationshipDiscovery:
                             names = {_ann_name(source, a) for a in annotations}
                             target = self._resolve_nested(raw_type, package, imports, by_simple)
                             if target:
-                                relation = "api_request" if "RequestBody" in names else "api_parameter"
+                                relation = ("api_request" if "RequestBody" in names else\n                                           "api_path_parameter" if "PathVariable" in names else\n                                           "api_query_parameter" if "RequestParam" in names else "api_parameter")
                                 relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
                     return_node = method.child_by_field_name("type")
                     if return_node is not None:
