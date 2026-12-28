@@ -40,6 +40,8 @@ class HttpWorkloadPolicy:
             raise ValueError("base_url must be an absolute HTTP(S) URL without credentials")
         if parsed.query or parsed.fragment:
             raise ValueError("base_url cannot contain query or fragment")
+        if self.allow_redirects is not False:
+            raise ValueError("redirects are disabled in this increment")
         if not self.allowed_hosts or any(not isinstance(h, str) or not h.strip() for h in self.allowed_hosts):
             raise ValueError("allowed_hosts must contain at least one host")
         normalized = tuple(sorted({h.lower().rstrip(".") for h in self.allowed_hosts}))
@@ -222,8 +224,9 @@ class HttpWorkloadBuilder:
             "format_version": 1, "run_id": run_id, "project_id": project_id,
             "revision": revision, "base_url": policy.base_url,
             "allowed_hosts": list(policy.allowed_hosts),
+            "max_request_bytes": policy.max_request_bytes,
             "max_response_bytes": policy.max_response_bytes,
-            "allow_redirects": policy.allow_redirects,
+            "allow_redirects": False,
             "cases": compiled,
         }
         _json_value(manifest, "workload manifest")
