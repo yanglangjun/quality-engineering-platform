@@ -37,8 +37,8 @@ class VerificationDispatchService:
     """Dispatch approved HTTP cases through an injected P5 Executor.
 
     `workspace_root` must be the host path mounted as /workspace by DockerExecutor.
-    The configured image must contain Python and pytest. No host execution fallback
-    is attempted when the injected executor fails.
+    The injected DockerExecutor owns the platform-configured image. No host
+    execution fallback is attempted when the injected executor fails.
     """
 
     def __init__(
