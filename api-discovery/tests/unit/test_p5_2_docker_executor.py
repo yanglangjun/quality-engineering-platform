@@ -232,3 +232,7 @@ def test_docker_daemon_exit_codes_are_runner_errors_not_workload_failures(tmp_pa
     assert result.exit_code is None
     assert result.error_type == "DockerExecutionError"
     assert "image not found" in result.error_message
+
+def test_host_home_directory_cannot_be_mounted_as_workspace(tmp_path):
+    with pytest.raises(ValueError, match="host home"):
+        DockerExecutor(_config(Path.home()), process_executor=FakeProcessExecutor())
