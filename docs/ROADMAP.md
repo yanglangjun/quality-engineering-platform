@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1–P6.9 independently verified and frozen; P6.10 CI quality gate status contract in progress.**
+**Status: P6.1–P6.10 independently verified and frozen; P6.11 CI quality-gate status CLI adapter in progress.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -227,7 +227,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.10 — CI quality gate status contract
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `bdb8ac343e822dc5279ee69c823e79caa95eeab8`.**
 
 - Translate an existing persisted QualityGateEvaluation into a provider-neutral, versioned CI status payload.
 - Map passed to success/exit 0, failed to failure/exit 1, and inconclusive to neutral/exit 2; never collapse inconclusive into success or failure.
@@ -235,7 +235,20 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Include stable run/evaluation/revision provenance, policy thresholds, outcome counts, pass rate, and decision reasons.
 - Keep status generation read-only and deterministic; do not trigger evaluation, network callbacks, deployment actions, or CI-provider-specific side effects.
 
-**Acceptance:** a CI consumer can map the status contract to its native check/report mechanism without reinterpreting quality policy; missing evaluations and provenance mismatches fail explicitly, and status generation never mutates persisted evidence.
+**Acceptance:** PASSED. Independent acceptance confirmed 309 passed, 3 opt-in integration skips, 0 failures; warnings-as-errors and compileall passed; real Docker (2) and real RuoYi (1) passed. The three decisions map to success/0, failure/1, and neutral/2; policy snapshot/provenance checks, JSON payload isolation, determinism, and read-only behavior were verified.
+
+### P6.11 — CI quality-gate status CLI adapter
+
+**Status: implementation in progress.**
+
+- Provide an installable `qe-quality-gate-status` command that reads an existing persisted run and matching quality-gate evaluation.
+- Emit the P6.10 provider-neutral, versioned JSON payload to stdout without changing its schema or decision semantics.
+- Propagate quality decisions as process exit codes: passed 0, failed 1, inconclusive 2; use a distinct operational error code for missing or invalid evidence.
+- Accept repository root and the complete policy snapshot through explicit command-line options so CI jobs cannot accidentally reuse an evaluation produced under different thresholds.
+- Keep the command read-only: do not evaluate runs, write records, call network services, or depend on a CI provider.
+- Support compact machine output by default and optional pretty JSON for local diagnosis.
+
+**Acceptance:** an installed CLI can consume persisted evidence end-to-end, emit valid deterministic JSON, preserve all three quality-gate exit codes, distinguish operational errors, honor the exact policy snapshot, and leave every persisted record unchanged.
 
 
 ## Cross-cutting requirements

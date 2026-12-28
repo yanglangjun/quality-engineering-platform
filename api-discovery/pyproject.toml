@@ -13,6 +13,9 @@ dependencies = ["tree-sitter>=0.23,<0.26", "tree-sitter-language-pack>=0.9,<1.0"
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
+[project.scripts]
+qe-quality-gate-status = "api_discovery.cli.quality_gate:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
