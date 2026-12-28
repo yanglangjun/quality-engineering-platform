@@ -18,6 +18,7 @@ class RepairTaskOperationalEntry:
     assignee: str | None
     progress_percent: int
     workflow_version: int
+    fix_id: str | None
     created_at: datetime
     updated_at: datetime
     age_seconds: float
@@ -111,6 +112,10 @@ class RepairOperationsService:
         findings: dict[str, list[FindingEvent]] = {}
         for event in self._records.list_finding_events_for_project(project_id):
             findings.setdefault(event.finding_id, []).append(event)
+        fixes = {
+            item.fix_id: item
+            for item in self._records.list_fix_commits_for_project(project_id)
+        }
         verifications = {
             item.verification_id: item
             for item in self._records.list_repair_verifications_for_project(project_id)
@@ -135,14 +140,25 @@ class RepairOperationsService:
             latest_finding = max(source_finding_events, key=lambda item: item.sequence)
             if latest_finding.project_id != project_id:
                 raise ValueError("source finding project scope mismatch")
+            fix = fixes.get(last.fix_id) if last.fix_id else None
+            if last.fix_id and (fix is None or fix.task_id != task.task_id):
+                raise ValueError(f"workflow fix provenance is invalid: {task.task_id}")
             verification = verifications.get(last.verification_id) if last.verification_id else None
+            if last.verification_id:
+                if (
+                    verification is None or verification.task_id != task.task_id
+                    or verification.fix_id != last.fix_id or verification.project_id != project_id
+                ):
+                    raise ValueError(f"workflow verification provenance is invalid: {task.task_id}")
+            if last.status == "verified" and (verification is None or not verification.passed):
+                raise ValueError(f"verified workflow lacks passed regression evidence: {task.task_id}")
             recurrence = sum(1 for item in source_finding_events if item.event_type == "reopened")
             stale = as_of - last.occurred_at >= stale_after
             entries.append(RepairTaskOperationalEntry(
                 task_id=task.task_id, finding_id=task.finding_id, title=task.title,
                 severity=latest_finding.severity, status=last.status, assignee=last.assignee,
                 progress_percent=last.progress_percent, workflow_version=last.sequence,
-                created_at=first.occurred_at, updated_at=last.occurred_at,
+                fix_id=last.fix_id, created_at=first.occurred_at, updated_at=last.occurred_at,
                 age_seconds=age, lead_time_seconds=lead, active_cycle_seconds=active,
                 blocked_seconds=blocked, review_seconds=review, stale=stale,
                 verification_decision=verification.decision if verification else None,
