@@ -109,13 +109,14 @@ class JUnitParser:
                 raise JUnitReportError("JUnit XML text node exceeds the size limit")
             stack.extend((child, depth + 1) for child in list(element))
 
+        diagnostics: list[str] = []
+        global_integrity_error = False
         if _tag(root) == "testsuite":
             suites = [root]
         elif _tag(root) == "testsuites":
             if any(_tag(child) == "error" for child in list(root)):
-                diagnostics = ["testsuites-level error element is present"]
-            else:
-                diagnostics = []
+                diagnostics.append("testsuites-level error element is present")
+                global_integrity_error = True
             suites = [node for node in root.iter() if _tag(node) == "testsuite"]
             if not suites:
                 raise JUnitReportError("testsuites root contains no testsuite")
@@ -125,10 +126,8 @@ class JUnitParser:
         if not case_ids or len(case_ids) != len(set(case_ids)) or len(case_ids) > MAX_CASES:
             raise ValueError("case_ids must be non-empty, unique, and within the parser limit")
 
-        diagnostics: list[str] = locals().get("diagnostics", [])
         matches: dict[str, list[ParsedCase]] = {case_id: [] for case_id in case_ids}
         total = 0
-        global_integrity_error = False
         for suite in suites:
             if any(_tag(child) == "error" for child in list(suite)):
                 diagnostics.append("suite-level error element is present")
