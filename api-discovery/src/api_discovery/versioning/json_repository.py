@@ -2,6 +2,7 @@
 from dataclasses import asdict
 from datetime import datetime
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -12,7 +13,7 @@ from api_discovery.models import (ApiAsset, ApiEndpoint, ApiOperation, ApiParame
     DeprecationInfo, Evidence, ObjectSchema, SchemaAnnotation, SchemaDiagnostic, SecurityInfo,
     TypeReference, ValidationConstraint)
 from api_discovery.models.relationships import EffectiveObjectSchema, SchemaRelationship
-from .fingerprint import to_primitive
+from .fingerprint import fingerprint, to_primitive
 from .models import ProjectRevision, QualityAssetSnapshot, SNAPSHOT_FORMAT_VERSION
 
 
@@ -54,7 +55,7 @@ def _relationship(data):
 
 
 class JsonQualityAssetRepository:
-    def __init__(self, root: Path | str):
+    def __init__(self, root: Path | str = Path('.workspace/quality-assets')):
         self.root = Path(root)
         self.snapshots = self.root / "snapshots"
         self.diffs = self.root / "diffs"
@@ -102,11 +103,20 @@ class JsonQualityAssetRepository:
             ObjectSchema.from_dict({"name": item["schema_ref"], "fields": [field]}).fields[0]
             for field in item.get("fields", ())), tuple(_diagnostic(d) for d in item.get("diagnostics", ())))
             for item in self._read_json(directory / "effective-schemas.json"))
+        asset_fingerprints = self._read_json(directory / "fingerprints.json")
+        expected_content = fingerprint(sorted(asset_fingerprints.items()))
+        if expected_content != manifest["content_fingerprint"]:
+            raise ValueError("Snapshot content fingerprint validation failed")
+        expected_id = hashlib.sha256(
+            f"{manifest['project_id']}:{revision.revision}:{expected_content}".encode("utf-8")
+        ).hexdigest()
+        if expected_id != snapshot_id or manifest["snapshot_id"] != snapshot_id:
+            raise ValueError("Snapshot identity validation failed")
         return QualityAssetSnapshot(snapshot_id, manifest["project_id"], revision,
             tuple(_api(item) for item in self._read_json(directory / "apis.json")), schemas, effective,
             tuple(_relationship(item) for item in self._read_json(directory / "relationships.json")),
             tuple(_diagnostic(item) for item in self._read_json(directory / "diagnostics.json")),
-            self._read_json(directory / "fingerprints.json"), manifest["content_fingerprint"],
+            asset_fingerprints, manifest["content_fingerprint"],
             manifest["snapshot_schema_version"], datetime.fromisoformat(manifest["created_at"]))
 
     def list_snapshots(self, project_id: str) -> tuple[str, ...]:
