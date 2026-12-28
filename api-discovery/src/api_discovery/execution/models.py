@@ -31,6 +31,7 @@ class ExecutionRequest:
     project_id: str | None = None
     revision: str | None = None
     output_limit_bytes: int = 1_048_576
+    network_targets: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.execution_id, str) or not _ID_PATTERN.fullmatch(self.execution_id):
@@ -57,6 +58,14 @@ class ExecutionRequest:
             if not isinstance(value, str) or "\x00" in value:
                 raise ValueError("environment values must be strings without NUL")
         object.__setattr__(self, "environment", MappingProxyType(env))
+        targets = dict(self.network_targets)
+        for alias, container_id in targets.items():
+            if (not isinstance(alias, str) or len(alias) > 253
+                    or not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*", alias)):
+                raise ValueError("network target aliases must be valid lowercase DNS hostnames")
+            if not isinstance(container_id, str) or not re.fullmatch(r"[0-9a-f]{64}", container_id):
+                raise ValueError("network target containers must use immutable 64-character Docker IDs")
+        object.__setattr__(self, "network_targets", MappingProxyType(targets))
 
 
 @dataclass(frozen=True)
