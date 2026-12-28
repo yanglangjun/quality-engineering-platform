@@ -57,18 +57,18 @@ def test_summary_derives_status_groups_and_durations_without_mutation(tmp_path):
     repo, _ = make_task(tmp_path)
     created = repo.list_repair_task_events("ops-task")[0]
     claim = append_event(repo, "ops-task", created, event_type="claimed", status="claimed",
-                         actor="dev", at=BASE + timedelta(minutes=1))
+                         actor="dev", at=created.occurred_at + timedelta(minutes=1))
     start = append_event(repo, "ops-task", claim, event_type="started", status="in_progress",
-                         actor="dev", at=BASE + timedelta(minutes=2))
+                         actor="dev", at=created.occurred_at + timedelta(minutes=2))
     blocked = append_event(repo, "ops-task", start, event_type="blocked", status="blocked",
-                           actor="dev", at=BASE + timedelta(minutes=5), note="Waiting for dependency")
+                           actor="dev", at=created.occurred_at + timedelta(minutes=5), note="Waiting for dependency")
     resumed = append_event(repo, "ops-task", blocked, event_type="resumed", status="in_progress",
-                           actor="dev", at=BASE + timedelta(minutes=8))
+                           actor="dev", at=created.occurred_at + timedelta(minutes=8))
     final = append_event(repo, "ops-task", resumed, event_type="progress_updated", status="in_progress",
-                         actor="dev", at=BASE + timedelta(minutes=12), progress=50)
+                         actor="dev", at=created.occurred_at + timedelta(minutes=12), progress=50)
     before = repo.list_repair_task_events("ops-task")
     summary = RepairOperationsService(repo).summary(
-        "ops-project", as_of=BASE + timedelta(minutes=15), stale_after=timedelta(minutes=2),
+        "ops-project", as_of=created.occurred_at + timedelta(minutes=15), stale_after=timedelta(minutes=2),
     )
     entry = summary.tasks[0]
     assert (summary.total_tasks, summary.status_counts, summary.assignee_counts, summary.severity_counts) == (
@@ -100,11 +100,11 @@ def test_review_interval_is_measured_from_immutable_events(tmp_path):
     repo, _ = make_task(tmp_path)
     created = repo.list_repair_task_events("ops-task")[0]
     claim = append_event(repo, "ops-task", created, event_type="claimed", status="claimed",
-                         actor="dev", at=BASE + timedelta(minutes=1))
+                         actor="dev", at=created.occurred_at + timedelta(minutes=1))
     start = append_event(repo, "ops-task", claim, event_type="started", status="in_progress",
-                         actor="dev", at=BASE + timedelta(minutes=2))
+                         actor="dev", at=created.occurred_at + timedelta(minutes=2))
     progress = append_event(repo, "ops-task", start, event_type="progress_updated", status="in_progress",
-                            actor="dev", at=BASE + timedelta(minutes=3), progress=100)
+                            actor="dev", at=created.occurred_at + timedelta(minutes=3), progress=100)
     from api_discovery.verification import FixCommitRecord
     repo.save_fix_commit(FixCommitRecord(
         fix_id="ops-fix", task_id="ops-task", finding_id="ops-task-finding",
@@ -112,10 +112,10 @@ def test_review_interval_is_measured_from_immutable_events(tmp_path):
         fix_revision="rev-2", description="Fix", linked_by="dev",
     ))
     review = append_event(repo, "ops-task", progress, event_type="submitted_for_review",
-                          status="in_review", actor="dev", at=BASE + timedelta(minutes=4),
+                          status="in_review", actor="dev", at=created.occurred_at + timedelta(minutes=4),
                           progress=100, fix_id="ops-fix")
     summary = RepairOperationsService(repo).summary(
-        "ops-project", as_of=BASE + timedelta(minutes=9),
+        "ops-project", as_of=created.occurred_at + timedelta(minutes=9),
     )
     assert summary.tasks[0].review_seconds == pytest.approx(5 * 60)
     assert summary.total_review_seconds == pytest.approx(5 * 60)
