@@ -117,6 +117,10 @@ class VerificationDispatchService:
                         names.add(value["secret_env"])
         return tuple(sorted(names))
 
+    @staticmethod
+    def _artifact_id(run_id: str, kind: str) -> str:
+        return f"artifact-{hashlib.sha256(run_id.encode()).hexdigest()[:32]}-{kind}"
+
     def _write_artifact(self, run_id: str, kind: str, filename: str,
                         data: bytes, media_type: str, execution_id: str | None = None) -> ArtifactRecord:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", filename):
@@ -141,7 +145,7 @@ class VerificationDispatchService:
             except FileNotFoundError:
                 pass
         artifact = ArtifactRecord(
-            artifact_id=f"artifact-{hashlib.sha256(run_id.encode()).hexdigest()[:32]}-{kind}", run_id=run_id,
+            artifact_id=self._artifact_id(run_id, kind), run_id=run_id,
             execution_id=execution_id, kind=kind,
             relative_path=f"{run_id}/{filename}", media_type=media_type,
             size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
@@ -196,7 +200,6 @@ class VerificationDispatchService:
             raise ValueError("workspace manifest path must not be a symlink")
         manifest_path.write_bytes(manifest_bytes)
         # The artifact copy is retained for audit; the workspace copy is the runner input.
-        self._write_artifact(run_id, "manifest", "manifest.json", manifest_bytes, "application/json")
 
         environment = {
             "QE_MANIFEST_PATH": f"/workspace/.workspace/verification-workloads/{run_id}/manifest.json",
@@ -237,6 +240,18 @@ class VerificationDispatchService:
             if secret:
                 redacted_stdout = redacted_stdout.replace(secret, "[REDACTED]")
                 redacted_stderr = redacted_stderr.replace(secret, "[REDACTED]")
+        report_path = self._workspace_report_path(run_id)
+        report_bytes = None
+        if report_path.is_file():
+            candidate = report_path.read_bytes()
+            if len(candidate) <= 16 * 1024 * 1024:
+                report_bytes = candidate
+                for secret in resolved_secrets.values():
+                    if secret:
+                        report_bytes = report_bytes.replace(secret.encode("utf-8"), b"[REDACTED]")
+        artifact_kinds = ["manifest", "stdout", "stderr"]
+        if report_bytes is not None:
+            artifact_kinds.append("junit")
         record = ExecutionRecord(
             execution_id=execution_id, run_id=run_id, executor_kind=self._executor_kind,
             command=command, process_status=result.status, started_at=result.started_at,
@@ -247,23 +262,19 @@ class VerificationDispatchService:
             error_message=(result.error_message or "") if not resolved_secrets else self._redact(
                 result.error_message or "", resolved_secrets.values()
             ),
+            artifact_ids=tuple(self._artifact_id(run_id, kind) for kind in artifact_kinds),
         )
         self._records.save_execution(record)
         artifacts = [
+            self._write_artifact(run_id, "manifest", "manifest.json", manifest_bytes, "application/json", execution_id),
             self._write_artifact(run_id, "stdout", "stdout.txt", redacted_stdout.encode(), "text/plain", execution_id),
             self._write_artifact(run_id, "stderr", "stderr.txt", redacted_stderr.encode(), "text/plain", execution_id),
         ]
-        report_path = self._workspace_report_path(run_id)
-        if report_path.is_file():
-            report_bytes = report_path.read_bytes()
-            for secret in resolved_secrets.values():
-                if secret:
-                    report_bytes = report_bytes.replace(secret.encode("utf-8"), b"[REDACTED]")
-            if len(report_bytes) <= 16 * 1024 * 1024:
-                artifacts.append(self._write_artifact(
-                    run_id, "junit", "junit.xml", report_bytes,
-                    "application/xml", execution_id,
-                ))
+        if report_bytes is not None:
+            artifacts.append(self._write_artifact(
+                run_id, "junit", "junit.xml", report_bytes,
+                "application/xml", execution_id,
+            ))
         if result.status is not ExecutionStatus.SUCCEEDED:
             terminal_status = {
                 ExecutionStatus.TIMED_OUT: "timed_out",
