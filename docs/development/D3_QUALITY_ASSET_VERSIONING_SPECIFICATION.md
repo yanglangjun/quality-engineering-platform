@@ -72,7 +72,7 @@ The analyzer reports direct changes separately from indirect impacts, deduplicat
 
 ## 9. Diagnostics and compatibility
 
-D3 preserves existing D0–D2 models and public scanner behavior. New models are exported from api_discovery.models; versioning/diff services are exposed from their own packages. Snapshot format version is explicit and loaders reject unsupported future versions. Serialization must preserve nested Evidence and JSON round trips.
+D3 preserves existing D0–D2 models and public scanner behavior. Core D0–D2 discovery models remain exported from api_discovery.models. D3 snapshot models and services are exposed from api_discovery.versioning; diff models and services are exposed from api_discovery.diff. This package boundary avoids making the core model package depend on higher-level versioning services. Snapshot format version is explicit and loaders reject unsupported future versions. Serialization must preserve nested Evidence and JSON round trips.
 
 ## 10. Acceptance criteria
 
