@@ -21,7 +21,7 @@ Do not use this allowance to update snapshots, fixtures, source files, configura
 7. Record exact commands and outcomes.
 8. After validation, inspect `git status --short`; identify temporary artifacts and unexpected maintained-file changes. Do not stage, commit, clean, or revert anything.
 
-For the Python package, the usual test command is `python -m pytest -v` from `api-discovery/`. Use an existing virtual environment if available. Do not alter project dependency declarations.
+For the Python package, the usual test command is `python -m pytest -v` from `backend/quality-engine/`. Use an existing virtual environment if available. Do not alter project dependency declarations.
 
 ## RuoYi functional validation
 

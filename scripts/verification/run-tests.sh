@@ -14,15 +14,17 @@ ARTIFACT_DIR="${TMPDIR:-/tmp}/qe-verification/$TARGET_SHA"
 mkdir -p "$ARTIFACT_DIR"
 LOG_FILE="$ARTIFACT_DIR/pytest.log"
 STATUS_FILE="$STATE_DIR/test-status"
-if [[ -x "$ROOT/api-discovery/.venv/bin/python" ]]; then PYTHON="$ROOT/api-discovery/.venv/bin/python"; else PYTHON="$(command -v python3 || true)"; fi
+BACKEND_DIR="$ROOT/backend/quality-engine"
+if [[ -x "$BACKEND_DIR/.venv/bin/python" ]]; then PYTHON="$BACKEND_DIR/.venv/bin/python"; else PYTHON="$(command -v python3 || true)"; fi
 if [[ -z "$PYTHON" || ! -x "$PYTHON" ]]; then echo "ERROR: Python 3 interpreter not found." >&2; exit 4; fi
-if [[ ! -d "api-discovery/tests" ]]; then echo "ERROR: api-discovery/tests directory is missing." >&2; exit 4; fi
+if [[ ! -d "$BACKEND_DIR/tests" ]]; then echo "ERROR: backend/quality-engine/tests directory is missing." >&2; exit 4; fi
 echo "Commit: $TARGET_SHA"
 echo "Python: $PYTHON"
+echo "Backend: $BACKEND_DIR"
 echo "Artifacts: $ARTIFACT_DIR"
-echo "Running API Discovery test suite..."
+echo "Running quality-engine test suite..."
 set +e
-(cd api-discovery && "$PYTHON" -m pytest -v) 2>&1 | tee "$LOG_FILE"
+(cd "$BACKEND_DIR" && "$PYTHON" -m pytest -v) 2>&1 | tee "$LOG_FILE"
 TEST_EXIT=${PIPESTATUS[0]}
 set -e
 printf '%s\n' "$TEST_EXIT" > "$STATUS_FILE"

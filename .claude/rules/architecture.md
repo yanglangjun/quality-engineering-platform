@@ -8,7 +8,7 @@ The MVP is backend source-driven API quality engineering. UI/browser/mobile auto
 
 ## API Discovery architecture
 
-- API Discovery is a standalone Python package under `api-discovery/`.
+- API Discovery is a standalone Python package under `backend/quality-engine/`.
 - Core domain contracts are language/framework agnostic.
 - Language/framework-specific source inspection belongs in adapters.
 - Java Spring MVC is the first implemented adapter.
