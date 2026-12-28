@@ -123,8 +123,6 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 **Status: implemented, independently verified, and frozen at `f4ff4dfdba0a8b588612d1cf2a434bbf873c30ea`.**
 
-**Status: implementation submitted for independent verification.**
-
 - Query persisted quality-gate evaluations by project and the complete policy snapshot (ID, version, and all thresholds), preventing same-version/different-configuration history from being mixed.
 - Return a bounded, newest-first history with run, revision, decision, counts, pass rate, and evaluation provenance.
 - Compare the latest evaluated runs for two distinct revisions under the same policy snapshot.
