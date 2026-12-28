@@ -56,26 +56,33 @@ class JsonVerificationRepository:
         return self._save("executions", record)
 
     def save_case_result(self, record: TestCaseResult) -> Path:
-        run = self.load_run(record.run_id)
-        if record.case_id not in run.case_ids:
-            raise ValueError("case result case_id is not selected by its run")
-        return self._save("case-results", record)
+        run_path = self._path("runs", record.run_id)
+        with self._lock(run_path):
+            run = self.load_run(record.run_id)
+            if record.case_id not in run.case_ids:
+                raise ValueError("case result case_id is not selected by its run")
+            if any(item.case_id == record.case_id for item in self.list_case_results(record.run_id)):
+                raise VerificationRecordConflictError("a result already exists for this run/case")
+            return self._save("case-results", record)
 
     def save_report(self, record: TestReport) -> Path:
-        self.load_run(record.run_id)
-        artifact = self.load_artifact(record.source_artifact_id)
-        if artifact.run_id != record.run_id:
-            raise ValueError("report source artifact belongs to a different run")
-        results = self.list_case_results(record.run_id)
-        if len(results) != len(self.load_run(record.run_id).case_ids):
-            raise ValueError("report requires exactly one persisted result for every selected case")
-        actual = {}
-        for item in results:
-            actual[item.outcome] = actual.get(item.outcome, 0) + 1
-        expected = {key: value for key, value in record.counts.items() if value}
-        if actual != expected:
-            raise ValueError("report counts do not reconcile with persisted case results")
-        return self._save("reports", record)
+        run_path = self._path("runs", record.run_id)
+        with self._lock(run_path):
+            run = self.load_run(record.run_id)
+            artifact = self.load_artifact(record.source_artifact_id)
+            if artifact.run_id != record.run_id:
+                raise ValueError("report source artifact belongs to a different run")
+            results = self.list_case_results(record.run_id)
+            result_cases = [item.case_id for item in results]
+            if len(result_cases) != len(set(result_cases)) or set(result_cases) != set(run.case_ids):
+                raise ValueError("report requires exactly one persisted result for every selected case")
+            actual = {}
+            for item in results:
+                actual[item.outcome] = actual.get(item.outcome, 0) + 1
+            expected = {key: value for key, value in record.counts.items() if value}
+            if actual != expected:
+                raise ValueError("report counts do not reconcile with persisted case results")
+            return self._save("reports", record)
 
     def save_artifact(self, record: ArtifactRecord) -> Path:
         self.load_run(record.run_id)
