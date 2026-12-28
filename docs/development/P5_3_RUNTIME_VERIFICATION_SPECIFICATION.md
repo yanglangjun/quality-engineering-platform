@@ -74,7 +74,11 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Added integrity-checked artifact retrieval (regular-file, symlink/path containment, size, and SHA-256 validation).
 - Dispatch now leaves every process outcome open for reconciliation. This is required because a non-zero pytest exit can represent real assertion failures, while timeout/cancellation may still produce partial JUnit; only reconciliation owns terminal run-state transitions.
 - Added orchestration tests for pass, assertion failure, missing/malformed JUnit, timeout, cancellation, persisted bundle retrieval, and artifact tampering.
-- Remaining acceptance work: identify and reproducibly start the actual RuoYi fixture; add approved smoke cases for a successful endpoint and an expected failure; run the full flow through a real DockerExecutor and controlled network target; verify server-error and cleanup-failure paths; independently verify the final commit.
+- Added an opt-in real-RuoYi Docker integration probe using two approved HTTP cases against the fixture's public `/captchaImage` endpoint: one expects HTTP 200 and passes; the second deliberately expects HTTP 418 and must be recorded as a real assertion failure. The combined run must persist one passed case, one failed case, a failed VerificationRun, the actual JUnit report, and linked execution/artifact records.
+- The probe uses DockerExecutor's per-run internal network and attaches only the explicitly supplied RuoYi container ID under the `ruoyi.test` alias. It never pulls the runner image; the image must already exist locally.
+- RuoYi source checkout is standardized at `.workspace/ruoyi` across bootstrap, database initialization, application startup, and Docker build scripts.
+- Run the real fixture probe with `QE_P534_RUOYI_CONTAINER=qe-ruoyi QE_P534_RUOYI_REVISION=<fixture-commit> QE_DOCKER_INTEGRATION_IMAGE=python:3.11-slim pytest -v tests/integration/test_p5_3_4_ruoyi_runtime_integration.py` from `api-discovery`. Start the database/Redis and RuoYi services first; the container and runner image must already be present.
+- Remaining acceptance work: execute this opt-in probe against the actual running RuoYi fixture; verify server-error and Docker cleanup-failure paths; independently verify the final commit.
 - Do not treat test doubles or a generic HTTP fixture as proof of the required real RuoYi runtime acceptance.
 
 ## 3. Domain model

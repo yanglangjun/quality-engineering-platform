@@ -362,6 +362,10 @@ def test_dispatch_redacts_secret_from_executor_error_message(tmp_path):
         case_ids=("case-1",), policy=_policy(),
     )
     record = records.load_execution("run-error-secret-execution")
-    assert result.run.status == "error"
+    # Dispatch persists the process error but leaves terminal run-state
+    # ownership to JUnit reconciliation, just like every other process outcome.
+    assert result.run.status == "running"
+    assert result.run.finished_at is None
+    assert record.process_status is ExecutionStatus.ERROR
     assert secret not in (record.error_message or "")
     assert "[REDACTED]" in (record.error_message or "")

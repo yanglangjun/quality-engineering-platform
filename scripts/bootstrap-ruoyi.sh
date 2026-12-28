@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 REPO_URL="https://gitee.com/y_project/RuoYi-Vue.git"
 DEFAULT_BRANCH="springboot3"
-DEFAULT_DEST=".workspace/ruoyi-vue"
+DEFAULT_DEST=".workspace/ruoyi"
 
 usage() {
   cat <<'EOF'
@@ -14,7 +14,7 @@ Clone the selected RuoYi-Vue branch into a local workspace.
 The upstream source is kept outside the platform's tracked source tree.
 
 Options:
-  --dest PATH     Destination directory (default: .workspace/ruoyi-vue)
+  --dest PATH     Destination directory (default: .workspace/ruoyi)
   --branch NAME   Git branch to clone (default: springboot3)
   -h, --help      Show this help
 

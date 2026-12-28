@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RUOYI_DIR="${ROOT_DIR}/.workspace/ruoyi-vue"
+RUOYI_DIR="${ROOT_DIR}/.workspace/ruoyi"
 SQL_DIR="${RUOYI_DIR}/sql"
 INIT_DIR="${ROOT_DIR}/.workspace/docker/mysql/init"
 

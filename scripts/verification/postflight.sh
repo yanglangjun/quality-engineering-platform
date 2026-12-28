@@ -67,7 +67,7 @@ fi
   fi
   printf '%s\n' "" "## Scope and limitations"
   printf '%s\n' "- This first-stage runner executes the existing API Discovery pytest suite."
-  printf '%s\n' "- RuoYi functional/API discovery checks are not automated by this script yet; report them separately when implemented."
+  printf '%s\n' "- The real RuoYi runtime integration probe is opt-in and must be run separately when the fixture is available."
   printf '%s\n' "- No maintained project source, test, configuration, or documentation files are intended to be modified by these scripts."
 } > "$REPORT"
 

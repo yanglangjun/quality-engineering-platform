@@ -16,7 +16,7 @@ if [[ ! -f .env ]]; then
   echo "Error: .env not found. Create it with: cp .env.example .env" >&2
   exit 1
 fi
-if [[ ! -f .workspace/ruoyi-vue/pom.xml ]]; then
+if [[ ! -f .workspace/ruoyi/pom.xml ]]; then
   echo "Error: RuoYi source not found. Run: bash scripts/bootstrap-ruoyi.sh" >&2
   exit 1
 fi
