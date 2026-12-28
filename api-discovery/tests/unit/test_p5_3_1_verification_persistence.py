@@ -98,6 +98,8 @@ def test_immutable_records_round_trip_and_relationships(tmp_path):
     repo.save_artifact(artifact(execution_id="exec-1"))
     result = TestCaseResult("result-1", "run-1", "case-1", "passed", 0.2)
     repo.save_case_result(result)
+    second = TestCaseResult("result-2", "run-1", "case-2", "unknown")
+    repo.save_case_result(second)
     report = TestReport("report-1", "run-1", "artifact-1", "1.0",
                         {"passed": 1, "unknown": 1}, parsed_at=NOW)
     repo.save_report(report)
@@ -105,7 +107,7 @@ def test_immutable_records_round_trip_and_relationships(tmp_path):
     assert repo.load_artifact("artifact-1") == artifact(execution_id="exec-1")
     assert repo.load_case_result("result-1") == result
     assert repo.load_report("report-1") == report
-    assert repo.list_case_results("run-1") == (result,)
+    assert repo.list_case_results("run-1") == (result, second)
 
 
 def test_immutable_record_cannot_be_overwritten(tmp_path):
@@ -197,3 +199,13 @@ def test_run_repository_rejects_skipping_running_state(tmp_path):
                         updated_at=NOW + timedelta(seconds=2))
     with pytest.raises(VerificationRecordConflictError, match="state transition"):
         repo.save_run(completed, expected_updated_at=queued.updated_at)
+
+def test_report_counts_must_match_persisted_case_results(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    repo.save_run(run())
+    repo.save_artifact(artifact())
+    repo.save_case_result(TestCaseResult("result-1", "run-1", "case-1", "passed"))
+    repo.save_case_result(TestCaseResult("result-2", "run-1", "case-2", "failed"))
+    report = TestReport("report-1", "run-1", "artifact-1", "1.0", {"passed": 2})
+    with pytest.raises(ValueError, match="do not reconcile"):
+        repo.save_report(report)
