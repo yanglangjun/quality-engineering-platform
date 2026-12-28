@@ -180,7 +180,17 @@ class VerificationDispatchService:
             project_id=project_id, revision=revision,
             output_limit_bytes=self._output_limit,
         )
-        result = self._executor.execute(request, cancel_event=cancel_event)
+        try:
+            result = self._executor.execute(request, cancel_event=cancel_event)
+        except Exception as exc:
+            failed_at = datetime.now(timezone.utc)
+            result = ExecutionResult(
+                execution_id=execution_id, status=ExecutionStatus.ERROR,
+                started_at=started, finished_at=failed_at,
+                duration_seconds=max(0.0, (failed_at - started).total_seconds()),
+                error_type=type(exc).__name__,
+                error_message=str(exc),
+            )
         finished = datetime.now(timezone.utc)
         redacted_stdout = result.stdout
         redacted_stderr = result.stderr
