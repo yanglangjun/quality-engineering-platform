@@ -59,7 +59,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Distinguish passed, failure, error, skipped, and unknown outcomes. Suite-level errors, duplicate/unknown testcase identities, missing expected cases, and malformed XML become diagnostics and cannot produce a false passed outcome.
 - Preserve failure/error message and bounded traceback as evidence; do not infer root cause.
 - Reconcile process status and report status without conflating them:
-  - Valid report with one or more failures => run completed with failed test outcomes, even if process exit code is zero.
+  - Valid report with one or more failures => run is `failed` with failed test outcomes, even if process exit code is zero.
   - Valid all-pass report and successful process => completed/pass.
   - Process timeout/cancel => run timed_out/cancelled; parsed partial results may be retained but cannot make the run `completed` successfully.
   - Non-zero process exit with a valid report => retain test outcomes and mark execution diagnostics; run is failed if report has failures, otherwise execution/run is error because the runner did not complete cleanly.
