@@ -17,6 +17,7 @@ from .quality_history import QualityHistoryEntry, QualityHistoryService, Revisio
 from .findings import FindingService
 from .repair_tasks import RepairTaskService
 from .repair_operations import RepairOperationsService, RepairOperationsSummary, RepairTaskOperationalEntry
+from .quality_feedback import QualityFeedbackService, QualityFeedbackTimeline, RevisionQualityFeedback
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "FindingEvent", "FindingRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
@@ -28,4 +29,5 @@ __all__ = [
     "VerificationRunBundle", "VerificationRunService", "QualityGatePolicy", "QualityGateService",
     "QualityHistoryEntry", "QualityHistoryService", "RevisionQualityComparison", "FindingService", "RepairTaskService",
     "RepairOperationsService", "RepairOperationsSummary", "RepairTaskOperationalEntry",
+    "QualityFeedbackService", "QualityFeedbackTimeline", "RevisionQualityFeedback",
 ]

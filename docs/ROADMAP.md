@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1–P6.7 independently verified and frozen; P6.8 repair operations and quality feedback in progress.**
+**Status: P6.1–P6.8 independently verified and frozen; P6.9 revision quality feedback timeline in progress.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -201,7 +201,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.8 — Repair operations and quality feedback
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `e0e2cef97116919824c90b908f9e39caa4a1f626`.**
 
 - Provide read-only project-scoped repair workflow summaries by status, assignee, and linked Finding severity.
 - Derive elapsed age, verified lead time, active cycle time, blocked duration, and review turnaround from immutable workflow events using an explicit caller-supplied `as_of` timestamp.
@@ -209,7 +209,19 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Correlate current workflow verification decisions with persisted regression records and count Finding reopen events as recurrence signals.
 - Keep all metrics as reproducible projections over source records; do not mutate tasks, events, Findings, or quality evidence.
 
-**Acceptance:** metrics are deterministic, project-scoped, explicitly define timestamp and duration semantics, and can be independently recomputed from immutable source records.
+**Acceptance:** PASSED. Independent acceptance confirmed 298 passed, 3 opt-in integration skips, 0 failures; warnings-as-errors, compileall, real Docker (2), and real RuoYi (1) passed. Metrics are deterministic, project-scoped, read-only, and independently recomputable from immutable source records.
+
+### P6.9 — Revision quality feedback timeline
+
+**Status: implementation submitted for independent verification.**
+
+- Build a deterministic, read-only timeline using the latest quality-gate evaluation per revision for an exact policy snapshot.
+- Join current Finding status/severity and append-only reopen history to each source revision.
+- Join evidence-backed repair task workflow states and recorded regression verification decisions to their originating source revisions.
+- Validate Finding, task, fix, and verification provenance; reject incomplete event sequences and mismatched records rather than silently dropping them.
+- Keep revisions without a quality-gate evaluation out of the quality trend while retaining their underlying records unchanged.
+
+**Acceptance:** each timeline point is project- and policy-scoped, selects one deterministic latest evaluation per revision, reports current Finding/repair feedback with clearly defined historical semantics, and is a read-only projection over persisted records.
 
 ## Cross-cutting requirements
 

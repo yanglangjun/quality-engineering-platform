@@ -71,7 +71,7 @@ Planned:
 
 P4, P5.1, P5.2, and P5.3.1–P5.3.3 are frozen. P5.1 LocalProcessExecutor is for trusted commands only; deliberately detached descendants that escape its POSIX process group are outside its cleanup boundary. P5.2 cleanup has a finite daemon-observation window: an exceptionally late Docker create may outlive it, in which case cleanup reports an explicit timeout rather than claiming success. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md), [P5.1 Execution Foundation Specification](docs/development/P5_1_EXECUTION_FOUNDATION_SPECIFICATION.md), and [P5.3 Runtime Verification Specification](docs/development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
 
-P6.1–P6.7 are independently verified and frozen, including repository-level repair workflow invariant hardening at `da7fca7fe5c0778b1c51a6171abf13ee13869e64`; P6.8 repair operations and quality feedback is in progress.
+P6.1–P6.7 are independently verified and frozen, including repository-level repair workflow invariant hardening at `da7fca7fe5c0778b1c51a6171abf13ee13869e64`; P6.8 repair operations and quality feedback is independently verified and frozen at `e0e2cef97116919824c90b908f9e39caa4a1f626`; P6.9 revision quality feedback timeline is in progress.
 
 ## Quality governance
 
@@ -85,7 +85,8 @@ P6.1–P6.7 are independently verified and frozen, including repository-level re
 - P6.5 links immutable repair task records to fix commit identities and persisted regression quality-gate evaluations. Only a passed gate is a successful verification; findings remain human-resolved.
 - P6.6 adds auditable claim, progress, blocked/resumed, review, and regression-backed verification workflow events (independently verified and frozen at `7a1ffc165141c719f1a4dca83e273152d759f4ae`). Task verification does not resolve the source finding.
 - P6.7 hardens workflow invariants at the repository boundary so direct persistence calls cannot bypass required explanations for blocked work or requested changes (independently verified and frozen at `da7fca7fe5c0778b1c51a6171abf13ee13869e64`).
-- P6.8 introduces read-only, project-scoped repair operations summaries and deterministic duration/quality feedback derived from immutable workflow, Finding, fix, and regression records.
+- P6.8 introduces read-only, project-scoped repair operations summaries and deterministic duration/quality feedback derived from immutable workflow, Finding, fix, and regression records (independently verified and frozen at `e0e2cef97116919824c90b908f9e39caa4a1f626`).
+- P6.9 adds a read-only revision feedback timeline that combines the latest policy-specific quality-gate result with current Finding state, Finding reopen history, repair workflow state, and recorded regression decisions.
 
 ## Development and verification
 
