@@ -85,11 +85,11 @@ A failure location is not automatically the defect's root cause. An exception st
 ## Logical records
 
 - **VerificationRun:** project/revision, requested scope, initiator, policy, lifecycle status, timestamps, and aggregate result.
-- **TestExecution:** executor identity, command/profile, environment, attempt, process status, exit code, timing, and execution metadata.
+- **ExecutionRecord:** executor identity, command/profile, environment, attempt, process status, exit code, timing, and execution metadata.
 - **TestCaseResult:** stable test identifier, outcome (PASS/FAIL/ERROR/SKIPPED/UNKNOWN), duration, message, and source execution.
-- **QualityReport:** structured summary derived from validated execution records, parser/version, totals, and gate evaluation.
+- **TestReport:** structured summary derived from validated execution records, parser/version, totals, and gate evaluation.
 - **QualityFinding:** actionable issue/risk linked to assets, test results, and evidence, with severity and lifecycle.
-- **ExecutionArtifact:** logs, JUnit XML, attachments, and other collected files with media type, checksum, size, and retention metadata.
+- **ArtifactRecord:** logs, JUnit XML, attachments, and other collected files with media type, checksum, size, and retention metadata.
 - **DiagnosticEvidence:** normalized external or first-party runtime evidence with source, timestamps, correlation identifiers, payload reference, and provenance.
 - **AIAnalysis:** provider/model, prompt/context version, referenced evidence, structured output, validation status, and review status.
 - **RepairTask:** a later-stage structured work item linked to one or more findings, containing confirmed facts, diagnostic clues, root-cause hypotheses, fix suggestions, acceptance criteria, and lifecycle.
@@ -110,7 +110,7 @@ A zero process exit code alone does not prove every expected test ran. A missing
 
 ## Persistence and evidence
 
-Structured database records are the authoritative queryable history. Large logs, traces, and report files are stored as artifacts or external references and linked through evidence records. Reports are derived views, not the only source of truth. Persist provenance, parser/adapter version, checksums, and links to project revision, test asset, and execution.
+Structured persisted records are the authoritative queryable history. The initial single-host implementation uses versioned JSON files with atomic writes and per-record operating-system locks; a database backend may replace this repository implementation later without changing the logical record model. Large logs, traces, and report files are stored as artifacts or external references and linked through evidence records. Reports are derived views, not the only source of truth. Persist provenance, parser/adapter version, checksums, and links to project revision, test asset, and execution.
 
 External evidence must retain its original source identity and correlation fields. Ingestion must be idempotent where stable source identifiers are available, tolerate delayed/out-of-order telemetry, and avoid treating missing telemetry as proof that an event did not occur.
 
