@@ -76,7 +76,8 @@ def test_run_optimistic_concurrency_allows_exactly_one_writer(tmp_path):
     next_time = NOW + timedelta(seconds=1)
 
     def update(i):
-        candidate = replace(original, diagnostics=(f"writer-{i}",), updated_at=next_time)
+        candidate = replace(original, status="running", started_at=next_time,
+                            diagnostics=(f"writer-{i}",), updated_at=next_time)
         barrier.wait(timeout=5)
         try:
             repo.save_run(candidate, expected_updated_at=original.updated_at)
@@ -186,3 +187,13 @@ def test_report_counts_are_non_negative_and_restricted():
         TestReport("report-1", "run-1", "artifact-1", "1", {"passed": -1})
     with pytest.raises(ValueError, match="unsupported"):
         TestReport("report-1", "run-1", "artifact-1", "1", {"flaky": 1})
+
+def test_run_repository_rejects_skipping_running_state(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    queued = run()
+    repo.save_run(queued)
+    completed = replace(queued, status="completed", started_at=NOW + timedelta(seconds=1),
+                        finished_at=NOW + timedelta(seconds=2),
+                        updated_at=NOW + timedelta(seconds=2))
+    with pytest.raises(VerificationRecordConflictError, match="state transition"):
+        repo.save_run(completed, expected_updated_at=queued.updated_at)
