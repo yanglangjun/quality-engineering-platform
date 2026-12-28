@@ -114,6 +114,10 @@ def test_diff_json_can_be_saved_and_loaded_as_structured_payload(tmp_path):
     repository = JsonQualityAssetRepository(tmp_path / "assets")
     repository.save_diff(diff)
     payload = repository.load_diff_payload(diff.diff_id)
+    restored = repository.load_diff(diff.diff_id)
     assert payload["diff_id"] == diff.diff_id
     assert payload["changes"]
     assert payload["impacts"]
+    assert restored.diff_id == diff.diff_id
+    assert restored.changes == diff.changes
+    assert restored.impacts == diff.impacts
