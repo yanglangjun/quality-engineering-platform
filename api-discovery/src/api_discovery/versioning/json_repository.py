@@ -107,15 +107,21 @@ class JsonQualityAssetRepository:
         expected_content = fingerprint(sorted(asset_fingerprints.items()))
         if expected_content != manifest["content_fingerprint"]:
             raise ValueError("Snapshot content fingerprint validation failed")
+        apis = tuple(_api(item) for item in self._read_json(directory / "apis.json"))
+        relationships = tuple(_relationship(item) for item in self._read_json(directory / "relationships.json"))
+        diagnostics = tuple(_diagnostic(item) for item in self._read_json(directory / "diagnostics.json"))
+        from .snapshot_builder import QualityAssetSnapshotBuilder
+        rebuilt = QualityAssetSnapshotBuilder().build(revision, apis=apis, schemas=schemas,
+            effective_schemas=effective, relationships=relationships, diagnostics=diagnostics)
+        if rebuilt.asset_fingerprints != asset_fingerprints or rebuilt.content_fingerprint != expected_content:
+            raise ValueError("Snapshot payload integrity validation failed")
         expected_id = hashlib.sha256(
             f"{manifest['project_id']}:{revision.revision}:{expected_content}".encode("utf-8")
         ).hexdigest()
         if expected_id != snapshot_id or manifest["snapshot_id"] != snapshot_id:
             raise ValueError("Snapshot identity validation failed")
         return QualityAssetSnapshot(snapshot_id, manifest["project_id"], revision,
-            tuple(_api(item) for item in self._read_json(directory / "apis.json")), schemas, effective,
-            tuple(_relationship(item) for item in self._read_json(directory / "relationships.json")),
-            tuple(_diagnostic(item) for item in self._read_json(directory / "diagnostics.json")),
+            apis, schemas, effective, relationships, diagnostics,
             asset_fingerprints, manifest["content_fingerprint"],
             manifest["snapshot_schema_version"], datetime.fromisoformat(manifest["created_at"]))
 
@@ -151,7 +157,8 @@ class JsonQualityAssetRepository:
             after_evidence=_evidence(item.get("after_evidence")),
             details=tuple(FieldChange(**detail) for detail in item.get("details", ())),
         ) for item in payload.get("changes", ()))
-        impacts = tuple(ImpactPath(**item) for item in payload.get("impacts", ()))
+        impacts = tuple(ImpactPath(**{**item, "path": tuple(item.get("path", ())),
+            "relations": tuple(item.get("relations", ()))}) for item in payload.get("impacts", ()))
         return QualityDiff(payload["diff_id"], payload["project_id"], payload["base_snapshot_id"],
             payload["head_snapshot_id"], changes, impacts, datetime.fromisoformat(payload["created_at"]))
 
