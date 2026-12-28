@@ -26,6 +26,7 @@ def _repo(tmp_path):
         run_id=running.run_id, project_id=running.project_id, revision=running.revision,
         case_ids=running.case_ids, status="failed", created_at=running.created_at,
         started_at=running.started_at, finished_at=NOW + timedelta(seconds=2),
+        updated_at=NOW + timedelta(seconds=3),
     )
     repo.save_run(terminal, expected_updated_at=running.updated_at)
     repo.save_case_result(TestCaseResult(
