@@ -77,6 +77,7 @@ P6.1 deterministic quality gates evaluate persisted verification results against
 
 - P6.1 deterministic quality gates evaluate validated persisted run evidence and persist immutable, policy-versioned decisions.
 - P6.2 quality history and revision comparison provide read-only project/policy-scoped history, pass-rate and outcome deltas, and shared-case regression/improvement signals.
+- P6.3 finding lifecycle provides run/revision/case/evidence-linked findings with append-only actor-attributed audit events, acknowledgement, resolution, reopening, and optimistic version checks.
 
 ## Development and verification
 

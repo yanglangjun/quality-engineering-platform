@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1 deterministic quality gates independently verified and frozen; P6.2 quality history and revision comparison implemented and submitted for independent verification.**
+**Status: P6.1 and P6.2 independently verified and frozen; P6.3 finding lifecycle and audit trail implemented and submitted for independent verification.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -121,6 +121,8 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.2 — Quality history and revision comparison
 
+**Status: implemented, independently verified, and frozen at `f4ff4dfdba0a8b588612d1cf2a434bbf873c30ea`.**
+
 **Status: implementation submitted for independent verification.**
 
 - Query persisted quality-gate evaluations by project and the complete policy snapshot (ID, version, and all thresholds), preventing same-version/different-configuration history from being mixed.
@@ -130,6 +132,18 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Keep this as a read-only derived view; never mutate runs, reports, case results, or gate evaluations.
 
 **Acceptance:** history is project/policy scoped and deterministic; revision comparisons require available gate history for both revisions; case-level changes are calculated only for shared case IDs; missing history and invalid limits fail explicitly.
+
+### P6.3 — Finding lifecycle and audit trail
+
+**Status: implementation submitted for independent verification.**
+
+- Create findings linked to an immutable project revision, verification run, optional case result, and same-run evidence artifacts.
+- Maintain open, acknowledged, and resolved states with explicit reopen transitions.
+- Record every creation, detail update, acknowledgement, resolution, and reopening as an append-only, sequenced event carrying actor, timestamp, note, and a complete finding snapshot.
+- Expose a current finding projection and project/status-scoped listing from the event stream.
+- Use optimistic version checks to reject stale transitions; never edit or delete historical events.
+
+**Acceptance:** lifecycle transitions are validated; each successful change adds exactly one auditable event; stale writes and invalid transitions are rejected; finding provenance must match its run; historical events remain immutable.
 
 ## Cross-cutting requirements
 

@@ -12,7 +12,7 @@ import tempfile
 from typing import TypeVar
 
 from .models import (
-    ArtifactRecord, ExecutionRecord, QualityGateEvaluation, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, FindingEvent, QualityGateEvaluation, TestCaseResult, TestReport, VerificationRun,
     record_from_dict, record_to_dict,
 )
 
@@ -25,6 +25,7 @@ _TYPES = {
     "reports": (TestReport, "report_id"),
     "artifacts": (ArtifactRecord, "artifact_id"),
     "quality-gates": (QualityGateEvaluation, "evaluation_id"),
+    "finding-events": (FindingEvent, "event_id"),
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -96,6 +97,52 @@ class JsonVerificationRepository:
 
     def list_gate_evaluations(self, run_id: str) -> tuple[QualityGateEvaluation, ...]:
         return tuple(item for item in self._list("quality-gates") if item.run_id == run_id)
+
+
+    def append_finding_event(self, record: FindingEvent, *, expected_sequence: int) -> Path:
+        if not isinstance(record, FindingEvent):
+            raise TypeError("finding-events requires FindingEvent")
+        lock_dir = self.root / ".finding-locks"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = lock_dir / f"{record.finding_id}.json"
+        with self._lock(lock_path):
+            events = self.list_finding_events(record.finding_id)
+            current_sequence = events[-1].sequence if events else 0
+            if current_sequence != expected_sequence or record.sequence != current_sequence + 1:
+                raise VerificationRecordConflictError("finding version does not match expected sequence")
+            if not events:
+                if record.event_type != "created":
+                    raise ValueError("first finding event must be created")
+            else:
+                previous = events[-1]
+                if record.event_type == "created":
+                    raise VerificationRecordConflictError("finding already exists")
+                if (record.project_id, record.revision, record.run_id, record.case_id) != (
+                    previous.project_id, previous.revision, previous.run_id, previous.case_id
+                ):
+                    raise ValueError("finding project/revision/run/case identity is immutable")
+                transitions = {
+                    ("open", "acknowledged"): "acknowledged",
+                    ("open", "resolved"): "resolved",
+                    ("acknowledged", "resolved"): "resolved",
+                    ("resolved", "open"): "reopened",
+                }
+                expected_event = transitions.get((previous.status, record.status))
+                if record.event_type == "updated":
+                    if record.status != previous.status:
+                        raise ValueError("updated event cannot change finding status")
+                elif expected_event != record.event_type:
+                    raise ValueError("invalid finding lifecycle transition")
+            return self._save("finding-events", record)
+
+    def list_finding_events_for_project(self, project_id: str) -> tuple[FindingEvent, ...]:
+        return tuple(item for item in self._list("finding-events") if item.project_id == project_id)
+
+    def list_finding_events(self, finding_id: str) -> tuple[FindingEvent, ...]:
+        return tuple(sorted(
+            (item for item in self._list("finding-events") if item.finding_id == finding_id),
+            key=lambda item: item.sequence,
+        ))
 
     def save_artifact(self, record: ArtifactRecord) -> Path:
         self.load_run(record.run_id)

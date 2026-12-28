@@ -249,6 +249,80 @@ class QualityGateEvaluation:
         _time(self.evaluated_at, "evaluated_at")
 
 
+
+@dataclass(frozen=True, slots=True)
+class FindingEvent:
+    """Append-only lifecycle event carrying a complete finding snapshot."""
+    event_id: str
+    finding_id: str
+    sequence: int
+    event_type: str
+    actor: str
+    note: str
+    project_id: str
+    revision: str
+    run_id: str
+    case_id: str | None
+    title: str
+    description: str
+    severity: str
+    status: str
+    evidence_artifact_ids: tuple[str, ...] = ()
+    resolution: str | None = None
+    occurred_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+
+    def __post_init__(self):
+        for name in ("event_id", "finding_id", "run_id"):
+            _id(getattr(self, name), name)
+        if not isinstance(self.sequence, int) or isinstance(self.sequence, bool) or self.sequence < 1:
+            raise ValueError("finding event sequence must be a positive integer")
+        if self.event_type not in {"created", "acknowledged", "resolved", "reopened", "updated"}:
+            raise ValueError("unsupported finding event type")
+        for name in ("actor", "project_id", "revision", "title", "description"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must not be empty")
+        if not isinstance(self.note, str):
+            raise ValueError("note must be a string")
+        if self.case_id is not None:
+            _id(self.case_id, "case_id")
+        if self.severity not in {"critical", "high", "medium", "low", "info"}:
+            raise ValueError("unsupported finding severity")
+        if self.status not in {"open", "acknowledged", "resolved"}:
+            raise ValueError("unsupported finding status")
+        if self.event_type == "created" and (self.sequence != 1 or self.status != "open"):
+            raise ValueError("created event must be sequence 1 with open status")
+        if self.status == "resolved" and (not isinstance(self.resolution, str) or not self.resolution.strip()):
+            raise ValueError("resolved finding requires a resolution")
+        if self.status != "resolved" and self.resolution is not None:
+            raise ValueError("only resolved findings may carry a resolution")
+        object.__setattr__(self, "evidence_artifact_ids", _strings(self.evidence_artifact_ids, "evidence_artifact_ids"))
+        for artifact_id in self.evidence_artifact_ids:
+            _id(artifact_id, "evidence_artifact_id")
+        _time(self.occurred_at, "occurred_at")
+
+
+@dataclass(frozen=True, slots=True)
+class FindingRecord:
+    """Current read model projected from the latest append-only finding event."""
+    finding_id: str
+    project_id: str
+    revision: str
+    run_id: str
+    case_id: str | None
+    title: str
+    description: str
+    severity: str
+    status: str
+    evidence_artifact_ids: tuple[str, ...]
+    resolution: str | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    created_by: str
+    updated_by: str
+
+
 @dataclass(frozen=True, slots=True)
 class ArtifactRecord:
     """Metadata for a bounded run-scoped artifact stored beneath an artifact root."""
@@ -294,12 +368,14 @@ def record_to_dict(record: Any) -> dict[str, Any]:
 
 def record_from_dict(record_type: type, data: dict[str, Any]):
     values = dict(data)
-    for key in ("created_at", "updated_at", "started_at", "finished_at", "parsed_at", "evaluated_at"):
+    for key in ("created_at", "updated_at", "started_at", "finished_at", "parsed_at", "evaluated_at", "occurred_at"):
         if values.get(key) is not None:
             values[key] = datetime.fromisoformat(values[key])
-    for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics", "reasons"):
+    for key in ("case_ids", "diagnostics", "command", "artifact_ids", "suite_diagnostics", "reasons", "evidence_artifact_ids"):
         if key in values and not isinstance(values[key], (str, bytes)):
             values[key] = tuple(values[key])
+    if record_type is FindingEvent:
+        values["evidence_artifact_ids"] = tuple(values.get("evidence_artifact_ids", ()))
     if record_type is ExecutionRecord:
         values["process_status"] = ExecutionStatus(values["process_status"])
     return record_type(**values)
