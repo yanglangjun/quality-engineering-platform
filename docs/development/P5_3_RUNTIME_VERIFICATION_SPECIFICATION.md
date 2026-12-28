@@ -12,7 +12,7 @@ P5.3 connects approved P4 test assets to the platform-owned execution engine. A 
 
 The platform—not an external CI system, AI agent, or Markdown report—owns execution dispatch, result interpretation, and the formal record.
 
-A process exit code is not a test outcome. Only a validated machine-readable test report can establish per-case PASS, FAIL, ERROR, or SKIPPED. Missing or invalid reports must never be interpreted as success.
+A process exit code is not a test outcome. Only a validated machine-readable test report can establish per-case `passed`, `failed`, `error`, or `skipped` outcomes. Missing or invalid reports must never be interpreted as success.
 
 ## 2. Increment boundaries
 
@@ -46,10 +46,10 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Reconcile process status and report status without conflating them:
   - Valid report with one or more failures => run completed with failed test outcomes, even if process exit code is zero.
   - Valid all-pass report and successful process => completed/pass.
-  - Process timeout/cancel => run timed_out/cancelled; parsed partial results may be retained but cannot make the run pass.
+  - Process timeout/cancel => run timed_out/cancelled; parsed partial results may be retained but cannot make the run `completed` successfully.
   - Non-zero process exit with a valid report => retain test outcomes and mark execution diagnostics; run is failed if report has failures, otherwise execution/run is error because the runner did not complete cleanly.
-  - Missing, oversized, malformed, or inconsistent report => execution/run error or unknown; never pass.
-- SKIPPED is not PASS. UNKNOWN is not silently counted as passed.
+  - Missing, oversized, malformed, or inconsistent report => execution/run error or unknown; never produce a `passed` outcome.
+- `skipped` is not `passed`. `unknown` is not silently counted as `passed`.
 
 ### P5.3.4 — End-to-end RuoYi runtime verification
 - Confirm the available RuoYi fixture can be started reproducibly and document its required services/profile without committing credentials.
@@ -121,9 +121,9 @@ Interfaces must be deterministic and testable. Executor injection keeps the run 
 - Existing P4, P5.1, and P5.2 tests remain green.
 - P5.3.1 repositories safely persist and reload all domain records, reject corrupted/unsupported records and path escapes, and demonstrate thread/process contention behavior.
 - P5.3.2 converts approved declarative cases to a controlled runner manifest and rejects unsupported steps, unsafe URLs, invalid assertions, and secret leakage.
-- P5.3.3 adversarial JUnit fixtures prove DTD/XXE/entity expansion, oversized/deep XML, duplicate identities, missing cases, malformed XML, suite errors, and inconsistent counts cannot create false PASS outcomes.
+- P5.3.3 adversarial JUnit fixtures prove DTD/XXE/entity expansion, oversized/deep XML, duplicate identities, missing cases, malformed XML, suite errors, and inconsistent counts cannot create false `passed` outcomes.
 - P5.3.4 runs a real RuoYi HTTP smoke suite through DockerExecutor, parses its actual JUnit XML, and retrieves persisted results/artifacts. At least one passing and one failing assertion are demonstrated.
-- A process exit code alone never creates a TestCaseResult PASS.
+- A process exit code alone never creates a `TestCaseResult(passed)` outcome.
 - AI output, Markdown imports, and external CI reports cannot bypass platform parsing and persistence.
 
 ## 8. Explicit non-goals
