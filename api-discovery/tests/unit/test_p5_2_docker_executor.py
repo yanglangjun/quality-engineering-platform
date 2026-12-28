@@ -258,3 +258,27 @@ def test_container_environment_key_rejects_newline_injection(tmp_path):
     assert result.status is ExecutionStatus.ERROR
     assert result.error_type == "ValueError"
     assert process.requests == []
+
+def test_delayed_daemon_container_creation_is_reconciled_after_cli_timeout(tmp_path):
+    class DelayedCreateProcess(FakeProcessExecutor):
+        def __init__(self):
+            super().__init__([_result("run-123", ExecutionStatus.TIMED_OUT)])
+            self.inspect_count = 0
+
+        def execute(self, request, *, cancel_event=None):
+            command = request.command
+            if len(command) >= 4 and command[1:3] == ("container", "inspect"):
+                self.inspect_count += 1
+                if self.inspect_count < 3:
+                    self.requests.append((request, cancel_event))
+                    return _result(request.execution_id, ExecutionStatus.FAILED, exit_code=1, stderr="No such container")
+            return super().execute(request, cancel_event=cancel_event)
+
+    process = DelayedCreateProcess()
+    config = _config(tmp_path, cleanup_timeout_seconds=1.5)
+    executor = DockerExecutor(config, process_executor=process)
+    result = executor.execute(_request(tmp_path, timeout_seconds=0.1))
+    assert result.status is ExecutionStatus.TIMED_OUT
+    assert result.error_type is None
+    assert process.inspect_count >= 4
+    assert process.removed
