@@ -78,7 +78,7 @@ class VerificationDispatchService:
         self._output_limit = output_limit_bytes
         self._network_targets = dict(network_targets or {})
         hostname_pattern = re.compile(
-            r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*"
+            r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*"
         )
         for alias, container_id in self._network_targets.items():
             if not isinstance(alias, str) or not hostname_pattern.fullmatch(alias):
