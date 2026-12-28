@@ -113,6 +113,14 @@ def test_schema_diagnostic_rejects_unknown_severity():
         SchemaDiagnostic("unknown", "Unknown issue", severity="fatal")
 
 
+def test_object_schema_rejects_duplicate_field_names():
+    with pytest.raises(ValueError, match="unique"):
+        ObjectSchema(
+            name="Duplicate",
+            fields=(FieldSchema("id", "long"), FieldSchema("id", "string")),
+        )
+
+
 def test_field_schema_rejects_conflicting_json_access_modes():
     with pytest.raises(ValueError, match="both"):
         FieldSchema("secret", "string", read_only=True, write_only=True)
