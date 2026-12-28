@@ -261,3 +261,26 @@ def test_case_result_duration_must_be_finite_non_boolean_number(bad):
 def test_execution_exit_code_must_be_integer_not_boolean(bad):
     with pytest.raises(ValueError, match="exit_code"):
         execution(exit_code=bad)
+
+
+def test_concurrent_case_result_writers_allow_exactly_one(tmp_path):
+    repo = JsonVerificationRepository(tmp_path)
+    repo.save_run(run())
+    barrier = Barrier(16)
+
+    def write(i):
+        candidate = TestCaseResult(f"result-{i}", "run-1", "case-1", "passed")
+        barrier.wait(timeout=5)
+        try:
+            repo.save_case_result(candidate)
+            return "saved"
+        except VerificationRecordConflictError:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        outcomes = list(pool.map(write, range(16)))
+    assert outcomes.count("saved") == 1
+    assert outcomes.count("conflict") == 15
+    persisted = repo.list_case_results("run-1")
+    assert len(persisted) == 1
+    assert persisted[0].case_id == "case-1"
