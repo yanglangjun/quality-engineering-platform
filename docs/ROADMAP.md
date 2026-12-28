@@ -64,10 +64,10 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P5 — Platform-managed verification execution
 
-**Status: in progress — P5.1 specification committed; implementation next.**
+**Status: P5.1 implementation committed; independent read-only verification pending.**
 
 - Verification run/task lifecycle and execution plan.
-- P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor.
+- P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
 - P5.2: Docker-isolated execution, bounded resources, workspace/mount policy, and cleanup.
 - P5.3: connect approved test assets to executable profiles; run real HTTP/API tests; parse JUnit XML; persist run, execution, case-result, report, and artifact records.
 - Executor contract; CI-triggered and AI-assisted integrations may be added through adapters.
@@ -114,7 +114,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 - P0 discovery, P1 relationships, and P2 versioning/diff are implemented and frozen.
 - P4 test asset management is implemented, independently verified (68/68 tests), and frozen at `fd2bea29110b039d06694151156e9987955646f1`.
-- P5.1 execution foundation specification is committed; implementation is the active workstream.
+- P5.1 specification and initial implementation are committed; independent read-only verification is the current gate.
 - P3 AI workflows remain planned. P5 is underway with a single-host local/Docker execution model, not a distributed runtime fleet.
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
