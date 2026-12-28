@@ -190,6 +190,56 @@ def test_dispatch_rejects_workspace_run_directory_symlink(tmp_path):
 
 
 
+def test_dispatch_rejects_preexisting_junit_symlink_before_execution(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+    run_dir = workspace / ".workspace/verification-workloads/run-report-link"
+    run_dir.mkdir(parents=True)
+    external = tmp_path / "external.txt"
+    external.write_text("DO NOT OVERWRITE")
+    (run_dir / "junit.xml").symlink_to(external)
+
+    try:
+        service.dispatch(
+            run_id="run-report-link", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "report path" in str(exc)
+    else:
+        raise AssertionError("expected pre-existing JUnit symlink to be rejected")
+
+    assert executor.request is None
+    assert records.list_runs("project-1") == ()
+    assert external.read_text() == "DO NOT OVERWRITE"
+    assert records.list_artifacts("run-report-link") == ()
+
+
+def test_dispatch_rejects_preexisting_junit_fifo_before_execution(tmp_path):
+    import os
+
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+    run_dir = workspace / ".workspace/verification-workloads/run-report-fifo"
+    run_dir.mkdir(parents=True)
+    os.mkfifo(run_dir / "junit.xml")
+
+    try:
+        service.dispatch(
+            run_id="run-report-fifo", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "report path" in str(exc)
+    else:
+        raise AssertionError("expected pre-existing JUnit FIFO to be rejected")
+
+    assert executor.request is None
+    assert records.list_runs("project-1") == ()
+
+
 def test_dispatch_redacts_secret_from_executor_error_message(tmp_path):
     secret = "error-secret-value"
 
