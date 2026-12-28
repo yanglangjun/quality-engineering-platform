@@ -148,15 +148,36 @@ class JavaSchemaRelationshipDiscovery:
         for candidate in apis:
             for item in candidate.evidence:
                 try:
-                    location = Path(item.location)
-                    relative = location.resolve().relative_to(root).as_posix() if location.is_absolute() else location.as_posix()
+                    # Scanner evidence may contain a relative path rooted at the
+                    # caller's working directory. Normalize both absolute and
+                    # relative locations against the same resolved project root.
+                    relative = Path(item.location).resolve().relative_to(root).as_posix()
                 except (ValueError, OSError):
                     continue
                 key = (relative, item.line_start, candidate.operation.name)
                 api_by_source_method.setdefault(key, []).append(candidate)
-        for path in sorted(Path(project_root).rglob("*.java")):
-            if any(part in {".git", "target", "build", ".idea"} for part in path.parts):
-                continue
+        java_paths = [
+            path for path in sorted(root.rglob("*.java"))
+            if not any(part in {".git", "target", "build", ".idea"} for part in path.parts)
+        ]
+        # Legacy/manually-created ApiAssets may not carry source Evidence. Permit
+        # a conservative fallback only when the controller+method declaration
+        # is unique in the project; never guess across overloads or packages.
+        declaration_counts = {}
+        for candidate_path in java_paths:
+            candidate_source = self.parser.parse_file(candidate_path)
+            for candidate_class in descendants(candidate_source.root, "class_declaration"):
+                class_name = candidate_class.child_by_field_name("name")
+                body = candidate_class.child_by_field_name("body")
+                if class_name is None or body is None:
+                    continue
+                for candidate_method in (n for n in body.named_children if n.type == "method_declaration"):
+                    method_name = candidate_method.child_by_field_name("name")
+                    if method_name is not None:
+                        key = (candidate_source.text(class_name), candidate_source.text(method_name))
+                        declaration_counts[key] = declaration_counts.get(key, 0) + 1
+
+        for path in java_paths:
             source = self.parser.parse_file(path)
             package, imports = _imports(source)
             for cls in descendants(source.root, "class_declaration"):
@@ -172,7 +193,14 @@ class JavaSchemaRelationshipDiscovery:
                     if mn is None:
                         continue
                     relative_path = path.resolve().relative_to(root).as_posix()
-                    candidates = api_by_source_method.get((relative_path, source.line(method), source.text(mn)), [])
+                    method_name = source.text(mn)
+                    candidates = api_by_source_method.get((relative_path, source.line(method), method_name), [])
+                    if not candidates and declaration_counts.get((controller, method_name)) == 1:
+                        candidates = [
+                            api for api in apis
+                            if not api.evidence and api.operation.controller == controller
+                            and api.operation.name == method_name
+                        ]
                     if not candidates:
                         continue
                     # Multiple route assets may legitimately point to this exact declaration.
