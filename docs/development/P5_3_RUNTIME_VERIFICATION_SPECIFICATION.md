@@ -69,12 +69,13 @@ P5.3 is delivered in independently verifiable vertical slices:
 - `skipped` is not `passed`. `unknown` is not silently counted as `passed`.
 
 ### P5.3.4 — End-to-end RuoYi runtime verification
-**Status: next implementation increment; P5.3.1–P5.3.3 are frozen.**
-- Confirm the available RuoYi fixture can be started reproducibly and document its required services/profile without committing credentials.
-- Provide a small approved smoke suite with real HTTP requests and deterministic assertions.
-- Start the fixture using a documented local profile or isolated Docker environment; do not assume the source-only scanner fixture is already a running service.
-- Create a run through the platform API/library entry point, execute it via DockerExecutor, parse JUnit XML, and retrieve persisted structured records and artifacts.
-- Validate success, assertion failure, server error, timeout/cancellation, missing report, malformed report, and cleanup failure paths.
+**Status: in progress; P5.3.1–P5.3.3 remain frozen.**
+- Added `VerificationRunService` as the library entry point to dispatch an approved run, reconcile its JUnit artifact, and retrieve the complete persisted run bundle.
+- Added integrity-checked artifact retrieval (regular-file, symlink/path containment, size, and SHA-256 validation).
+- Dispatch now leaves every process outcome open for reconciliation. This is required because a non-zero pytest exit can represent real assertion failures, while timeout/cancellation may still produce partial JUnit; only reconciliation owns terminal run-state transitions.
+- Added orchestration tests for pass, assertion failure, missing/malformed JUnit, timeout, cancellation, persisted bundle retrieval, and artifact tampering.
+- Remaining acceptance work: identify and reproducibly start the actual RuoYi fixture; add approved smoke cases for a successful endpoint and an expected failure; run the full flow through a real DockerExecutor and controlled network target; verify server-error and cleanup-failure paths; independently verify the final commit.
+- Do not treat test doubles or a generic HTTP fixture as proof of the required real RuoYi runtime acceptance.
 
 ## 3. Domain model
 
