@@ -92,7 +92,8 @@ class QualityDiffEngine:
             for field in view.fields:
                 put(f"effective-field:{project}:{view.schema_ref}:{field.name}", "effective_field", field, field)
         for relation in snapshot.relationships:
-            put(f"relationship:{relation.source_ref}:{relation.relation}:{relation.target_ref}",
+            context = next((item.symbol for item in relation.evidence if item.symbol), "")
+            put(f"relationship:{relation.source_ref}:{relation.relation}:{relation.target_ref}:{context}",
                 "relationship", relation, relation)
         for index, diagnostic in enumerate(sorted(snapshot.diagnostics, key=lambda item: (item.code, item.subject or "", item.message))):
             put(f"diagnostic:{index}:{diagnostic.code}:{diagnostic.subject or ''}", "diagnostic", diagnostic, diagnostic)
