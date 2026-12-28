@@ -128,7 +128,7 @@ class JsonVerificationRepository:
             if os.name == "nt":
                 import msvcrt
                 if os.fstat(fd).st_size == 0:
-                    os.write(fd, b"\\0")
+                    os.write(fd, b"\0")
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
             else:
@@ -175,7 +175,7 @@ class JsonVerificationRepository:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as stream:
                     json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
-                    stream.write("\\n")
+                    stream.write("\n")
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary, path)
