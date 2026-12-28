@@ -122,3 +122,18 @@ def test_review_interval_is_measured_from_immutable_events(tmp_path):
     assert summary.tasks[0].lead_time_seconds is None
     assert summary.tasks[0].status == "in_review"
     assert repo.list_repair_task_events("ops-task")[-1] == review
+
+
+
+def test_summary_uses_current_finding_severity_and_reopen_history(tmp_path):
+    repo, _ = make_task(tmp_path)
+    findings = FindingService(repo)
+    findings.update_details("ops-task-finding", actor="qa", severity="critical")
+    findings.resolve("ops-task-finding", actor="qa", resolution="Confirmed fixed")
+    findings.reopen("ops-task-finding", actor="qa", note="Regression observed")
+    summary = RepairOperationsService(repo).summary(
+        "ops-project", as_of=BASE + timedelta(days=1),
+    )
+    entry = summary.tasks[0]
+    assert entry.severity == "critical"
+    assert entry.finding_reopen_count == 1

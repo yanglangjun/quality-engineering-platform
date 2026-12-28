@@ -121,7 +121,7 @@ class RepairOperationsService:
             events = tuple(sorted(events_by_task[task.task_id], key=lambda item: item.sequence))
             if not events:
                 raise ValueError(f"repair task workflow is missing: {task.task_id}")
-            if any(item.project_id != project_id for item in (task,)):
+            if task.project_id != project_id:
                 raise ValueError("repair task project scope mismatch")
             age, lead, active, blocked, review = self._durations(events, as_of)
             first, last = events[0], events[-1]
@@ -129,12 +129,18 @@ class RepairOperationsService:
                 raise ValueError(f"repair task workflow is invalid: {task.task_id}")
             if any(right.sequence != left.sequence + 1 for left, right in zip(events, events[1:])):
                 raise ValueError(f"repair task workflow sequence is incomplete: {task.task_id}")
+            source_finding_events = findings.get(task.finding_id, ())
+            if not source_finding_events:
+                raise ValueError(f"source finding is missing from project: {task.finding_id}")
+            latest_finding = max(source_finding_events, key=lambda item: item.sequence)
+            if latest_finding.project_id != project_id:
+                raise ValueError("source finding project scope mismatch")
             verification = verifications.get(last.verification_id) if last.verification_id else None
-            recurrence = sum(1 for item in findings.get(task.finding_id, ()) if item.event_type == "reopened")
+            recurrence = sum(1 for item in source_finding_events if item.event_type == "reopened")
             stale = as_of - last.occurred_at >= stale_after
             entries.append(RepairTaskOperationalEntry(
                 task_id=task.task_id, finding_id=task.finding_id, title=task.title,
-                severity=task.severity, status=last.status, assignee=last.assignee,
+                severity=latest_finding.severity, status=last.status, assignee=last.assignee,
                 progress_percent=last.progress_percent, workflow_version=last.sequence,
                 created_at=first.occurred_at, updated_at=last.occurred_at,
                 age_seconds=age, lead_time_seconds=lead, active_cycle_seconds=active,
