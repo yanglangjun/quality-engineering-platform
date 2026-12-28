@@ -147,6 +147,13 @@ def test_builder_rejects_json_paths_outside_runner_subset(target):
             cases=(case,), policy=_policy())
 
 
+def test_builder_accepts_bare_root_json_path():
+    case = _case(assertions=(TestAssertion("root", "$", "exists", None),))
+    manifest = HttpWorkloadBuilder().build(run_id="run-1", project_id="ruoyi", revision="r1",
+        cases=(case,), policy=_policy())
+    assert manifest["cases"][0]["assertions"][0]["target"] == "$"
+
+
 def test_builder_accepts_request_body_above_64k_when_policy_allows_it():
     body = {"payload": "x" * 100_000}
     case = _case(steps=(TestStep("step-1", "http_request", "large",
