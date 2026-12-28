@@ -107,7 +107,7 @@ class DockerExecutor:
             "--workdir", workdir,
         ]
         for key, value in sorted(request.environment.items()):
-            argv.extend(["--env", f"{key}={value}"])
+            argv.extend(["--env", key])
         argv.extend([c.image, *request.command])
         return tuple(argv)
 
@@ -130,7 +130,7 @@ class DockerExecutor:
                 execution_id=request.execution_id, command=argv,
                 working_directory=str(self._workspace_root),
                 timeout_seconds=request.timeout_seconds,
-                environment={}, project_id=request.project_id,
+                environment={**self._config.docker_environment, **dict(request.environment)}, project_id=request.project_id,
                 revision=request.revision, output_limit_bytes=request.output_limit_bytes,
             ),
             cancel_event=cancel_event,
