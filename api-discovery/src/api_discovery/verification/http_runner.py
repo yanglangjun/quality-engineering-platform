@@ -1,0 +1,125 @@
+"""Fixed pytest runner for P5.3.2 HTTP workload manifests.
+
+The manifest is data, not executable Python. This runner intentionally uses only
+the Python standard library for HTTP and JSON-path subset evaluation.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import urllib.error
+import urllib.request
+
+import pytest
+
+
+MANIFEST = Path(os.environ["QE_MANIFEST_PATH"])
+REPORT = os.environ["QE_JUNIT_PATH"]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _json_path(value, path):
+    if path == "$":
+        return value
+    current = value
+    tokens = re.findall(r"\.([A-Za-z0-9_]+)|\[(\d+)\]", path[1:])
+    consumed = "".join(("." + a if a else "[" + b + "]") for a, b in tokens)
+    if consumed != path[1:]:
+        raise AssertionError("unsupported JSON path syntax")
+    for key, index in tokens:
+        if key:
+            if not isinstance(current, dict) or key not in current:
+                raise KeyError(key)
+            current = current[key]
+        else:
+            if not isinstance(current, list) or int(index) >= len(current):
+                raise IndexError(index)
+            current = current[int(index)]
+    return current
+
+
+def _actual(response, target):
+    if target == "status_code":
+        return response["status"]
+    if target == "response_text":
+        return response["text"]
+    if target.startswith("header:"):
+        return response["headers"].get(target[7:].lower())
+    if target.startswith("json:"):
+        if response["json_error"]:
+            raise AssertionError("response is not valid JSON")
+        return _json_path(response["json"], target[5:])
+    raise AssertionError("unsupported assertion target")
+
+
+def _assert(actual, operator, expected, message):
+    if operator == "equals": ok = actual == expected
+    elif operator == "not_equals": ok = actual != expected
+    elif operator == "contains": ok = expected in actual
+    elif operator == "not_contains": ok = expected not in actual
+    elif operator == "exists": ok = actual is not None
+    elif operator == "not_exists": ok = actual is None
+    elif operator == "greater_than": ok = actual > expected
+    elif operator == "greater_than_or_equal": ok = actual >= expected
+    elif operator == "less_than": ok = actual < expected
+    elif operator == "less_than_or_equal": ok = actual <= expected
+    elif operator == "is_true": ok = actual is True
+    elif operator == "is_false": ok = actual is False
+    else: raise AssertionError("unsupported assertion operator")
+    assert ok, f"{message}: actual={actual!r}, operator={operator}, expected={expected!r}"
+
+
+def _request(step, manifest):
+    headers = {}
+    for name, value in step["headers"].items():
+        if isinstance(value, dict) and set(value) == {"secret_env"}:
+            secret_name = value["secret_env"]
+            if secret_name not in os.environ:
+                raise AssertionError(f"required secret environment variable is missing: {secret_name}")
+            value = os.environ[secret_name]
+        headers[name] = value
+    body = step["json"]
+    data = None if body is None else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if data is not None and len(data) > 1_048_576:
+        raise AssertionError("request body exceeds runner limit")
+    request = urllib.request.Request(step["url"], data=data, headers=headers, method=step["method"])
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        response = opener.open(request, timeout=step["timeout_seconds"])
+    except urllib.error.HTTPError as exc:
+        response = exc
+    with response:
+        raw = response.read(manifest["max_response_bytes"] + 1)
+        if len(raw) > manifest["max_response_bytes"]:
+            raise AssertionError("response body exceeds configured limit")
+        text = raw.decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(text)
+            json_error = False
+        except (ValueError, TypeError):
+            parsed, json_error = None, True
+        return {
+            "status": response.status,
+            "headers": {k.lower(): v for k, v in response.headers.items()},
+            "text": text, "json": parsed, "json_error": json_error,
+        }
+
+
+with MANIFEST.open("r", encoding="utf-8") as stream:
+    _manifest = json.load(stream)
+if _manifest.get("format_version") != 1:
+    raise RuntimeError("unsupported workload manifest format")
+
+
+@pytest.mark.parametrize("case", _manifest["cases"], ids=lambda case: case["test_id"])
+def test_http_case(case):
+    response = _request(case["steps"][0], _manifest)
+    for assertion in case["assertions"]:
+        actual = _actual(response, assertion["target"])
+        _assert(actual, assertion["operator"], assertion["expected"], assertion["message"])
