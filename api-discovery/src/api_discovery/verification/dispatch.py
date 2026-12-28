@@ -133,6 +133,16 @@ class VerificationDispatchService:
             run_id=run_id, project_id=project_id, revision=revision,
             cases=cases, policy=policy,
         )
+        secret_names = self._secret_names(manifest)
+        resolved_secrets: dict[str, str] = {}
+        if secret_names and self._secret_resolver is None:
+            raise ValueError("the workload references secrets but no secret resolver is configured")
+        for name in secret_names:
+            value = self._secret_resolver(name)  # type: ignore[misc]
+            if not isinstance(value, str) or "\n" in value or "\r" in value or "\x00" in value:
+                raise ValueError(f"secret resolver returned an invalid value for {name}")
+            resolved_secrets[name] = value
+
         now = datetime.now(timezone.utc)
         run = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
@@ -154,19 +164,12 @@ class VerificationDispatchService:
         # The artifact copy is retained for audit; the workspace copy is the runner input.
         self._write_artifact(run_id, "manifest", "manifest.json", manifest_bytes, "application/json")
 
-        secret_names = self._secret_names(manifest)
-        if secret_names and self._secret_resolver is None:
-            raise ValueError("the workload references secrets but no secret resolver is configured")
         environment = {
             "QE_MANIFEST_PATH": f"/workspace/.workspace/verification-workloads/{run_id}/manifest.json",
             "QE_JUNIT_PATH": f"/workspace/.workspace/verification-workloads/{run_id}/junit.xml",
             "PYTHONPATH": "/workspace/api-discovery/src",
         }
-        for name in secret_names:
-            value = self._secret_resolver(name)  # type: ignore[misc]
-            if not isinstance(value, str) or "\n" in value or "\r" in value or "\x00" in value:
-                raise ValueError(f"secret resolver returned an invalid value for {name}")
-            environment[name] = value
+        environment.update(resolved_secrets)
 
         execution_id = f"{run_id}-execution"
         command = (
@@ -196,7 +199,10 @@ class VerificationDispatchService:
             finished_at=result.finished_at, duration_seconds=result.duration_seconds,
             exit_code=result.exit_code, stdout=redacted_stdout, stderr=redacted_stderr,
             stdout_truncated=result.stdout_truncated, stderr_truncated=result.stderr_truncated,
-            error_type=result.error_type, error_message=result.error_message,
+            error_type=result.error_type,
+            error_message=(result.error_message or "") if not resolved_secrets else self._redact(
+                result.error_message or "", resolved_secrets.values()
+            ),
         )
         self._records.save_execution(record)
         artifacts = [
@@ -206,6 +212,9 @@ class VerificationDispatchService:
         report_path = self._workspace / ".workspace" / "verification-workloads" / run_id / "junit.xml"
         if report_path.is_file():
             report_bytes = report_path.read_bytes()
+            for secret in resolved_secrets.values():
+                if secret:
+                    report_bytes = report_bytes.replace(secret.encode("utf-8"), b"[REDACTED]")
             if len(report_bytes) <= 16 * 1024 * 1024:
                 artifacts.append(self._write_artifact(
                     run_id, "junit", "junit.xml", report_bytes,
