@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import uuid
 from threading import Event
 from typing import Callable, Mapping
@@ -247,13 +248,25 @@ class VerificationDispatchService:
                 redacted_stderr = redacted_stderr.replace(secret, "[REDACTED]")
         report_path = self._workspace_report_path(run_id)
         report_bytes = None
-        if report_path.is_file():
-            candidate = report_path.read_bytes()
-            if len(candidate) <= 16 * 1024 * 1024:
-                report_bytes = candidate
-                for secret in resolved_secrets.values():
-                    if secret:
-                        report_bytes = report_bytes.replace(secret.encode("utf-8"), b"[REDACTED]")
+        if report_path.exists():
+            if report_path.is_symlink():
+                raise ValueError("workspace report path must not be a symlink")
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            report_fd = os.open(report_path, flags)
+            try:
+                metadata = os.fstat(report_fd)
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise ValueError("workspace report must be a regular file")
+                if metadata.st_size <= 16 * 1024 * 1024:
+                    with os.fdopen(report_fd, "rb", closefd=False) as stream:
+                        candidate = stream.read(16 * 1024 * 1024 + 1)
+                    if len(candidate) <= 16 * 1024 * 1024:
+                        report_bytes = candidate
+                        for secret in resolved_secrets.values():
+                            if secret:
+                                report_bytes = report_bytes.replace(secret.encode("utf-8"), b"[REDACTED]")
+            finally:
+                os.close(report_fd)
         artifact_kinds = ["manifest", "stdout", "stderr"]
         if report_bytes is not None:
             artifact_kinds.append("junit")
