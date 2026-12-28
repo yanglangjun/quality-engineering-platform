@@ -1,0 +1,239 @@
+"""Platform-owned dispatch for the fixed P5.3.2 HTTP runner.
+
+This service never executes commands supplied by TestCase assets. It creates the
+runner argv, manifest/report locations, and environment on the platform side.
+A successful process remains a running VerificationRun until the JUnit parser
+(P5.3.3) reconciles case outcomes and closes the run.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import uuid
+from threading import Event
+from typing import Callable, Mapping
+
+from api_discovery.execution.executor import Executor
+from api_discovery.execution.models import ExecutionRequest, ExecutionResult, ExecutionStatus
+from api_discovery.test_assets.repository import JsonTestAssetRepository
+from .http_workload import HttpWorkloadBuilder, HttpWorkloadPolicy, render_manifest
+from .models import ArtifactRecord, ExecutionRecord, VerificationRun
+from .repository import JsonVerificationRepository
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchResult:
+    run: VerificationRun
+    execution: ExecutionRecord
+    artifacts: tuple[ArtifactRecord, ...]
+
+
+class VerificationDispatchService:
+    """Dispatch approved HTTP cases through an injected P5 Executor.
+
+    `workspace_root` must be the host path mounted as /workspace by DockerExecutor.
+    The configured image must contain Python and pytest. No host execution fallback
+    is attempted when the injected executor fails.
+    """
+
+    def __init__(
+        self,
+        *,
+        executor: Executor,
+        executor_kind: str,
+        test_assets: JsonTestAssetRepository,
+        verification_records: JsonVerificationRepository,
+        workspace_root: Path | str,
+        artifact_root: Path | str,
+        runner_image: str,
+        builder: HttpWorkloadBuilder | None = None,
+        secret_resolver: Callable[[str], str] | None = None,
+        timeout_seconds: float = 300.0,
+        output_limit_bytes: int = 1_048_576,
+    ) -> None:
+        if not executor_kind or not executor_kind.strip():
+            raise ValueError("executor_kind must not be empty")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}", runner_image):
+            raise ValueError("runner_image must be a valid image reference")
+        if not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        if not isinstance(output_limit_bytes, int) or isinstance(output_limit_bytes, bool) or output_limit_bytes < 0:
+            raise ValueError("output_limit_bytes must be non-negative")
+        self._executor = executor
+        self._executor_kind = executor_kind
+        self._assets = test_assets
+        self._records = verification_records
+        self._workspace = Path(workspace_root).resolve(strict=True)
+        if not self._workspace.is_dir():
+            raise NotADirectoryError(str(self._workspace))
+        self._artifact_root = Path(artifact_root).resolve()
+        self._artifact_root.mkdir(parents=True, exist_ok=True)
+        self._builder = builder or HttpWorkloadBuilder()
+        self._secret_resolver = secret_resolver
+        self._timeout = float(timeout_seconds)
+        self._output_limit = output_limit_bytes
+        self._runner_image = runner_image
+
+    @staticmethod
+    def _secret_names(manifest: Mapping) -> tuple[str, ...]:
+        names: set[str] = set()
+        for case in manifest["cases"]:
+            for step in case["steps"]:
+                for value in step["headers"].values():
+                    if isinstance(value, dict) and set(value) == {"secret_env"}:
+                        names.add(value["secret_env"])
+        return tuple(sorted(names))
+
+    def _write_artifact(self, run_id: str, kind: str, filename: str,
+                        data: bytes, media_type: str, execution_id: str | None = None) -> ArtifactRecord:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", filename):
+            raise ValueError("unsafe artifact filename")
+        directory = self._artifact_root / run_id
+        directory.mkdir(parents=True, exist_ok=True)
+        root = self._artifact_root.resolve()
+        target = (directory / filename).resolve()
+        if target.parent != directory.resolve() or root not in target.parents:
+            raise ValueError("artifact path escapes configured artifact root")
+        temporary = target.with_name("." + target.name + "." + uuid.uuid4().hex + ".tmp")
+        try:
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+        artifact = ArtifactRecord(
+            artifact_id=f"{run_id}-{kind}", run_id=run_id,
+            execution_id=execution_id, kind=kind,
+            relative_path=f"{run_id}/{filename}", media_type=media_type,
+            size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+        )
+        self._records.save_artifact(artifact)
+        return artifact
+
+    def dispatch(
+        self, *, run_id: str, project_id: str, revision: str,
+        case_ids: tuple[str, ...], policy: HttpWorkloadPolicy,
+        cancel_event: Event | None = None,
+    ) -> DispatchResult:
+        if not case_ids or len(case_ids) != len(set(case_ids)):
+            raise ValueError("case_ids must be a non-empty unique sequence")
+        cases = tuple(self._assets.load_case(case_id) for case_id in case_ids)
+        manifest = self._builder.build(
+            run_id=run_id, project_id=project_id, revision=revision,
+            cases=cases, policy=policy,
+        )
+        now = datetime.now(timezone.utc)
+        run = VerificationRun(
+            run_id=run_id, project_id=project_id, revision=revision,
+            case_ids=tuple(case_ids), status="queued", created_at=now,
+        )
+        self._records.save_run(run)
+        started = datetime.now(timezone.utc)
+        running = VerificationRun(
+            run_id=run_id, project_id=project_id, revision=revision,
+            case_ids=tuple(case_ids), status="running", created_at=now,
+            started_at=started, updated_at=started,
+        )
+        self._records.save_run(running, expected_updated_at=run.updated_at)
+
+        manifest_bytes = render_manifest(manifest).encode("utf-8")
+        manifest_path = self._workspace / ".workspace" / "verification-workloads" / run_id / "manifest.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_bytes(manifest_bytes)
+        # The artifact copy is retained for audit; the workspace copy is the runner input.
+        self._write_artifact(run_id, "manifest", "manifest.json", manifest_bytes, "application/json")
+
+        secret_names = self._secret_names(manifest)
+        if secret_names and self._secret_resolver is None:
+            raise ValueError("the workload references secrets but no secret resolver is configured")
+        environment = {
+            "QE_MANIFEST_PATH": f"/workspace/.workspace/verification-workloads/{run_id}/manifest.json",
+            "QE_JUNIT_PATH": f"/workspace/.workspace/verification-workloads/{run_id}/junit.xml",
+            "PYTHONPATH": "/workspace/api-discovery/src",
+        }
+        for name in secret_names:
+            value = self._secret_resolver(name)  # type: ignore[misc]
+            if not isinstance(value, str) or "\n" in value or "\r" in value or "\x00" in value:
+                raise ValueError(f"secret resolver returned an invalid value for {name}")
+            environment[name] = value
+
+        execution_id = f"{run_id}-execution"
+        command = (
+            "python", "-m", "pytest",
+            "/workspace/api-discovery/src/api_discovery/verification/http_runner.py",
+            "-q", "--junitxml=/workspace/.workspace/verification-workloads/" + run_id + "/junit.xml",
+        )
+        request = ExecutionRequest(
+            execution_id=execution_id, command=command,
+            working_directory=str(self._workspace),
+            timeout_seconds=self._timeout, environment=environment,
+            project_id=project_id, revision=revision,
+            output_limit_bytes=self._output_limit,
+        )
+        result = self._executor.execute(request, cancel_event=cancel_event)
+        finished = datetime.now(timezone.utc)
+        redacted_stdout = result.stdout
+        redacted_stderr = result.stderr
+        for name in secret_names:
+            secret = environment[name]
+            if secret:
+                redacted_stdout = redacted_stdout.replace(secret, "[REDACTED]")
+                redacted_stderr = redacted_stderr.replace(secret, "[REDACTED]")
+        record = ExecutionRecord(
+            execution_id=execution_id, run_id=run_id, executor_kind=self._executor_kind,
+            command=command, process_status=result.status, started_at=result.started_at,
+            finished_at=result.finished_at, duration_seconds=result.duration_seconds,
+            exit_code=result.exit_code, stdout=redacted_stdout, stderr=redacted_stderr,
+            stdout_truncated=result.stdout_truncated, stderr_truncated=result.stderr_truncated,
+            error_type=result.error_type, error_message=result.error_message,
+        )
+        self._records.save_execution(record)
+        artifacts = [
+            self._write_artifact(run_id, "stdout", "stdout.txt", redacted_stdout.encode(), "text/plain", execution_id),
+            self._write_artifact(run_id, "stderr", "stderr.txt", redacted_stderr.encode(), "text/plain", execution_id),
+        ]
+        report_path = self._workspace / ".workspace" / "verification-workloads" / run_id / "junit.xml"
+        if report_path.is_file():
+            report_bytes = report_path.read_bytes()
+            if len(report_bytes) <= 16 * 1024 * 1024:
+                artifacts.append(self._write_artifact(
+                    run_id, "junit", "junit.xml", report_bytes,
+                    "application/xml", execution_id,
+                ))
+        if result.status is not ExecutionStatus.SUCCEEDED:
+            terminal_status = {
+                ExecutionStatus.TIMED_OUT: "timed_out",
+                ExecutionStatus.CANCELLED: "cancelled",
+            }.get(result.status, "error")
+            terminal = VerificationRun(
+                run_id=run_id, project_id=project_id, revision=revision,
+                case_ids=tuple(case_ids), status=terminal_status, created_at=now,
+                started_at=started, finished_at=finished,
+                execution_id=execution_id,
+                diagnostics=("runner process did not complete successfully; case outcomes are not inferred from process status",),
+                updated_at=finished,
+            )
+            self._records.save_run(terminal, expected_updated_at=running.updated_at)
+        else:
+            # Deliberately remains running: only P5.3.3 may reconcile JUnit and
+            # transition the run to a terminal state.
+            terminal = VerificationRun(
+                run_id=run_id, project_id=project_id, revision=revision,
+                case_ids=tuple(case_ids), status="running", created_at=now,
+                started_at=started, execution_id=execution_id,
+                diagnostics=("runner completed; awaiting validated JUnit outcome reconciliation",),
+                updated_at=finished,
+            )
+            self._records.save_run(terminal, expected_updated_at=running.updated_at)
+        return DispatchResult(terminal, record, tuple(artifacts))
