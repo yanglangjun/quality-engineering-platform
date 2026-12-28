@@ -290,13 +290,20 @@ class VerificationResultReconciliationService:
         else:
             diagnostics, cases, valid = parsed.diagnostics, parsed.cases, parsed.structurally_valid
 
+        existing_results = {item.case_id: item for item in self._records.list_case_results(run_id)}
         for item in cases:
-            self._records.save_case_result(TestCaseResult(
+            candidate = TestCaseResult(
                 result_id=self._result_id(run_id, item.case_id),
                 run_id=run_id, case_id=item.case_id, outcome=item.outcome,
                 duration_seconds=item.duration_seconds, message=item.message,
                 traceback=item.traceback, report_identity=item.report_identity,
-            ))
+            )
+            existing = existing_results.get(item.case_id)
+            if existing is not None:
+                if existing != candidate:
+                    raise ValueError(f"conflicting partial reconciliation result for case {item.case_id}")
+                continue
+            self._records.save_case_result(candidate)
 
         report = None
         if artifact is not None:
@@ -310,7 +317,12 @@ class VerificationResultReconciliationService:
                 suite_diagnostics=tuple(d[:MAX_DIAGNOSTIC_CHARS] for d in diagnostics),
                 parsed_at=datetime.now(timezone.utc),
             )
-            self._records.save_report(report)
+            existing_reports = {item.report_id: item for item in self._records.list_reports(run_id)}
+            existing_report = existing_reports.get(report.report_id)
+            if existing_report is None:
+                self._records.save_report(report)
+            elif existing_report != report:
+                raise ValueError("conflicting partial reconciliation report")
 
         outcomes = {item.outcome for item in cases}
         if execution.process_status is ExecutionStatus.TIMED_OUT:
