@@ -109,9 +109,13 @@ def test_http_runner_emits_error_for_transport_and_failure_for_assertion(tmp_pat
 
     assert completed.returncode == 1, completed.stdout + completed.stderr
     root = ET.parse(junit_path).getroot()
-    assert root.attrib["tests"] == "2"
-    assert root.attrib["errors"] == "1"
-    assert root.attrib["failures"] == "1"
+    # pytest wraps its suite in a <testsuites> root; counters live on
+    # the nested <testsuite> element.
+    suite = root.find(".//testsuite")
+    assert suite is not None, ET.tostring(root, encoding="unicode")
+    assert suite.attrib["tests"] == "2"
+    assert suite.attrib["errors"] == "1"
+    assert suite.attrib["failures"] == "1"
     parsed = JUnitParser().parse(
         junit_path.read_bytes(),
         run_id=run_id,
