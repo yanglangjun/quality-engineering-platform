@@ -25,8 +25,8 @@ _ASSERTION_OPERATORS = {"equals", "not_equals", "contains", "not_contains", "exi
 
 @dataclass(frozen=True, slots=True)
 class TestStep:
+        """One declarative step in a test case; execution semantics belong to executors."""
     __test__ = False
-    """One declarative step in a test case; execution semantics belong to executors."""
     step_id: str
     kind: str
     name: str
@@ -44,8 +44,8 @@ class TestStep:
 
 @dataclass(frozen=True, slots=True)
 class TestAssertion:
+        """A deterministic assertion declaration, not an assertion result."""
     __test__ = False
-    """A deterministic assertion declaration, not an assertion result."""
     assertion_id: str
     actual: str
     operator: str
@@ -61,8 +61,8 @@ class TestAssertion:
 
 @dataclass(frozen=True, slots=True)
 class TestScenario:
+        """A reviewable test intent linked to discovered quality assets and risks."""
     __test__ = False
-    """A reviewable test intent linked to discovered quality assets and risks."""
     scenario_id: str
     project_id: str
     name: str
@@ -95,8 +95,8 @@ class TestScenario:
 
 @dataclass(frozen=True, slots=True)
 class TestCase:
+        """A reusable test case definition scoped to a project and optional revisions."""
     __test__ = False
-    """A reusable test case definition scoped to a project and optional revisions."""
     case_id: str
     project_id: str
     scenario_id: str
