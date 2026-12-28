@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: planned.**
+**Status: P6.1 deterministic quality gates implemented and submitted for independent verification; remaining governance and integration capabilities planned.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
