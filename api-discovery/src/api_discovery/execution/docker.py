@@ -137,7 +137,7 @@ class DockerExecutor:
         )
         cleanup = self._process.execute(
             ExecutionRequest(
-                execution_id=f"{request.execution_id}-cleanup",
+                execution_id=f"{container_name}-cleanup",
                 command=(self._config.docker_executable, "rm", "--force", container_name),
                 working_directory=str(self._workspace_root),
                 timeout_seconds=self._config.cleanup_timeout_seconds,
