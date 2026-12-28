@@ -127,3 +127,37 @@ class GetterFormatDto {
 
     assert fields["title"].constraints[0].message == "标题不能为空"
     assert fields["effectiveDate"].format == "yyyy/MM/dd"
+
+
+
+def test_scanner_decodes_java_annotation_string_escapes_without_overdecoding(tmp_path):
+    source = r"""
+package demo.domain;
+import jakarta.validation.constraints.NotBlank;
+
+class EscapedStringsDto {
+    @NotBlank(message = "标题不能为空")
+    private String plain;
+    @NotBlank(message = "\u4e2d\u6587")
+    private String unicode;
+    @NotBlank(message = "a\nb")
+    private String newline;
+    @NotBlank(message = "a\tb")
+    private String tab;
+    @NotBlank(message = "a\"b")
+    private String quote;
+    @NotBlank(message = "\\u0041")
+    private String escapedUnicodeLiteral;
+}
+"""
+    path = tmp_path / "EscapedStringsDto.java"
+    path.write_text(source, encoding="utf-8")
+    schema = JavaDtoScanner().scan_file(path, tmp_path)[0]
+    messages = {field.name: field.constraints[0].message for field in schema.fields}
+
+    assert messages["plain"] == "标题不能为空"
+    assert messages["unicode"] == "中文"
+    assert messages["newline"] == "a\nb"
+    assert messages["tab"] == "a\tb"
+    assert messages["quote"] == 'a"b'
+    assert messages["escapedUnicodeLiteral"] == r"\u0041"
