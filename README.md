@@ -28,7 +28,7 @@ Project and revision → quality asset discovery → asset relationships → ver
 - Initial system under test: Java Spring Boot projects, validated against the RuoYi Spring Boot 3 fixture.
 - Initial quality surface: Spring MVC APIs, DTOs, request/response schemas, validation and serialization rules, and source evidence.
 - Initial users: test developers, backend developers, and engineering leads.
-- Initial delivery: a focused, explainable single-project workflow. A CLI and machine-readable interfaces may precede a full web UI.
+- Initial delivery: a focused, explainable single-project workflow delivered through incremental, end-to-end web capabilities. Each functional slice includes its real frontend workflow and required backend behavior in one commit and one independent acceptance unit.
 
 ## Architecture principles
 
@@ -39,6 +39,7 @@ Project and revision → quality asset discovery → asset relationships → ver
 5. **Traceability by default.** Relate project revisions, assets, test cases, runs, findings, reports, and artifacts.
 6. **Human review at meaningful boundaries.** Require review for ambiguous extraction, material risk decisions, and quality policy changes.
 7. **Start narrow.** Implement Java Spring Boot first; expand languages and execution backends only after the core workflow is reliable.
+8. **Vertical delivery.** A functional product increment is not complete until its frontend is connected to real backend behavior and passes browser-level and backend acceptance.
 
 ## Current implementation status
 
@@ -65,13 +66,21 @@ P5.3.2 is implemented, independently verified, and frozen at `b0a43d474db965a4db
 - P5.3.3 is implemented, independently verified, and frozen at `1616cd107dd53ef6137e62139b1c8259c6fb9ba2` (230 passed, 2 opt-in Docker skips, 0 failures/warnings; 34 P5.3.3 unit tests passed; 24/24 security probes passed, including BOM-less UTF-16/UTF-32 entity rejection before XML parsing; real pytest JUnit integration passed; real Docker integration 2 passed).
 - P5.3.4: real RuoYi success, assertion-failure, and transport-error workflows are independently verified and frozen at `d2b5fd7cb8bc794c1abf9a16cc744352fa81df1f` (243 passed, 3 opt-in skips, 0 failed; warnings-as-errors, compileall, real Docker, and both RuoYi paths passed).
 
-Planned:
-- Provider-neutral AI quality engineering workflows and governed AI review.
-- Quality reports, history, gates, and CI integration as product capabilities.
+P6.1–P6.10 are independently verified and frozen. P6.11 CI quality-gate status CLI adapter is implemented at `98aa6e51b862e998fceadf1d893aa17fe9bfce18`; its prior acceptance was reported as passing, but detailed test totals are not recorded here.
 
-P4, P5.1, P5.2, and P5.3.1–P5.3.3 are frozen. P5.1 LocalProcessExecutor is for trusted commands only; deliberately detached descendants that escape its POSIX process group are outside its cleanup boundary. P5.2 cleanup has a finite daemon-observation window: an exceptionally late Docker create may outlive it, in which case cleanup reports an explicit timeout rather than claiming success. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md), [P5.1 Execution Foundation Specification](docs/development/P5_1_EXECUTION_FOUNDATION_SPECIFICATION.md), and [P5.3 Runtime Verification Specification](docs/development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
+## Next product delivery
 
-P6.1–P6.7 are independently verified and frozen, including repository-level repair workflow invariant hardening at `da7fca7fe5c0778b1c51a6171abf13ee13869e64`; P6.8 repair operations and quality feedback is independently verified and frozen at `e0e2cef97116919824c90b908f9e39caa4a1f626`; P6.9 revision quality feedback timeline is independently verified and frozen at `dbd48d1211406fd27767c0d8c044775fad2e6117`; P6.10 CI quality gate status contract is independently verified and frozen at `bdb8ac343e822dc5279ee69c823e79caa95eeab8`; P6.11 CI status CLI adapter is in progress.
+The repository currently has no standalone frontend application. The next stage is to establish the web application and deliver real user workflows incrementally, with frontend and backend work in the same independently accepted commit. Planned vertical slices cover:
+- V1 project workspace and application shell.
+- V2 quality asset explorer, Evidence, relationships, and change impact.
+- V3 AI risk analysis and human-reviewed proposals.
+- V4 test asset management.
+- V5 verification execution and results.
+- V6 quality governance, history, gates, and findings.
+- V7 repair collaboration and regression traceability.
+- V8 CI/observability integrations and operational settings.
+
+See the [Integrated Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md) for slice boundaries, acceptance requirements, and the updated delivery rule.
 
 ## Quality governance
 
@@ -102,7 +111,7 @@ The command writes the versioned JSON payload to stdout and returns exit code 0 
 
 ## Development and verification
 
-The repository's external developer verification workflow is read-only and validates platform development commits. It is not the product execution engine. The product's internal verification capability will execute tests for connected systems under test and persist structured outcomes and artifacts.
+Each functional product slice is verified against its exact commit. The repository's external developer verification workflow is read-only and validates platform development commits; it is not the product execution engine. Product acceptance additionally requires real browser workflows connected to the platform APIs, relevant backend tests, and real integration checks where applicable.
 
 See:
 - [Platform architecture](docs/architecture/PLATFORM_ARCHITECTURE.md)
@@ -110,6 +119,7 @@ See:
 - [AI quality engineer design](docs/architecture/AI_QUALITY_ENGINEER.md)
 - [API asset specification](docs/architecture/API_ASSET_SPECIFICATION.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Integrated Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md)
 
 ## Repository principles
 
