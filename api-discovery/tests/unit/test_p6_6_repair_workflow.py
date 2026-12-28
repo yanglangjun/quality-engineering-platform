@@ -174,6 +174,7 @@ def test_repository_rejects_empty_block_and_change_request_notes(tmp_path):
     )
     with pytest.raises(ValueError, match="non-empty note"):
         repo.append_repair_task_event(invalid_block, expected_sequence=latest.sequence)
+    assert repo.list_repair_task_events("task-1")[-1] == latest
 
     service.update_progress("task-1", actor="dev", progress_percent=100)
     fix, _ = create_passed_fix(repo, service)
@@ -181,7 +182,8 @@ def test_repository_rejects_empty_block_and_change_request_notes(tmp_path):
     latest = repo.list_repair_task_events("task-1")[-1]
     invalid_change_request = replace(
         latest, event_id="direct-empty-change-request", sequence=latest.sequence + 1,
-        event_type="changes_requested", status="in_progress", actor="reviewer", note="",
+        event_type="changes_requested", status="in_progress", actor="reviewer", note="   ",
     )
     with pytest.raises(ValueError, match="non-empty note"):
         repo.append_repair_task_event(invalid_change_request, expected_sequence=latest.sequence)
+    assert repo.list_repair_task_events("task-1")[-1] == latest
