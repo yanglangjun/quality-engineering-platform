@@ -140,11 +140,20 @@ class JavaSchemaRelationshipDiscovery:
                 for target, relation in self._field_targets(ref, by_simple):
                     relationships.append(SchemaRelationship(schema.name, target, relation, field.evidence, "high"))
 
-        # Preserve overload candidates instead of silently overwriting them.
-        api_by_controller_method = {}
+        # Join APIs to the exact source declaration using scanner Evidence.
+        # This naturally supports one method mapped to multiple routes and prevents
+        # same-name overloads/controllers in other packages from cross-linking.
+        root = Path(project_root).resolve()
+        api_by_source_method = {}
         for candidate in apis:
-            key = (candidate.operation.controller, candidate.operation.name)
-            api_by_controller_method.setdefault(key, []).append(candidate)
+            for item in candidate.evidence:
+                try:
+                    location = Path(item.location)
+                    relative = location.resolve().relative_to(root).as_posix() if location.is_absolute() else location.as_posix()
+                except (ValueError, OSError):
+                    continue
+                key = (relative, item.line_start, candidate.operation.name)
+                api_by_source_method.setdefault(key, []).append(candidate)
         for path in sorted(Path(project_root).rglob("*.java")):
             if any(part in {".git", "target", "build", ".idea"} for part in path.parts):
                 continue
@@ -162,11 +171,13 @@ class JavaSchemaRelationshipDiscovery:
                     mn = method.child_by_field_name("name")
                     if mn is None:
                         continue
-                    candidates = api_by_controller_method.get((controller, source.text(mn)), [])
-                    # Without a signature-level join key, ambiguous overloads must not be guessed.
-                    if len(candidates) != 1:
+                    relative_path = path.resolve().relative_to(root).as_posix()
+                    candidates = api_by_source_method.get((relative_path, source.line(method), source.text(mn)), [])
+                    if not candidates:
                         continue
-                    api = candidates[0]
+                    # Multiple route assets may legitimately point to this exact declaration.
+                    # Each receives the same source-backed parameter/response relationships.
+                    matched_apis = candidates
                     method_symbol = f"{controller}.{source.text(mn)}"
                     evidence = (Evidence("java", path.relative_to(project_root).as_posix(), "tree_sitter_java_method_signature",
                                          source.line(method), method.end_point.row + 1, method_symbol, source.text(method)[:500]),)
@@ -187,13 +198,15 @@ class JavaSchemaRelationshipDiscovery:
                                     "api_query_parameter" if "RequestParam" in names else
                                     "api_parameter"
                                 )
-                                relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
+                                for api in matched_apis:
+                                    relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
                     return_node = method.child_by_field_name("type")
                     if return_node is not None:
                         raw_return = source.text(return_node)
                         target = self._resolve_nested(raw_return, package, imports, by_simple)
                         if target:
-                            relationships.append(SchemaRelationship(api.api_id, target, "api_response", evidence))
+                            for api in matched_apis:
+                                relationships.append(SchemaRelationship(api.api_id, target, "api_response", evidence))
         # Stable output and exact duplicate suppression.
         unique = {}
         for item in relationships:
@@ -238,7 +251,8 @@ class JavaSchemaRelationshipDiscovery:
                 args = ref.arguments
                 relation = "collection_item" if simple in {"List", "Set", "Collection", "Iterable", "Optional"} else "field_type"
             for arg in args:
-                yield from self._field_targets(arg, by_simple)
+                for target, _ in self._field_targets(arg, by_simple):
+                    yield target, relation
         elif ref.kind in {"named", "type_variable"}:
             target = by_simple.get(ref.name.rsplit(".", 1)[-1])
             if target:
