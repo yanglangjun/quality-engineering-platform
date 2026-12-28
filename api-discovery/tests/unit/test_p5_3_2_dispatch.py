@@ -88,8 +88,12 @@ def test_dispatch_uses_fixed_runner_and_persists_execution_and_artifacts(tmp_pat
     assert executor.request.environment["QE_MANIFEST_PATH"].endswith("/manifest.json")
     assert result.run.status == "running"
     assert result.run.execution_id == "run-1-execution"
-    assert records.load_execution("run-1-execution").process_status is ExecutionStatus.SUCCEEDED
-    assert {item.kind for item in records.list_artifacts("run-1")} == {"manifest", "stdout", "stderr"}
+    execution = records.load_execution("run-1-execution")
+    assert execution.process_status is ExecutionStatus.SUCCEEDED
+    artifacts = records.list_artifacts("run-1")
+    assert {item.kind for item in artifacts} == {"manifest", "stdout", "stderr"}
+    assert {item.artifact_id for item in artifacts} == set(execution.artifact_ids)
+    assert all(item.execution_id == execution.execution_id for item in artifacts)
     manifest = (workspace / ".workspace/verification-workloads/run-1/manifest.json").read_text()
     assert '"case_id":"case-1"' in manifest
 
@@ -143,3 +147,43 @@ def test_dispatch_rejects_missing_secret_resolver_before_execution(tmp_path):
         raise AssertionError("expected missing secret resolver to fail")
     assert executor.request is None
     assert records.list_runs("project-1") == ()
+
+
+
+def test_dispatch_rejects_long_run_id_before_persisting_run(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, _ = _service(tmp_path, executor)
+    _case(assets)
+    try:
+        service.dispatch(
+            run_id="r" + "a" * 127, project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "1-118 character" in str(exc)
+    else:
+        raise AssertionError("expected long run_id to be rejected")
+    assert records.list_runs("project-1") == ()
+    assert executor.request is None
+
+
+def test_dispatch_rejects_workspace_run_directory_symlink(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link_parent = workspace / ".workspace"
+    link_parent.mkdir()
+    (link_parent / "verification-workloads").symlink_to(outside, target_is_directory=True)
+    try:
+        service.dispatch(
+            run_id="run-symlink", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+        )
+    except ValueError as exc:
+        assert "symlink" in str(exc)
+    else:
+        raise AssertionError("expected workspace symlink to be rejected")
+    assert executor.request is None
+    assert not (outside / "run-symlink").exists()
