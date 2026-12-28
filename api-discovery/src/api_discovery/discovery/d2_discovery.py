@@ -337,7 +337,7 @@ class JavaSchemaRelationshipDiscovery:
                 issues.append(("AMBIGUOUS_TYPE", ref.name, f"Type {ref.name} matches multiple DTO schemas: {', '.join(matches)}"))
             elif simple not in {"String", "Object", "Boolean", "Integer", "Long", "Double", "Float", "Short",
                                 "Byte", "Character", "Number", "Date", "BigDecimal", "BigInteger",
-                                "LocalDate", "LocalDateTime", "Instant", "UUID"}:
+                                "LocalDate", "LocalDateTime", "Instant", "UUID", "void", "boolean", "byte", "short", "int", "long", "char", "float", "double"}:
                 issues.append(("UNRESOLVED_TYPE", ref.name, f"Type {ref.name} does not match a discovered DTO schema"))
         return targets, issues
 
