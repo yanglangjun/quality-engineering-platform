@@ -11,6 +11,7 @@ Traditional API test tooling often starts with manually written test cases and a
 The platform is responsible for:
 - Discovering and maintaining API, DTO/schema, test, version, and evidence assets.
 - Tracking revisions and explaining what changed and what may be affected.
+- Managing reusable, reviewable test scenarios and cases with explicit API/schema/risk traceability.
 - Creating and scheduling verification runs.
 - Executing tests through controlled execution infrastructure.
 - Validating, storing, and reporting real execution results and evidence.
@@ -20,7 +21,7 @@ AI capabilities are replaceable collaborators. They can analyze quality context,
 
 ## Product workflow
 
-`Project and revision → quality asset discovery → asset relationships → version diff and impact analysis → AI-assisted risk analysis and test design → test asset review → platform-managed execution → structured results and evidence → quality governance`
+Project and revision → quality asset discovery → asset relationships → version diff and impact analysis → AI-assisted risk analysis and test design → reviewed test assets → platform-managed execution → structured results and evidence → quality governance.
 
 ## Initial product scope
 
@@ -41,25 +42,27 @@ AI capabilities are replaceable collaborators. They can analyze quality context,
 
 ## Current implementation status
 
-Implemented:
+Implemented and verified in the current development baseline:
 - Technology-neutral API discovery core, adapter protocol, registry, dispatcher, and normalization boundary.
-- Java Tree-sitter Spring MVC Controller route discovery.
-- API lifecycle/deprecation model and initial DTO/schema data models.
-- Source evidence model and unit/integration verification against the RuoYi source fixture.
+- Java Tree-sitter Spring MVC Controller discovery, including API lifecycle/deprecation metadata.
+- Java DTO/schema discovery, including declared fields, source-backed parent references, validation/Jackson metadata, and Evidence.
+- Effective inherited schema projection and API/DTO relationship discovery.
+- Immutable revision-bound quality snapshots, semantic fingerprints, structured diffs, and deterministic impact analysis.
+- Initial P4 test asset capability: TestScenario/TestCase models, declarative steps/assertions, JSON persistence with optimistic update checks, and deterministic API/schema/risk coverage analysis.
 
-Not yet implemented:
-- Java DTO/schema scanner and complete inherited-field/validation/Jackson extraction.
-- API-to-request/response-schema relationship discovery.
-- Persisted project revisions, asset snapshots, and change-impact analysis.
-- AI provider integration and governed AI workflows.
-- Test asset management and platform-managed test execution/persistence.
-- Quality reports, gates, history, and CI integration as product capabilities.
+In progress:
+- P4 end-to-end validation and refinement against real RuoYi quality assets.
+- P5 platform-managed verification execution, including local and Docker-isolated execution, result parsing, and persistence.
 
-The current scanner is a foundation, not a completed quality platform. See [Roadmap](docs/ROADMAP.md) and [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md).
+Planned:
+- Provider-neutral AI quality engineering workflows and governed AI review.
+- Quality reports, findings, gates, history, and CI integration as product capabilities.
+
+The platform's static discovery and versioning foundation is implemented; runtime execution is a separate upcoming capability. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), and [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md).
 
 ## Development and verification
 
-The repository's `/verify-commit` workflow is an external, read-only developer verification process for this repository. It is not the future product execution engine. The product's internal verification capability will execute tests for connected systems under test and persist structured outcomes and artifacts.
+The repository's external developer verification workflow is read-only and validates platform development commits. It is not the product execution engine. The product's internal verification capability will execute tests for connected systems under test and persist structured outcomes and artifacts.
 
 See:
 - [Platform architecture](docs/architecture/PLATFORM_ARCHITECTURE.md)
@@ -71,7 +74,7 @@ See:
 ## Repository principles
 
 - Keep the system under test independent and read-only during discovery.
-- Prefer small, verifiable increments over speculative abstractions.
+- Prefer verifiable increments over speculative abstractions.
 - Keep formal records structured; reports and logs are evidence artifacts, not the sole source of truth.
 - Never describe planned functionality as implemented.
 - Keep secrets out of source control and execution artifacts.
