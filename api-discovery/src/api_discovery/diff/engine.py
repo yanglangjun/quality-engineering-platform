@@ -5,7 +5,7 @@ import hashlib
 from typing import Any
 
 from api_discovery.models import Evidence
-from api_discovery.versioning.fingerprint import fingerprint, semantic_value, to_primitive
+from api_discovery.versioning.fingerprint import fingerprint, normalize_api_path, semantic_value, to_primitive
 from api_discovery.versioning.models import QualityAssetSnapshot
 from .models import AssetChange, FieldChange, ImpactPath, QualityDiff
 
@@ -72,7 +72,7 @@ class QualityDiffEngine:
             assets[key] = {"type": kind, "value": semantic_value(value), "raw": raw if raw is not None else value}
         for api in snapshot.apis:
             methods = ",".join(sorted(api.endpoint.http_methods))
-            path = "/" + "/".join(part for part in api.endpoint.path.split("/") if part)
+            path = normalize_api_path(api.endpoint.path)
             key = f"api:{project}:{methods}:{path}"
             value = to_primitive(api)
             value["evidence"] = []
@@ -108,7 +108,7 @@ class QualityDiffEngine:
         for snapshot in (base, head):
             for api in snapshot.apis:
                 methods = ",".join(sorted(api.endpoint.http_methods))
-                path = "/" + "/".join(part for part in api.endpoint.path.split("/") if part)
+                path = normalize_api_path(api.endpoint.path)
                 api_keys[api.api_id] = f"api:{snapshot.project_id}:{methods}:{path}"
             for rel in snapshot.relationships:
                 source = api_keys.get(rel.source_ref, f"schema:{snapshot.project_id}:{rel.source_ref}")
