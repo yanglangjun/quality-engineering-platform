@@ -69,7 +69,11 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Verification run/task lifecycle and execution plan.
 - P5.1: execution domain, lifecycle, Executor contract, and trusted LocalProcessExecutor; bounded streaming stdout/stderr capture, timeout, cancellation, and structured process outcomes.
 - P5.2: Docker-isolated execution with non-root identity, dropped capabilities, no-new-privileges, read-only root filesystem, bounded tmpfs/CPU/memory/PIDs, network disabled, workspace-only bind mount, explicit environment forwarding, timeout/cancellation, and reconciled container cleanup. Independently verified at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`: 98 passed, 2 skipped, 0 failed/warnings; real Docker integration 2 passed; 12 timeout/cancellation stress iterations left zero orphan containers.
-- P5.3.1: persist VerificationRun, ExecutionRecord, TestCaseResult, TestReport, and ArtifactRecord through safe, versioned single-host JSON repositories.\n- P5.3.2: convert approved P4 cases into a controlled platform-generated HTTP test workload and execute it through an injected P5 Executor.\n- P5.3.3: securely parse JUnit XML and reconcile process-level status with per-case outcomes without false PASS results.\n- P5.3.4: run a real RuoYi HTTP smoke suite through DockerExecutor and retrieve persisted results and artifacts.\n- Full design and security boundaries: [P5.3 Runtime Verification Specification](development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
+- P5.3.1: persist VerificationRun, ExecutionRecord, TestCaseResult, TestReport, and ArtifactRecord through safe, versioned single-host JSON repositories.
+- P5.3.2: convert approved P4 cases into a controlled platform-generated HTTP test workload and execute it through an injected P5 Executor.
+- P5.3.3: securely parse JUnit XML and reconcile process-level status with per-case outcomes without false PASS results.
+- P5.3.4: run a real RuoYi HTTP smoke suite through DockerExecutor and retrieve persisted results and artifacts.
+- Full design and security boundaries: [P5.3 Runtime Verification Specification](development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
 - Executor contract; CI-triggered and AI-assisted integrations may be added through adapters.
 - Capture stdout/stderr, exit status, timing, environment metadata, and artifacts.
 - Parse JUnit XML and other explicitly supported machine-readable formats.
