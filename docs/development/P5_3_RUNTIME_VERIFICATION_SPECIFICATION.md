@@ -1,6 +1,6 @@
 # P5.3 — Runtime Verification, Reports, and Persistence Specification
 
-**Status:** P5.3.1, P5.3.2 implemented, independently verified, and frozen; P5.3.3 implementation in progress and awaiting independent verification; P5.3.4 planned  
+**Status:** P5.3.1–P5.3.3 implemented, independently verified, and frozen; P5.3.4 planned  
 **P5.3.1 frozen baseline:** `fbe2f273d7750912390b86d4aa13c3bc96da9a70`  
 **P5.3.1 acceptance:** 141 passed, 2 default-suite opt-in skips, 0 failed, 0 warnings; both real-Docker opt-in integration probes separately passed  
 **Depends on:** frozen P4 test assets, P5.1 Executor contract, and P5.2 DockerExecutor  
@@ -50,9 +50,11 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Workspace workload paths reject symlinks and path escapes; manifest creation uses exclusive no-follow file creation, JUnit reads use no-follow regular-file access, and report reads are size bounded. Run IDs are bounded to keep derived execution IDs valid before any run record is created.
 
 ### P5.3.3 — JUnit parsing and outcome reconciliation
-**Status: implementation in progress; independent verification pending.**
+**Status: implemented, independently verified, and frozen at `1616cd107dd53ef6137e62139b1c8259c6fb9ba2`.**
 
-- Implemented in `verification/junit.py`: bounded JUnit parsing, exact `run_id::case_id` mapping, duplicate/unknown/missing identity diagnostics, bounded failure evidence, artifact hash/size/path checks, per-case result persistence, report count reconciliation, and terminal run-state reconciliation. This implementation is not yet independently accepted.
+- Independent acceptance: 230 passed, 2 opt-in Docker skips, 0 failures, 0 collection warnings; 34 P5.3.3 unit tests passed; real pytest JUnit integration passed; real Docker integration 2 passed.
+- Security acceptance: 24/24 probes passed. UTF-16LE/BE and UTF-32 payloads without BOM, including internal entity declarations, are rejected before ElementTree/Expat is invoked; NUL-byte variants are rejected; UTF-8 JUnit and UTF-8 BOM remain supported.
+- Implemented in `verification/junit.py`: bounded JUnit parsing, exact `run_id::case_id` mapping, duplicate/unknown/missing identity diagnostics, bounded failure evidence, artifact hash/size/path checks, per-case result persistence, report count reconciliation, and terminal run-state reconciliation.
 - Parse JUnit XML as untrusted input with DTD/external entities disabled; reject entity declarations and enforce byte, element, nesting, attribute, text, and testcase-count limits.
 - Support a `testsuites` root and a single `testsuite` root; reject unsupported or malformed structures deterministically.
 - Map testcase identities only through an explicit run manifest; do not trust arbitrary classname/name values as database IDs.
@@ -67,6 +69,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - `skipped` is not `passed`. `unknown` is not silently counted as `passed`.
 
 ### P5.3.4 — End-to-end RuoYi runtime verification
+**Status: next implementation increment; P5.3.1–P5.3.3 are frozen.**
 - Confirm the available RuoYi fixture can be started reproducibly and document its required services/profile without committing credentials.
 - Provide a small approved smoke suite with real HTTP requests and deterministic assertions.
 - Start the fixture using a documented local profile or isolated Docker environment; do not assume the source-only scanner fixture is already a running service.
@@ -139,7 +142,7 @@ Interfaces must be deterministic and testable. Executor injection keeps the run 
 - Existing P4, P5.1, and P5.2 tests remain green.
 - P5.3.1 repositories safely persist and reload all domain records, reject corrupted/unsupported records and path escapes, and demonstrate thread/process contention behavior.
 - P5.3.2 acceptance: PASSED at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1`; 196 passed, 2 default-suite Docker opt-in skips, 0 failed, 0 collection warnings; both real-Docker integration tests separately passed.
-- P5.3.3 implementation adds adversarial JUnit fixtures for DTD/XXE/entity expansion, UTF-16 payload rejection, oversized/deep XML, duplicate/unknown identities, missing cases, malformed XML, suite errors, and inconsistent counts. Independent verification is pending.
+- P5.3.3 acceptance: PASSED at `1616cd107dd53ef6137e62139b1c8259c6fb9ba2`; adversarial XML/security probes, full regression, real pytest JUnit integration, and real Docker integration passed.
 - P5.3.4 runs a real RuoYi HTTP smoke suite through DockerExecutor, parses its actual JUnit XML, and retrieves persisted results/artifacts. At least one passing and one failing assertion are demonstrated.
 - A process exit code alone never creates a `TestCaseResult(passed)` outcome.
 - AI output, Markdown imports, and external CI reports cannot bypass platform parsing and persistence.
