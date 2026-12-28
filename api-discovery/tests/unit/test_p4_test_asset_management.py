@@ -85,13 +85,13 @@ def test_coverage_only_counts_approved_assets_in_approved_scenarios():
         api_refs=("api:ruoyi:POST:/system/user",), risk_refs=("risk:write",))
     report = TestAssetCoverageAnalyzer().analyze(project_id="ruoyi",
         required_api_refs=("api:ruoyi:GET:/system/user/{id}", "api:ruoyi:POST:/system/user"),
-        required_schema_refs=("schema:ruoyi:ruoyi.User", "ruoyi.Role"),
+        required_schema_refs=("schema:ruoyi:ruoyi.User", "schema:ruoyi:ruoyi.Role"),
         required_risk_refs=("risk:user-read-auth", "risk:write"),
         scenarios=(approved, pending_scenario), cases=(_case(), pending_case))
     assert report.covered_api_refs == ("api:ruoyi:GET:/system/user/{id}",)
     assert report.uncovered_api_refs == ("api:ruoyi:POST:/system/user",)
     assert report.covered_schema_refs == ("schema:ruoyi:ruoyi.User",)
-    assert report.uncovered_schema_refs == ("ruoyi.Role",)
+    assert report.uncovered_schema_refs == ("schema:ruoyi:ruoyi.Role",)
     assert report.uncovered_risk_refs == ("risk:write",)
     assert [gap.target_type for gap in report.gaps] == ["api", "schema", "risk"]
 
