@@ -251,13 +251,13 @@ class JavaDtoScanner:
                                 json_input, json_output, write_only = True, False, True
                             elif access.endswith("READ_ONLY"):
                                 json_input, json_output, read_only = False, True, True
-                    elif annotation_name == "JsonIgnore":
-                        ignored = attributes.get("value", True)
-                        json_input = json_output = not bool(ignored)
-                    elif annotation_name == "JsonFormat":
-                        field_format = attributes.get("pattern")
-                    elif annotation_name == "JsonInclude":
-                        json_inclusion = str(attributes.get("value", ""))
+                        elif annotation_name == "JsonIgnore":
+                            ignored = attributes.get("value", True)
+                            json_input = json_output = not bool(ignored)
+                        elif annotation_name == "JsonFormat":
+                            field_format = attributes.get("pattern")
+                        elif annotation_name == "JsonInclude":
+                            json_inclusion = str(attributes.get("value", ""))
                     field = FieldSchema(
                         name=field_name,
                         data_type=raw_type,
