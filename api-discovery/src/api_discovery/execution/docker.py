@@ -109,12 +109,13 @@ class DockerExecutor:
         return "/workspace" if str(relative) == "." else "/workspace/" + relative.as_posix()
 
     def _run_argv(self, request: ExecutionRequest, container_name: str,
-                  environment_file: str | None = None) -> tuple[str, ...]:
+                  environment_file: str | None = None,
+                  network_name: str | None = None) -> tuple[str, ...]:
         workdir = self._workspace_location(request.working_directory)
         c = self._config
         argv = [
             c.docker_executable, "run", "--pull=never", "--name", container_name,
-            "--network", "none", "--user", c.user,
+            "--network", network_name or "none", "--user", c.user,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
             "--read-only", "--cpus", str(c.cpus), "--memory", c.memory,
             "--pids-limit", str(c.pids_limit),
@@ -173,9 +174,67 @@ class DockerExecutor:
             error_type='ContainerCleanupTimeout', error_message='container absence was not confirmed before cleanup deadline',
             stderr=last_result.stderr if last_result else '', stdout=last_result.stdout if last_result else '',
         )
+    def _network_control(self, request: ExecutionRequest, suffix: str,
+                         command: tuple[str, ...], timeout: float = 10.0) -> ExecutionResult:
+        return self._process.execute(ExecutionRequest(
+            execution_id=f"{request.execution_id}-{suffix}",
+            command=command, working_directory=str(self._workspace_root),
+            timeout_seconds=timeout, environment=dict(self._config.docker_environment),
+            project_id=request.project_id, revision=request.revision,
+            output_limit_bytes=16_384,
+        ))
+
+    def _prepare_internal_network(self, request: ExecutionRequest) -> tuple[str | None, tuple[tuple[str, str], ...], str | None]:
+        if not request.network_targets:
+            return None, (), None
+        network_name = f"qe-net-{uuid.uuid4().hex[:20]}"
+        created = self._network_control(
+            request, "network-create",
+            (self._config.docker_executable, "network", "create",
+             "--driver", "bridge", "--internal", "--label",
+             "com.quality-engineering-platform.managed=true", network_name),
+        )
+        if created.status is not ExecutionStatus.SUCCEEDED:
+            return None, (), created.stderr.strip() or created.error_message or "failed to create isolated internal network"
+        connected: list[tuple[str, str]] = []
+        for alias, container_id in sorted(request.network_targets.items()):
+            result = self._network_control(
+                request, "network-connect",
+                (self._config.docker_executable, "network", "connect",
+                 "--alias", alias, network_name, container_id),
+            )
+            if result.status is not ExecutionStatus.SUCCEEDED:
+                self._cleanup_internal_network(request, network_name, tuple(connected))
+                return None, tuple(connected), result.stderr.strip() or result.error_message or f"failed to attach target {alias}"
+            connected.append((alias, container_id))
+        return network_name, tuple(connected), None
+
+    def _cleanup_internal_network(self, request: ExecutionRequest, network_name: str,
+                                  connected: tuple[tuple[str, str], ...]) -> str | None:
+        errors = []
+        for alias, container_id in reversed(connected):
+            result = self._network_control(
+                request, "network-disconnect",
+                (self._config.docker_executable, "network", "disconnect",
+                 "--force", network_name, container_id),
+            )
+            if result.status is not ExecutionStatus.SUCCEEDED:
+                detail = result.stderr.strip() or result.error_message or result.status.value
+                if "not connected" not in detail.lower() and "endpoint" not in detail.lower():
+                    errors.append(detail)
+        removed = self._network_control(
+            request, "network-remove",
+            (self._config.docker_executable, "network", "rm", network_name),
+        )
+        if removed.status is not ExecutionStatus.SUCCEEDED:
+            errors.append(removed.stderr.strip() or removed.error_message or removed.status.value)
+        return "; ".join(errors) if errors else None
+
     def execute(self, request: ExecutionRequest, *, cancel_event: Event | None = None) -> ExecutionResult:
         container_name = self._container_name(request.execution_id)
         environment_file = None
+        network_name = None
+        connected_targets: tuple[tuple[str, str], ...] = ()
         try:
             if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) for key in request.environment):
                 raise ValueError("container environment keys must be valid shell-style identifiers")
@@ -187,7 +246,10 @@ class DockerExecutor:
                 with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
                     for key, value in sorted(request.environment.items()):
                         stream.write(f"{key}={value}\n")
-            argv = self._run_argv(request, container_name, environment_file)
+            network_name, connected_targets, network_error = self._prepare_internal_network(request)
+            if network_error:
+                raise RuntimeError(f"controlled network setup failed: {network_error}")
+            argv = self._run_argv(request, container_name, environment_file, network_name)
         except Exception as exc:
             if environment_file:
                 try:
@@ -240,6 +302,17 @@ class DockerExecutor:
             )
 
         cleanup = self._cleanup_container(container_name)
+        network_cleanup_error = None
+        if network_name is not None:
+            network_cleanup_error = self._cleanup_internal_network(request, network_name, connected_targets)
+        if network_cleanup_error and cleanup is None:
+            cleanup = ExecutionResult(
+                execution_id=f"{request.execution_id}-network-cleanup",
+                status=ExecutionStatus.ERROR,
+                started_at=result.started_at, finished_at=result.finished_at,
+                duration_seconds=0.0, error_type="NetworkCleanupError",
+                error_message=network_cleanup_error,
+            )
         if cleanup is not None:
             detail = cleanup.error_message or cleanup.stderr or cleanup.stdout or cleanup.status.value
             if result.status is ExecutionStatus.SUCCEEDED:
