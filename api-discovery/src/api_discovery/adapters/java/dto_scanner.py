@@ -47,17 +47,17 @@ def _parse_value(raw: str):
         return None
     if value.startswith('"') and value.endswith('"'):
         # Decode Java escapes one character at a time so an escaped
-        # backslash (\\\\) cannot accidentally activate a following \uXXXX.
+        # backslash (\\) cannot activate a following \uXXXX.
         text = value[1:-1]
         escapes = {
             "b": "\b", "t": "\t", "n": "\n", "f": "\f",
-            "r": "\r", '"': '"', "'": "'", "\\\\": "\\\\",
+            "r": "\r", '"': '"', "'": "'", "\\": "\\",
         }
         decoded = []
         index = 0
         while index < len(text):
             char = text[index]
-            if char != "\\\\" or index + 1 >= len(text):
+            if char != "\\" or index + 1 >= len(text):
                 decoded.append(char)
                 index += 1
                 continue
@@ -75,8 +75,6 @@ def _parse_value(raw: str):
                 decoded.append(escapes[escaped])
                 index += 2
                 continue
-            # Preserve unknown/invalid escape pairs rather than silently
-            # changing source text; javac will report invalid Java syntax.
             decoded.extend((char, escaped))
             index += 2
         return "".join(decoded)
@@ -86,9 +84,9 @@ def _parse_value(raw: str):
         return value == "true"
     if value == "null":
         return None
-    if re.fullmatch(r"-?\\d+", value):
+    if re.fullmatch(r"-?\d+", value):
         return int(value)
-    if re.fullmatch(r"-?(?:\\d+\\.\\d*|\\d*\\.\\d+)", value):
+    if re.fullmatch(r"-?(?:\d+\.\d*|\d*\.\d+)", value):
         return float(value)
     return value
 
