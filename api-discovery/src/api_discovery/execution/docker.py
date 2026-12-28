@@ -204,8 +204,11 @@ class DockerExecutor:
                  "--alias", alias, network_name, container_id),
             )
             if result.status is not ExecutionStatus.SUCCEEDED:
-                self._cleanup_internal_network(request, network_name, tuple(connected))
-                return None, tuple(connected), result.stderr.strip() or result.error_message or f"failed to attach target {alias}"
+                cleanup_error = self._cleanup_internal_network(request, network_name, tuple(connected))
+                detail = result.stderr.strip() or result.error_message or f"failed to attach target {alias}"
+                if cleanup_error:
+                    detail = f"{detail}; network cleanup failed: {cleanup_error}"
+                return None, tuple(connected), detail
             connected.append((alias, container_id))
         return network_name, tuple(connected), None
 
@@ -315,6 +318,8 @@ class DockerExecutor:
             )
         if cleanup is not None:
             detail = cleanup.error_message or cleanup.stderr or cleanup.stdout or cleanup.status.value
+            if network_cleanup_error and network_cleanup_error not in detail:
+                detail = f"{detail}; network cleanup failed: {network_cleanup_error}"
             if result.status is ExecutionStatus.SUCCEEDED:
                 return ExecutionResult(
                     execution_id=result.execution_id, status=ExecutionStatus.ERROR,
