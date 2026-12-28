@@ -44,7 +44,7 @@ def create_fix(repo, service, *, outcome="passed", run_status="completed", fix_i
     repo.save_report(TestReport(report_id=f"{fix_id}-report", run_id=run.run_id,
         source_artifact_id=artifact.artifact_id, parser_version="1", counts={outcome: 1}))
     evaluation = QualityGateService(repo).evaluate(run.run_id)
-    fix = service.link_fix_commit("task-1", fix_id, commit_sha=("a" if fix_id == "fix-1" else "b")*40, fix_revision="fix-rev",
+    fix = service.link_fix_commit("task-1", fix_id, commit_sha=("a" if fix_id == "fix-1" else "b")*40, fix_revision=f"{fix_id}-rev",
         actor="developer", description="Implement repair")
     verification = service.record_regression_verification(fix.fix_id, verification_id,
         run_id=run.run_id, evaluation_id=evaluation.evaluation_id, actor="qa")
