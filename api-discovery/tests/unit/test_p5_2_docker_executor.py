@@ -1,0 +1,175 @@
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from api_discovery.execution import (
+    DockerExecutionConfig, DockerExecutor, ExecutionRequest,
+    ExecutionResult, ExecutionStatus,
+)
+
+
+def _result(execution_id, status=ExecutionStatus.SUCCEEDED, *, exit_code=0, stderr="", error_type=None):
+    now = datetime.now(timezone.utc)
+    return ExecutionResult(
+        execution_id=execution_id, status=status, started_at=now,
+        finished_at=now, duration_seconds=0.01, exit_code=exit_code,
+        stderr=stderr, error_type=error_type,
+    )
+
+
+class FakeProcessExecutor:
+    def __init__(self, results=None):
+        self.requests = []
+        self.results = list(results or [])
+
+    def execute(self, request, *, cancel_event=None):
+        self.requests.append((request, cancel_event))
+        if self.results:
+            return self.results.pop(0)
+        return _result(request.execution_id)
+
+
+def _config(root, **kwargs):
+    return DockerExecutionConfig(image="python:3.12-slim", workspace_root=str(root), **kwargs)
+
+
+def _request(cwd, **kwargs):
+    return ExecutionRequest(
+        "run-123", ("python", "-c", "print('hello')"), str(cwd),
+        environment={"MODE": "test"}, **kwargs,
+    )
+
+
+def test_config_rejects_root_and_invalid_resource_bounds(tmp_path):
+    with pytest.raises(ValueError, match="non-root"):
+        _config(tmp_path, user="0:0")
+    with pytest.raises(ValueError, match="cpus"):
+        _config(tmp_path, cpus=0)
+    with pytest.raises(ValueError, match="pids_limit"):
+        _config(tmp_path, pids_limit=0)
+    with pytest.raises(ValueError, match="allowlist"):
+        _config(tmp_path, docker_environment={"AWS_SECRET_ACCESS_KEY": "secret"})
+
+
+def test_run_argv_applies_hardening_resource_limits_and_only_workspace_mount(tmp_path):
+    process = FakeProcessExecutor()
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    argv = executor._run_argv(_request(tmp_path), "qe-test-container")
+    joined = " ".join(argv)
+    assert argv[:3] == ("docker", "run", "--name")
+    assert "--network none" in joined
+    assert "--user 10001:10001" in joined
+    assert "--cap-drop ALL" in joined
+    assert "--security-opt no-new-privileges:true" in joined
+    assert "--read-only" in argv
+    assert "--cpus 1.0" in joined
+    assert "--memory 512m" in joined
+    assert "--pids-limit 128" in joined
+    assert any(part.startswith("/tmp:rw,noexec,nosuid,nodev,size=") for part in argv)
+    assert f"type=bind,src={tmp_path.resolve()},dst=/workspace" in argv
+    assert not any("docker.sock" in part or "privileged" in part for part in argv)
+    assert "--env" in argv and "MODE=test" in argv
+    assert argv[-3:] == ("python", "-c", "print('hello')")
+
+
+def test_working_directory_must_be_inside_workspace(tmp_path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    executor = DockerExecutor(_config(root), process_executor=FakeProcessExecutor())
+    with pytest.raises(ValueError, match="beneath"):
+        executor._workspace_location(str(outside))
+
+
+def test_symlink_escape_is_rejected(tmp_path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = root / "escape"
+    link.symlink_to(outside, target_is_directory=True)
+    executor = DockerExecutor(_config(root), process_executor=FakeProcessExecutor())
+    with pytest.raises(ValueError, match="beneath"):
+        executor._workspace_location(str(link))
+
+
+def test_workspace_relative_workdir_is_mapped(tmp_path):
+    root = tmp_path / "workspace"
+    child = root / "project" / "tests"
+    child.mkdir(parents=True)
+    executor = DockerExecutor(_config(root), process_executor=FakeProcessExecutor())
+    assert executor._workspace_location(str(child)) == "/workspace/project/tests"
+
+
+def test_execute_runs_container_then_always_removes_it(tmp_path):
+    process = FakeProcessExecutor()
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    result = executor.execute(_request(tmp_path))
+    assert result.status is ExecutionStatus.SUCCEEDED
+    assert len(process.requests) == 2
+    run_request = process.requests[0][0]
+    cleanup_request = process.requests[1][0]
+    assert run_request.command[1] == "run"
+    assert cleanup_request.command[:3] == ("docker", "rm", "--force")
+    assert run_request.execution_id == "run-123"
+    assert cleanup_request.execution_id.endswith("-cleanup")
+    assert run_request.environment == {}
+    assert run_request.timeout_seconds == 60.0
+
+
+def test_cancel_event_is_forwarded_to_container_process(tmp_path):
+    from threading import Event
+    cancel = Event()
+    process = FakeProcessExecutor([_result("run-123", ExecutionStatus.CANCELLED)])
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    result = executor.execute(_request(tmp_path), cancel_event=cancel)
+    assert result.status is ExecutionStatus.CANCELLED
+    assert process.requests[0][1] is cancel
+    assert len(process.requests) == 2
+
+
+def test_timeout_is_forwarded_and_container_cleanup_still_runs(tmp_path):
+    process = FakeProcessExecutor([_result("run-123", ExecutionStatus.TIMED_OUT, exit_code=None)])
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    result = executor.execute(_request(tmp_path, timeout_seconds=0.25))
+    assert result.status is ExecutionStatus.TIMED_OUT
+    assert process.requests[0][0].timeout_seconds == 0.25
+    assert process.requests[1][0].command[1:3] == ("rm", "--force")
+
+
+def test_cleanup_failure_prevents_false_success(tmp_path):
+    process = FakeProcessExecutor([
+        _result("run-123"),
+        _result("cleanup", ExecutionStatus.FAILED, exit_code=1, stderr="daemon unavailable"),
+    ])
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    result = executor.execute(_request(tmp_path))
+    assert result.status is ExecutionStatus.ERROR
+    assert result.error_type == "ContainerCleanupError"
+    assert "daemon unavailable" in result.error_message
+
+
+def test_cleanup_failure_does_not_hide_original_execution_failure(tmp_path):
+    process = FakeProcessExecutor([
+        _result("run-123", ExecutionStatus.FAILED, exit_code=17),
+        _result("cleanup", ExecutionStatus.ERROR, exit_code=None, error_type="DockerUnavailable"),
+    ])
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    result = executor.execute(_request(tmp_path))
+    assert result.status is ExecutionStatus.FAILED
+    assert result.exit_code == 17
+
+
+def test_workspace_validation_error_returns_structured_error_without_running(tmp_path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    process = FakeProcessExecutor()
+    executor = DockerExecutor(_config(root), process_executor=process)
+    result = executor.execute(_request(outside))
+    assert result.status is ExecutionStatus.ERROR
+    assert result.error_type == "ValueError"
+    assert process.requests == []
