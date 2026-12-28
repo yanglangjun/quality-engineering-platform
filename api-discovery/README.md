@@ -8,18 +8,18 @@ Implemented:
 - Technology-neutral project, API asset, discovery result, and Evidence models.
 - Adapter protocol, registry, dispatcher, and normalization boundary.
 - Java Tree-sitter Spring MVC Controller route scanner.
+- Initial source-only Java DTO scanner for declared fields, inheritance references, validation annotations, Jackson metadata, generic/array types, and source Evidence.
 - Initial API lifecycle/deprecation and DTO/schema data models.
 - Unit tests and RuoYi source-fixture verification.
 
 Planned:
-- Complete Java DTO/schema scanner.
-- Inherited/effective fields and validation/Jackson extraction.
+- Effective inherited-field projection and API-to-schema relationship discovery (D2).
 - API request/response schema relationships.
 - Revisioned snapshots and asset diffs.
 
 ## Java Spring MVC discovery
 
-The current adapter reads source and extracts Controller routes from `@RestController` / `@Controller`, class-level and method-level mapping annotations, explicit `@PreAuthorize` expressions, and deprecation markers. It does not compile, import, build, or execute the inspected project.
+The Controller adapter reads source and extracts routes from `@RestController` / `@Controller`, mapping annotations, explicit `@PreAuthorize` expressions, and deprecation markers. The `JavaDtoScanner` separately discovers declared object schemas, parent references, field/getter validation and Jackson annotations, and generic/array type references. Both scanners use Tree-sitter only; they do not compile, import, build, or execute the inspected project.
 
 Install and test:
 
