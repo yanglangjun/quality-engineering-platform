@@ -180,6 +180,12 @@ class VerificationDispatchService:
                 raise ValueError(f"secret resolver returned an invalid value for {name}")
             resolved_secrets[name] = value
 
+        manifest_bytes = render_manifest(manifest).encode("utf-8")
+        run_directory = self._workspace_run_dir(run_id)
+        manifest_path = run_directory / "manifest.json"
+        if manifest_path.is_symlink() or manifest_path.exists():
+            raise ValueError("workspace manifest path already exists or is a symlink")
+
         now = datetime.now(timezone.utc)
         run = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
@@ -194,11 +200,6 @@ class VerificationDispatchService:
         )
         self._records.save_run(running, expected_updated_at=run.updated_at)
 
-        manifest_bytes = render_manifest(manifest).encode("utf-8")
-        run_directory = self._workspace_run_dir(run_id)
-        manifest_path = run_directory / "manifest.json"
-        if manifest_path.is_symlink() or manifest_path.exists():
-            raise ValueError("workspace manifest path already exists or is a symlink")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(manifest_path, flags, 0o600)
         with os.fdopen(fd, "wb") as stream:
