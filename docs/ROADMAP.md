@@ -225,6 +225,19 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 **Acceptance:** PASSED. Independent acceptance confirmed 303 passed, 3 opt-in integration skips, 0 failures; warnings-as-errors, compileall, real Docker (2), and real RuoYi (1) passed. Policy/project isolation, current Finding state, repair provenance, source-revision attribution, and read-only determinism were verified.
 
+### P6.10 — CI quality gate status contract
+
+**Status: implementation submitted for independent verification.**
+
+- Translate an existing persisted QualityGateEvaluation into a provider-neutral, versioned CI status payload.
+- Map passed to success/exit 0, failed to failure/exit 1, and inconclusive to neutral/exit 2; never collapse inconclusive into success or failure.
+- Require an exact policy snapshot and validate evaluation provenance against its persisted run, project, and revision.
+- Include stable run/evaluation/revision provenance, policy thresholds, outcome counts, pass rate, and decision reasons.
+- Keep status generation read-only and deterministic; do not trigger evaluation, network callbacks, deployment actions, or CI-provider-specific side effects.
+
+**Acceptance:** a CI consumer can map the status contract to its native check/report mechanism without reinterpreting quality policy; missing evaluations and provenance mismatches fail explicitly, and status generation never mutates persisted evidence.
+
+
 ## Cross-cutting requirements
 
 - Project and revision identity on all relevant records.
@@ -246,16 +259,3 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 
 See [Platform Architecture](architecture/PLATFORM_ARCHITECTURE.md), [Quality Execution Architecture](architecture/QUALITY_EXECUTION_ARCHITECTURE.md), and [AI Quality Engineer](architecture/AI_QUALITY_ENGINEER.md).
-
-
-### P6.10 — CI quality gate status contract
-
-**Status: implementation submitted for independent verification.**
-
-- Translate an existing persisted QualityGateEvaluation into a provider-neutral, versioned CI status payload.
-- Map passed to success/exit 0, failed to failure/exit 1, and inconclusive to neutral/exit 2; never collapse inconclusive into success or failure.
-- Require an exact policy snapshot and validate evaluation provenance against its persisted run, project, and revision.
-- Include stable run/evaluation/revision provenance, policy thresholds, outcome counts, pass rate, and decision reasons.
-- Keep status generation read-only and deterministic; do not trigger evaluation, network callbacks, deployment actions, or CI-provider-specific side effects.
-
-**Acceptance:** a CI consumer can map the status contract to its native check/report mechanism without reinterpreting quality policy; missing evaluations and provenance mismatches fail explicitly, and status generation never mutates persisted evidence.

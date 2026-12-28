@@ -56,6 +56,7 @@ def create_run(repo, run_id, revision, outcomes, offset):
     [
         (["passed", "passed"], "passed", "success", 0),
         (["passed", "failed"], "failed", "failure", 1),
+        (["unknown"], "inconclusive", "neutral", 2),
     ],
 )
 def test_ci_status_maps_persisted_gate_decisions(tmp_path, outcomes, decision, conclusion, exit_code):
