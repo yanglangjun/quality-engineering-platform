@@ -29,7 +29,7 @@ Identity and content are separate:
 - API: project + normalized HTTP method set + normalized endpoint path. If multiple APIs collide on this key, snapshot construction fails; do not silently merge or guess by method/controller name.
 - DTO: project + fully qualified schema name.
 - Declared field: DTO identity + field name.
-- Relationship: source ref + relation kind + target ref.
+- Relationship: source ref + relation kind + target ref + stable source symbol when available (for example, the declaring field or Controller method), so two fields that reference the same DTO remain distinct.
 - Effective field: effective DTO identity + field name.
 
 Fingerprint input is canonical JSON (UTF-8, sorted object keys, stable list ordering, compact separators, no NaN). SHA-256 is used. Evidence location, line numbers, excerpts, scan timestamps, branch name, and other provenance-only metadata are excluded from semantic fingerprints. Evidence remains persisted and is attached to change records as before/after provenance. Field declaration order is not semantic; fields are sorted by name. Constraints, annotations, API parameters, permissions, deprecation state, JSON behavior, types, parent refs, and relationship topology are semantic.
