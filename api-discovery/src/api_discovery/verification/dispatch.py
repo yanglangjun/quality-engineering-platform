@@ -76,6 +76,38 @@ class VerificationDispatchService:
         self._output_limit = output_limit_bytes
 
     @staticmethod
+    def _redact(value: str, secrets) -> str:
+        for secret in secrets:
+            if secret:
+                value = value.replace(secret, "[REDACTED]")
+        return value
+
+    def _workspace_run_dir(self, run_id: str) -> Path:
+        """Create a run directory without following pre-existing symlinks."""
+        current = self._workspace
+        for part in (".workspace", "verification-workloads", run_id):
+            current = current / part
+            if current.is_symlink():
+                raise ValueError("workspace workload path must not contain symlinks")
+            current.mkdir(exist_ok=True)
+            if current.is_symlink() or not current.is_dir():
+                raise ValueError("workspace workload path is not a safe directory")
+            resolved = current.resolve(strict=True)
+            if self._workspace not in resolved.parents:
+                raise ValueError("workspace workload path escapes configured workspace")
+        return current
+
+    def _workspace_report_path(self, run_id: str) -> Path:
+        directory = self._workspace_run_dir(run_id)
+        report = directory / "junit.xml"
+        if report.is_symlink():
+            raise ValueError("workspace report path must not be a symlink")
+        resolved = report.resolve(strict=False)
+        if resolved.parent != directory.resolve(strict=True):
+            raise ValueError("workspace report path escapes run directory")
+        return report
+
+    @staticmethod
     def _secret_names(manifest: Mapping) -> tuple[str, ...]:
         names: set[str] = set()
         for case in manifest["cases"]:
@@ -122,6 +154,10 @@ class VerificationDispatchService:
         case_ids: tuple[str, ...], policy: HttpWorkloadPolicy,
         cancel_event: Event | None = None,
     ) -> DispatchResult:
+        if (not isinstance(run_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,117}", run_id)
+                or run_id in {".", ".."}):
+            raise ValueError("run_id must be a safe 1-118 character identifier")
         if not case_ids or len(case_ids) != len(set(case_ids)):
             raise ValueError("case_ids must be a non-empty unique sequence")
         cases = tuple(self._assets.load_case(case_id) for case_id in case_ids)
@@ -154,8 +190,10 @@ class VerificationDispatchService:
         self._records.save_run(running, expected_updated_at=run.updated_at)
 
         manifest_bytes = render_manifest(manifest).encode("utf-8")
-        manifest_path = self._workspace / ".workspace" / "verification-workloads" / run_id / "manifest.json"
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        run_directory = self._workspace_run_dir(run_id)
+        manifest_path = run_directory / "manifest.json"
+        if manifest_path.is_symlink():
+            raise ValueError("workspace manifest path must not be a symlink")
         manifest_path.write_bytes(manifest_bytes)
         # The artifact copy is retained for audit; the workspace copy is the runner input.
         self._write_artifact(run_id, "manifest", "manifest.json", manifest_bytes, "application/json")
@@ -215,7 +253,7 @@ class VerificationDispatchService:
             self._write_artifact(run_id, "stdout", "stdout.txt", redacted_stdout.encode(), "text/plain", execution_id),
             self._write_artifact(run_id, "stderr", "stderr.txt", redacted_stderr.encode(), "text/plain", execution_id),
         ]
-        report_path = self._workspace / ".workspace" / "verification-workloads" / run_id / "junit.xml"
+        report_path = self._workspace_report_path(run_id)
         if report_path.is_file():
             report_bytes = report_path.read_bytes()
             for secret in resolved_secrets.values():
