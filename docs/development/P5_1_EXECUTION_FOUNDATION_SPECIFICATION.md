@@ -15,7 +15,7 @@ The execution engine is distinct from P4 test assets. TestScenario and TestCase 
 - **ExecutionRequest:** caller-supplied execution ID, project/revision context, executor selection, command and arguments, working directory, environment overrides, timeout, and optional metadata.
 - **ExecutionResult:** execution ID, terminal status, process exit code when available, start/end timestamps, duration, stdout/stderr, timeout/cancellation indicators, and structured error information.
 - **Executor:** protocol that accepts a validated request and returns an ExecutionResult. Implementations must not invent test-case outcomes.
-- **ExecutionStatus:** queued, running, succeeded, failed, timed_out, cancelled, and error. These describe process execution, not test assertion outcomes.
+- **ExecutionStatus:** succeeded, failed, timed_out, cancelled, and error are the terminal process outcomes represented by the current enum. queued/running are orchestration lifecycle states reserved for a later scheduler; they are not currently emitted by LocalProcessExecutor. These describe process execution, not test assertion outcomes.
 
 P5.1 does not yet define VerificationRun, TestCaseResult, or QualityReport persistence. Those belong to later P5 increments after the executor contract is exercised.
 
@@ -42,11 +42,11 @@ Initial safeguards:
 - Require an existing working directory and a non-empty executable/argument vector.
 - Execute without a shell.
 - Accept environment overrides as explicit key/value data; do not implicitly copy the full host environment into the child process.
-- Apply a finite wall-clock timeout.
+- Apply a finite wall-clock timeout to the complete execution lifecycle, including inherited stdout/stderr pipes; terminate the POSIX process group when descendants keep those pipes open after the direct child exits.
 - Capture stdout and stderr without merging them.
 - Support cooperative cancellation and terminate/kill escalation where the platform permits.
 - Do not expose platform credentials by default.
-- Bound output capture to a documented maximum; report truncation explicitly rather than silently dropping evidence.
+- Bound output capture to a documented maximum using streaming readers; report truncation explicitly rather than silently dropping evidence. Reader threads must be drained or terminated within the execution deadline.
 - Never permit the executor to change its working directory outside the caller-selected path.
 
 P5.2 DockerExecutor will be the isolation boundary for project-specific or untrusted workloads. It must default to non-root, non-privileged containers, bounded CPU/memory/process/time, restricted mounts, explicit network policy, and no host Docker socket mount.
