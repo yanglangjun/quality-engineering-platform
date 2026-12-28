@@ -220,3 +220,15 @@ def test_docker_environment_is_immutable_and_root_group_is_rejected(tmp_path):
     assert config.docker_environment["PATH"] == "/usr/bin"
     with pytest.raises(ValueError, match="non-root"):
         _config(tmp_path, user="10001:0")
+
+def test_docker_daemon_exit_codes_are_runner_errors_not_workload_failures(tmp_path):
+    process = FakeProcessExecutor([
+        _result("run-123", ExecutionStatus.FAILED, exit_code=125, stderr="image not found"),
+        _result("cleanup"),
+    ])
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+    result = executor.execute(_request(tmp_path))
+    assert result.status is ExecutionStatus.ERROR
+    assert result.exit_code is None
+    assert result.error_type == "DockerExecutionError"
+    assert "image not found" in result.error_message
