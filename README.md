@@ -54,7 +54,7 @@ Implemented and independently verified; P5.1 and P5.2 are frozen:
 - P5.1 execution foundation: validated execution requests, Executor contract, and trusted LocalProcessExecutor with bounded streaming output, timeout, cancellation, process-group cleanup, and structured process outcomes (independently verified: 80 tests passed; frozen at `6761f16b12485348bb5364c3000008486120522d`).
 - P5.2 DockerExecutor: non-root containers, dropped capabilities, no-new-privileges, read-only root filesystem, bounded CPU/memory/PIDs/tmpfs, network disabled, workspace-only mount, explicit environment forwarding, timeout/cancellation, and reconciled container cleanup. Independently verified at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0` (98 passed, 2 skipped, zero failures/warnings; real Docker integration 2 passed; 12 stress iterations with zero orphan containers).
 
-P5.3 specification is committed; implementation has not yet begun:
+P5.3 specification is committed. P5.3.1 persistence foundation is implemented and awaiting independent verification; P5.3.2–P5.3.4 remain planned:
 - P5.3.1: persisted run/execution/case-result/report/artifact domain records and JSON repositories.
 - P5.3.2: controlled generation and execution of approved HTTP test assets.
 - P5.3.3: hardened JUnit XML parsing and deterministic outcome reconciliation.
@@ -64,7 +64,7 @@ Planned:
 - Provider-neutral AI quality engineering workflows and governed AI review.
 - Quality reports, findings, gates, history, and CI integration as product capabilities.
 
-The P4 test-asset foundation, P5.1 execution foundation, and P5.2 Docker execution are frozen. P5.1 LocalProcessExecutor is for trusted commands only; deliberately detached descendants that escape its POSIX process group are outside its cleanup boundary. P5.2 cleanup has a finite daemon-observation window: an exceptionally late Docker create may outlive it, in which case cleanup reports an explicit timeout rather than claiming success. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md), [P5.1 Execution Foundation Specification](docs/development/P5_1_EXECUTION_FOUNDATION_SPECIFICATION.md), and [P5.3 Runtime Verification Specification](docs/development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
+P4, P5.1, and P5.2 are frozen. P5.3.1 is implemented and awaiting independent verification. P5.1 LocalProcessExecutor is for trusted commands only; deliberately detached descendants that escape its POSIX process group are outside its cleanup boundary. P5.2 cleanup has a finite daemon-observation window: an exceptionally late Docker create may outlive it, in which case cleanup reports an explicit timeout rather than claiming success. The repository's external developer verification workflow validates this repository and is not the product execution engine. See the [Roadmap](docs/ROADMAP.md), [Platform Architecture](docs/architecture/PLATFORM_ARCHITECTURE.md), [P4 Test Asset Management Specification](docs/development/P4_TEST_ASSET_MANAGEMENT_SPECIFICATION.md), [P5.1 Execution Foundation Specification](docs/development/P5_1_EXECUTION_FOUNDATION_SPECIFICATION.md), and [P5.3 Runtime Verification Specification](docs/development/P5_3_RUNTIME_VERIFICATION_SPECIFICATION.md).
 
 ## Development and verification
 
