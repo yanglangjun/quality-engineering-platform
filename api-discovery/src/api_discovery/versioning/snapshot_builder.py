@@ -5,7 +5,7 @@ from typing import Iterable
 
 from api_discovery.models import ApiAsset, ObjectSchema, SchemaDiagnostic
 from api_discovery.models.relationships import EffectiveObjectSchema, SchemaRelationship
-from .fingerprint import fingerprint
+from .fingerprint import fingerprint, normalize_api_path
 from .models import ProjectRevision, QualityAssetSnapshot
 
 
@@ -28,7 +28,7 @@ class QualityAssetSnapshotBuilder:
             if api.project_id != revision.project_id:
                 raise ValueError("API project_id does not match snapshot revision")
             methods = ",".join(sorted(api.endpoint.http_methods))
-            path = "/" + "/".join(part for part in api.endpoint.path.split("/") if part)
+            path = normalize_api_path(api.endpoint.path)
             add(f"api:{revision.project_id}:{methods}:{path}", api)
         for schema in schemas:
             add(f"schema:{revision.project_id}:{schema.name}", schema)
