@@ -92,7 +92,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ## P6 — Quality governance and integration
 
-**Status: P6.1 deterministic quality gates implemented and submitted for independent verification; remaining governance and integration capabilities planned.**
+**Status: P6.1 deterministic quality gates independently verified and frozen; P6.2 quality history and revision comparison implemented and submitted for independent verification.**
 
 - Deterministic quality gates and configurable policies.
 - Quality history, trends, and revision comparisons.
@@ -109,7 +109,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.1 — Deterministic quality gates
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `5a17e4dc9d3e12601aec2ad25f9d7a675c0c0cb1`.**
 
 - Evaluate only persisted VerificationRun, TestCaseResult, TestReport, and ArtifactRecord records.
 - Persist an immutable decision linked to project, revision, run, and a versioned policy snapshot.
@@ -118,6 +118,18 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - Persist reasons and outcome counts for auditability.
 
 **Acceptance:** a complete validated all-pass run passes; policy violations fail; incomplete or infrastructure-error runs remain inconclusive; repeated evaluation is idempotent for the same run state and policy version.
+
+### P6.2 — Quality history and revision comparison
+
+**Status: implementation submitted for independent verification.**
+
+- Query persisted quality-gate evaluations by project and exact policy ID/version.
+- Return a bounded, newest-first history with run, revision, decision, counts, pass rate, and evaluation provenance.
+- Compare the latest evaluated runs for two distinct revisions under the same policy snapshot.
+- Report outcome-count deltas, pass-rate delta, decision changes, and per-case regressions/improvements for case IDs shared by both runs.
+- Keep this as a read-only derived view; never mutate runs, reports, case results, or gate evaluations.
+
+**Acceptance:** history is project/policy scoped and deterministic; revision comparisons require available gate history for both revisions; case-level changes are calculated only for shared case IDs; missing history and invalid limits fail explicitly.
 
 ## Cross-cutting requirements
 
@@ -135,7 +147,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 - P0 discovery, P1 relationships, and P2 versioning/diff are implemented and frozen.
 - P4 test asset management is implemented, independently verified (68/68 tests), and frozen at `fd2bea29110b039d06694151156e9987955646f1`.
 - P5.1 is implemented, independently verified (80/80 tests), and frozen at `6761f16b12485348bb5364c3000008486120522d`. P5.2 Docker isolation is implemented, independently verified, and frozen at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0`.
-- P5.3.1 persistence is implemented, independently verified, and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`. P5.3.2 and P5.3.3 are implemented, independently verified, and frozen; P5.3.4 real-RuoYi success, assertion-failure, and transport-error execution is independently verified and frozen at `d2b5fd7cb8bc794c1abf9a16cc744352fa81df1f` (243 passed, 3 opt-in skips, 0 failed; real Docker and RuoYi integration passed).
+- P5.3.1 persistence is implemented, independently verified, and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`. P5.3.2 and P5.3.3 are implemented, independently verified, and frozen; P5.3.4 real-RuoYi success, assertion-failure, and transport-error execution is independently verified and frozen at `d2b5fd7cb8bc794c1abf9a16cc744352fa81df1f` (243 passed, 3 opt-in skips, 0 failed; real Docker and RuoYi integration passed). P6.1 deterministic quality gates are independently verified and frozen at `5a17e4dc9d3e12601aec2ad25f9d7a675c0c0cb1` (257 passed, 3 opt-in skips, 0 failed; real Docker and RuoYi gate integration passed).
 - P3 AI workflows remain planned. P5 is underway with a single-host local/Docker execution model, not a distributed runtime fleet.
 - OpenTelemetry/OTLP ingestion, ARMS integration, automated repair-task generation, and fix-to-regression traceability are future capabilities; they do not expand the current P4 implementation scope.
 

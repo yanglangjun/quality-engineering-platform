@@ -73,6 +73,11 @@ P4, P5.1, P5.2, and P5.3.1–P5.3.3 are frozen. P5.1 LocalProcessExecutor is for
 
 P6.1 deterministic quality gates evaluate persisted verification results against versioned policies and store traceable decisions; independent acceptance is pending.
 
+## Quality governance
+
+- P6.1 deterministic quality gates evaluate validated persisted run evidence and persist immutable, policy-versioned decisions.
+- P6.2 quality history and revision comparison provide read-only project/policy-scoped history, pass-rate and outcome deltas, and shared-case regression/improvement signals.
+
 ## Development and verification
 
 The repository's external developer verification workflow is read-only and validates platform development commits. It is not the product execution engine. The product's internal verification capability will execute tests for connected systems under test and persist structured outcomes and artifacts.

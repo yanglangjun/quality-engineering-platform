@@ -13,6 +13,7 @@ from .junit import (
 )
 from .service import VerificationRunBundle, VerificationRunService
 from .quality_gate import QualityGatePolicy, QualityGateService
+from .quality_history import QualityHistoryEntry, QualityHistoryService, RevisionQualityComparison
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
@@ -22,4 +23,5 @@ __all__ = [
     "DispatchResult", "VerificationDispatchService",
     "JUnitParser", "JUnitReportError", "VerificationResultReconciliationService",
     "VerificationRunBundle", "VerificationRunService", "QualityGatePolicy", "QualityGateService",
+    "QualityHistoryEntry", "QualityHistoryService", "RevisionQualityComparison",
 ]
