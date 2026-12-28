@@ -296,7 +296,8 @@ def test_nonzero_process_with_failure_report_closes_run_as_failed(tmp_path):
 def test_reconciliation_rejects_artifact_hash_mismatch(tmp_path):
     repo, root = _running_repository(tmp_path)
     _save_junit(repo, root, suite())
-    (root / "run-1/junit.xml").write_text("<testsuite/>", encoding="utf-8")
+    original = (root / "run-1/junit.xml").read_bytes()
+    (root / "run-1/junit.xml").write_bytes(original.replace(b"case-1", b"case-X", 1))
     run = _reconciler(repo, root).reconcile(
         run_id="run-1", execution_id="run-1-execution", junit_artifact_id="artifact-junit",
     )
