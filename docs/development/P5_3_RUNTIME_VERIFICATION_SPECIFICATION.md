@@ -1,6 +1,6 @@
 # P5.3 — Runtime Verification, Reports, and Persistence Specification
 
-**Status:** P5.3.1 implemented, independently verified, and frozen; P5.3.2–P5.3.4 remain planned  
+**Status:** P5.3.1 implemented, independently verified, and frozen; P5.3.2 implementation in progress; P5.3.3–P5.3.4 remain planned  
 **P5.3.1 frozen baseline:** `fbe2f273d7750912390b86d4aa13c3bc96da9a70`  
 **P5.3.1 acceptance:** 141 passed, 2 default-suite opt-in skips, 0 failed, 0 warnings; both real-Docker opt-in integration probes separately passed  
 **Depends on:** frozen P4 test assets, P5.1 Executor contract, and P5.2 DockerExecutor  
@@ -43,7 +43,7 @@ P5.3 is delivered in independently verifiable vertical slices:
 - Generate stable pytest test identities from run ID and case ID; write JUnit XML to a known run-scoped artifact path.
 - Execute the generated workload only through an injected P5 Executor (DockerExecutor for untrusted project/test workloads; LocalProcessExecutor only for trusted platform-controlled commands).
 - Current compiler increment deliberately accepts exactly one `http_request` step per case because the P4 assertion model does not yet identify which response a multi-request case should assert against. Multi-step HTTP workflows require an explicit response/step binding model before they are enabled.
-- Redirects are disabled in this increment. The runner rechecks the manifest host allowlist before issuing each request.
+- Redirects are not followed in this increment. A 3xx response is returned as an ordinary HTTP response for explicit status/header/body assertions; the runner never follows its Location target. The runner rechecks the normalized manifest host allowlist before issuing each request.
 - The platform-generated runner and its dependencies are versioned platform assets, not user-controlled scripts.
 
 ### P5.3.3 — JUnit parsing and outcome reconciliation
