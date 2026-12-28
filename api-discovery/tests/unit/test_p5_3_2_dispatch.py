@@ -61,7 +61,7 @@ def _service(tmp_path, executor, *, secret_resolver=None):
         executor=executor, executor_kind="fake",
         test_assets=assets, verification_records=records,
         workspace_root=workspace, artifact_root=tmp_path / "artifacts",
-        runner_image="python:3.12", secret_resolver=secret_resolver,
+        secret_resolver=secret_resolver,
     )
     return service, assets, records, workspace
 
@@ -131,7 +131,7 @@ def test_nonzero_process_is_persisted_and_run_is_not_marked_passed(tmp_path):
 
 def test_dispatch_rejects_missing_secret_resolver_before_execution(tmp_path):
     executor = FakeExecutor()
-    service, assets, _, _ = _service(tmp_path, executor)
+    service, assets, records, _ = _service(tmp_path, executor)
     _case(assets, secret=True)
     try:
         service.dispatch(
@@ -143,3 +143,4 @@ def test_dispatch_rejects_missing_secret_resolver_before_execution(tmp_path):
     else:
         raise AssertionError("expected missing secret resolver to fail")
     assert executor.request is None
+    assert records.list_runs("project-1") == ()
