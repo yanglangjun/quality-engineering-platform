@@ -279,3 +279,26 @@ def test_parser_rejects_utf16_encoded_dtd_entity_payload():
     payload = '<!DOCTYPE testsuite [<!ENTITY x "expanded">]><testsuite>&x;</testsuite>'.encode("utf-16")
     with pytest.raises(JUnitReportError, match="UTF-8"):
         parser().parse(payload, run_id="run-1", case_ids=("case-1",))
+
+def test_nonzero_process_with_failure_report_closes_run_as_failed(tmp_path):
+    repo, root = _running_repository(tmp_path, status=ExecutionStatus.FAILED)
+    data = (
+        f'<testsuite tests="2">{xml_case("run-1", "case-1", "failure")}'
+        f'{xml_case("run-1", "case-2")}</testsuite>'
+    ).encode()
+    _save_junit(repo, root, data)
+    run = _reconciler(repo, root).reconcile(
+        run_id="run-1", execution_id="run-1-execution", junit_artifact_id="artifact-junit",
+    )
+    assert run.status == "failed"
+
+
+def test_reconciliation_rejects_artifact_hash_mismatch(tmp_path):
+    repo, root = _running_repository(tmp_path)
+    _save_junit(repo, root, suite())
+    (root / "run-1/junit.xml").write_text("<testsuite/>", encoding="utf-8")
+    run = _reconciler(repo, root).reconcile(
+        run_id="run-1", execution_id="run-1-execution", junit_artifact_id="artifact-junit",
+    )
+    assert run.status == "error"
+    assert {item.outcome for item in repo.list_case_results("run-1")} == {"unknown"}
