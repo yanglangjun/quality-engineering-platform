@@ -167,12 +167,23 @@ class QualityFeedbackService:
                 task is None or fix is None
                 or fix.task_id != task.task_id
                 or fix.finding_id != task.finding_id
+                or fix.project_id != project_id or fix.source_revision != task.revision
                 or (verification.project_id, verification.source_revision) != (project_id, task.revision)
                 or (verification.fix_id, verification.task_id, verification.finding_id) !=
                    (fix.fix_id, task.task_id, task.finding_id)
                 or verification.fix_revision != fix.fix_revision
             ):
                 raise ValueError(f"repair verification provenance is invalid: {verification.verification_id}")
+            run = self._records.load_run(verification.run_id)
+            evaluation = self._records.load_gate_evaluation(verification.evaluation_id)
+            if (
+                run.project_id != project_id or run.revision != verification.fix_revision
+                or evaluation.run_id != run.run_id
+                or evaluation.project_id != project_id
+                or evaluation.revision != verification.fix_revision
+                or evaluation.decision != verification.decision
+            ):
+                raise ValueError(f"repair verification evidence provenance is invalid: {verification.verification_id}")
             bucket = verification_counts.setdefault(task.revision, {})
             bucket[verification.decision] = bucket.get(verification.decision, 0) + 1
 
