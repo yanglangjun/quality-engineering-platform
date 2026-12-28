@@ -5,7 +5,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
 import re
-from typing import Any
+import math
+from typing import Any, Iterable
 
 from api_discovery.execution.models import ExecutionStatus
 
@@ -27,6 +28,8 @@ def _time(value: datetime, name: str) -> None:
 
 
 def _strings(values: tuple[str, ...], name: str, *, unique: bool = True) -> tuple[str, ...]:
+    if isinstance(values, (str, bytes)) or not isinstance(values, Iterable):
+        raise ValueError(f"{name} must be an iterable of strings, not a string or bytes value")
     result = tuple(values)
     if any(not isinstance(v, str) or not v.strip() for v in result):
         raise ValueError(f"{name} must contain non-empty strings")
@@ -123,11 +126,13 @@ class ExecutionRecord:
         _time(self.started_at, "started_at"); _time(self.finished_at, "finished_at")
         if self.finished_at < self.started_at:
             raise ValueError("finished_at cannot precede started_at")
-        if self.duration_seconds < 0:
-            raise ValueError("duration_seconds must be non-negative")
+        if isinstance(self.duration_seconds, bool) or not isinstance(self.duration_seconds, (int, float)) or not math.isfinite(self.duration_seconds) or self.duration_seconds < 0:
+            raise ValueError("duration_seconds must be a finite non-negative number")
+        if self.exit_code is not None and (not isinstance(self.exit_code, int) or isinstance(self.exit_code, bool)):
+            raise ValueError("exit_code must be an integer or None")
         if self.process_status is ExecutionStatus.SUCCEEDED and self.exit_code != 0:
             raise ValueError("succeeded process requires exit_code 0")
-        if self.process_status is ExecutionStatus.FAILED and (not isinstance(self.exit_code, int) or self.exit_code == 0):
+        if self.process_status is ExecutionStatus.FAILED and (self.exit_code is None or self.exit_code == 0):
             raise ValueError("failed process requires non-zero exit_code")
         if self.process_status in {ExecutionStatus.TIMED_OUT, ExecutionStatus.CANCELLED, ExecutionStatus.ERROR} and self.exit_code is not None:
             raise ValueError("incomplete process must not have exit_code")
@@ -137,6 +142,7 @@ class ExecutionRecord:
 @dataclass(frozen=True, slots=True)
 class TestCaseResult:
     """Validated per-case outcome from a future report parser; never inferred from exit code."""
+    __test__ = False
     result_id: str
     run_id: str
     case_id: str
@@ -160,6 +166,7 @@ class TestCaseResult:
 @dataclass(frozen=True, slots=True)
 class TestReport:
     """Parser-produced report summary; counts are reconciled against case results."""
+    __test__ = False
     report_id: str
     run_id: str
     source_artifact_id: str
