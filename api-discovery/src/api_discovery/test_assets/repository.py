@@ -1,4 +1,5 @@
 """Atomic JSON persistence for test scenarios and cases."""
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 import json
@@ -98,9 +99,52 @@ class JsonTestAssetRepository:
             raise ValueError("asset path escapes repository directory")
         return path
 
+    @contextmanager
+    def _asset_lock(self, path: Path):
+        """Hold an OS-level per-asset lock across the full read/check/write cycle.
+
+        The lock file is deliberately persistent: unlinking a lock file after
+        release can let waiters and new callers lock different inodes.
+        """
+        lock_path = path.with_name(f".{path.name}.lock")
+        flags = os.O_CREAT | os.O_RDWR
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        fd = os.open(lock_path, flags, 0o600)
+        locked = False
+        try:
+            if os.name == "nt":
+                import msvcrt
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            locked = True
+            yield
+        finally:
+            if locked:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
     def _save(self, path: Path, asset: TestScenario | TestCase,
               expected_updated_at: datetime | None) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
+        with self._asset_lock(path):
+            return self._save_locked(path, asset, expected_updated_at)
+
+    def _save_locked(self, path: Path, asset: TestScenario | TestCase,
+                     expected_updated_at: datetime | None) -> Path:
         if path.exists():
             current = self._load(path)
             current_updated = _datetime(current["updated_at"])
