@@ -33,6 +33,7 @@ def test_real_container_security_workspace_and_cleanup(tmp_path, monkeypatch):
     probe = (
         "import os,pathlib; "
         "assert os.getuid()!=0, os.getuid(); "
+        "assert os.getgid()!=0, os.getgid(); "
         "assert not os.access('/', os.W_OK), 'root filesystem writable'; "
         "nets=set(os.listdir('/sys/class/net')); "
         "assert nets <= {'lo'}, nets; "
@@ -54,7 +55,6 @@ def test_real_container_security_workspace_and_cleanup(tmp_path, monkeypatch):
 
 def test_real_container_timeout_and_cancellation_are_cleaned(tmp_path):
     import threading
-    import time
 
     image = os.environ.get("QE_DOCKER_INTEGRATION_IMAGE")
     if not image or not shutil.which("docker"):
