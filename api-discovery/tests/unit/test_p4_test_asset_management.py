@@ -1,5 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timezone
+from threading import Barrier
 
 import pytest
 
@@ -136,3 +138,33 @@ def test_repository_rejects_updates_without_advancing_updated_at(tmp_path):
     with pytest.raises(TestAssetConflictError, match="strictly later"):
         repository.save_scenario(unchanged_version, expected_updated_at=advanced.updated_at)
     assert repository.load_scenario(original.scenario_id) == advanced
+
+
+
+def test_repository_serializes_concurrent_optimistic_updates(tmp_path):
+    repository = JsonTestAssetRepository(tmp_path / "assets")
+    original = _scenario()
+    repository.save_scenario(original)
+    contenders = 16
+    barrier = Barrier(contenders)
+    next_version = datetime(2026, 12, 29, tzinfo=timezone.utc)
+
+    def update(index):
+        candidate = replace(original, description=f"writer-{index}", updated_at=next_version)
+        barrier.wait(timeout=5)
+        try:
+            repository.save_scenario(candidate, expected_updated_at=original.updated_at)
+            return ("saved", index)
+        except TestAssetConflictError:
+            return ("conflict", index)
+
+    with ThreadPoolExecutor(max_workers=contenders) as pool:
+        outcomes = list(pool.map(update, range(contenders)))
+
+    saved = [index for status, index in outcomes if status == "saved"]
+    conflicts = [index for status, index in outcomes if status == "conflict"]
+    assert len(saved) == 1
+    assert len(conflicts) == contenders - 1
+    persisted = repository.load_scenario(original.scenario_id)
+    assert persisted.description == f"writer-{saved[0]}"
+    assert persisted.updated_at == next_version
