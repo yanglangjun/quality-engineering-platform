@@ -1,6 +1,6 @@
 """Platform-managed verification run, persistence, and workload generation."""
 from .models import (
-    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, QualityGateEvaluation, TestCaseResult, TestReport, VerificationRun,
+    ArtifactRecord, ExecutionRecord, FindingEvent, FindingRecord, QualityGateEvaluation, RepairTaskRecord, TestCaseResult, TestReport, VerificationRun,
 )
 from .repository import (
     JsonVerificationRepository, VerificationRecordConflictError,

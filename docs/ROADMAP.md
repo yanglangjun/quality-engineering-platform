@@ -134,7 +134,7 @@ The stages describe capability dependencies, not fixed calendar promises. Implem
 
 ### P6.3 — Finding lifecycle and audit trail
 
-**Status: implementation submitted for independent verification.**
+**Status: implemented, independently verified, and frozen at `f22a73d1808d65537de4990cf38c6953abbf8373`.**
 
 - Create findings linked to an immutable project revision, verification run, optional case result, and same-run evidence artifacts.
 - Maintain open, acknowledged, and resolved states with explicit reopen transitions.
