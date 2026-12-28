@@ -239,13 +239,38 @@ class JavaDtoScanner:
                                 groups=tuple(attributes.get("groups", ())) if isinstance(attributes.get("groups", ()), (list, tuple)) else (),
                                 evidence=(annotation_evidence,),
                             ))
+                    json_input = json_output = None
+                    json_inclusion = field_format = None
+                    read_only = write_only = False
+                    for annotation_node in _annotations(source, field_node):
+                        annotation_name = _annotation_name(source, annotation_node)
+                        attributes = _annotation_attributes(source, annotation_node)
+                        if annotation_name == "JsonProperty":
+                            access = str(attributes.get("access", ""))
+                            if access.endswith("WRITE_ONLY"):
+                                json_input, json_output, write_only = True, False, True
+                            elif access.endswith("READ_ONLY"):
+                                json_input, json_output, read_only = False, True, True
+                    elif annotation_name == "JsonIgnore":
+                        ignored = attributes.get("value", True)
+                        json_input = json_output = not bool(ignored)
+                    elif annotation_name == "JsonFormat":
+                        field_format = attributes.get("pattern")
+                    elif annotation_name == "JsonInclude":
+                        json_inclusion = str(attributes.get("value", ""))
                     field = FieldSchema(
                         name=field_name,
                         data_type=raw_type,
                         declaring_schema_ref=class_ref,
                         type_ref=_type_reference(raw_type, type_parameters),
+                        format=field_format,
+                        read_only=read_only,
+                        write_only=write_only,
                         constraints=tuple(constraints),
                         evidence=(declaration_evidence,),
+                        json_input=json_input,
+                        json_output=json_output,
+                        json_inclusion=json_inclusion,
                         annotations=tuple(annotations),
                         diagnostics=tuple(diagnostics),
                     )
