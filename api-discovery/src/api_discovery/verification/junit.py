@@ -81,10 +81,14 @@ class JUnitParser:
             raise JUnitReportError("JUnit report must be non-empty bytes")
         if len(data) > MAX_REPORT_BYTES:
             raise JUnitReportError("JUnit report exceeds the 16 MiB limit")
-        if _FORBIDDEN_DECLARATION.search(data):
+        try:
+            xml_text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise JUnitReportError("JUnit XML must use UTF-8 encoding") from exc
+        if _FORBIDDEN_DECLARATION.search(xml_text):
             raise JUnitReportError("DOCTYPE and ENTITY declarations are forbidden")
         try:
-            root = ET.fromstring(data)
+            root = ET.fromstring(xml_text)
         except (ET.ParseError, ValueError, RecursionError) as exc:
             raise JUnitReportError("JUnit XML is malformed or unsupported") from exc
 
@@ -108,6 +112,10 @@ class JUnitParser:
         if _tag(root) == "testsuite":
             suites = [root]
         elif _tag(root) == "testsuites":
+            if any(_tag(child) == "error" for child in list(root)):
+                diagnostics = ["testsuites-level error element is present"]
+            else:
+                diagnostics = []
             suites = [node for node in root.iter() if _tag(node) == "testsuite"]
             if not suites:
                 raise JUnitReportError("testsuites root contains no testsuite")
@@ -117,7 +125,7 @@ class JUnitParser:
         if not case_ids or len(case_ids) != len(set(case_ids)) or len(case_ids) > MAX_CASES:
             raise ValueError("case_ids must be non-empty, unique, and within the parser limit")
 
-        diagnostics: list[str] = []
+        diagnostics: list[str] = locals().get("diagnostics", [])
         matches: dict[str, list[ParsedCase]] = {case_id: [] for case_id in case_ids}
         total = 0
         global_integrity_error = False
