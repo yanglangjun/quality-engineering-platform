@@ -5,11 +5,13 @@ cd "$ROOT"
 BRANCH="$(git branch --show-current)"
 if [[ "$BRANCH" != "main" ]]; then echo "BLOCKED: expected branch 'main', current branch is '$BRANCH'." >&2; exit 10; fi
 if [[ -n "$(git status --porcelain)" ]]; then echo "BLOCKED: working tree is not clean. Nothing was changed or overwritten." >&2; git status --short; exit 10; fi
+STATE_DIR="$(git rev-parse --git-path qe-verification)"
+mkdir -p "$STATE_DIR"
+# Invalidate prior test evidence before any new preflight work, including a pull that may fail.
+rm -f "$STATE_DIR/test-status"
 echo "== Pull latest main =="
 git pull --ff-only origin main
 TARGET_SHA="$(git rev-parse HEAD)"
-STATE_DIR="$(git rev-parse --git-path qe-verification)"
-mkdir -p "$STATE_DIR"
 BASELINE_FILE="$STATE_DIR/last-verified-commit"
 RUN_FILE="$STATE_DIR/current-run"
 STATUS_FILE="$STATE_DIR/test-status"
