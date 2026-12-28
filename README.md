@@ -51,7 +51,7 @@ Implemented and verified in the current development baseline:
 - P4 test asset management: TestScenario/TestCase models, declarative steps/assertions, concurrency-safe JSON persistence, and deterministic API/schema/risk coverage analysis (independently verified: 68 tests passed; frozen at `fd2bea29110b039d06694151156e9987955646f1`).
 
 In progress:
-- P5.1 execution foundation: validated execution requests, Executor contract, and trusted LocalProcessExecutor (specification committed; implementation in progress).
+- P5.1 execution foundation: validated execution requests, Executor contract, and trusted LocalProcessExecutor with bounded streaming output, timeout, cancellation, and structured process outcomes (implementation committed; independent verification pending).
 
 Planned:
 - Provider-neutral AI quality engineering workflows and governed AI review.
