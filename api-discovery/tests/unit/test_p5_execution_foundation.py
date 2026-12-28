@@ -85,3 +85,36 @@ def test_environment_is_explicit_allowlist(tmp_path):
         _request(tmp_path, sys.executable, "-c", "import os; print(os.getenv('ONLY_BASE')); print(os.getenv('PATH'))"))
     assert "yes" in result.stdout
     assert "None" in result.stdout
+
+
+def test_descendant_holding_output_pipe_cannot_exceed_timeout(tmp_path):
+    if __import__("os").name != "posix":
+        pytest.skip("POSIX process-group behavior")
+    import time
+    code = (
+        "import subprocess,sys,time; "
+        "subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
+        "print('parent-exit', flush=True)"
+    )
+    request = _request(tmp_path, sys.executable, "-c", code, timeout_seconds=0.4)
+    started = time.monotonic()
+    result = LocalProcessExecutor(termination_grace_seconds=0.1, poll_interval_seconds=0.01).execute(request)
+    elapsed = time.monotonic() - started
+    assert result.status is ExecutionStatus.TIMED_OUT
+    assert elapsed < 2.0
+    assert "parent-exit" in result.stdout
+
+
+def test_command_rejects_bare_string(tmp_path):
+    with pytest.raises(ValueError, match="argument sequence"):
+        ExecutionRequest("exec-2", sys.executable, str(tmp_path))
+
+
+def test_execution_result_rejects_inconsistent_status_and_exit_code():
+    from datetime import datetime, timezone
+    from api_discovery.execution import ExecutionResult
+    now = datetime.now(timezone.utc)
+    with pytest.raises(ValueError, match="exit_code 0"):
+        ExecutionResult("exec-3", ExecutionStatus.SUCCEEDED, now, now, 0.0, exit_code=2)
+    with pytest.raises(ValueError, match="ExecutionStatus"):
+        ExecutionResult("exec-3", "succeeded", now, now, 0.0, exit_code=0)
