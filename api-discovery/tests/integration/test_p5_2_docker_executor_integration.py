@@ -4,7 +4,6 @@ Set QE_DOCKER_INTEGRATION_IMAGE to an image already available locally. The test
 never pulls an image and is skipped by default to keep unit tests deterministic.
 """
 import os
-from pathlib import Path
 import shutil
 import subprocess
 
