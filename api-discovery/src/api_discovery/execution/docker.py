@@ -1,0 +1,160 @@
+"""Docker-isolated executor for project workloads; requires a trusted Docker daemon."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import uuid
+from typing import Mapping
+from threading import Event
+
+from .local_process import LocalProcessExecutor
+from .models import ExecutionRequest, ExecutionResult, ExecutionStatus
+
+
+@dataclass(frozen=True)
+class DockerExecutionConfig:
+    image: str
+    workspace_root: str
+    docker_executable: str = "docker"
+    user: str = "10001:10001"
+    cpus: float = 1.0
+    memory: str = "512m"
+    pids_limit: int = 128
+    tmpfs_size: str = "64m"
+    cleanup_timeout_seconds: float = 10.0
+    docker_environment: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.image, str) or not self.image.strip() or any(c.isspace() for c in self.image):
+            raise ValueError("image must be a non-empty Docker image reference")
+        if not isinstance(self.workspace_root, str) or not self.workspace_root:
+            raise ValueError("workspace_root must be a non-empty path")
+        if not isinstance(self.docker_executable, str) or not self.docker_executable:
+            raise ValueError("docker_executable must be non-empty")
+        if not isinstance(self.user, str) or not re.fullmatch(r"[1-9][0-9]*:[0-9]+", self.user):
+            raise ValueError("user must be a numeric non-root UID:GID pair")
+        if not isinstance(self.cpus, (int, float)) or isinstance(self.cpus, bool) or not math.isfinite(self.cpus) or self.cpus <= 0:
+            raise ValueError("cpus must be finite and positive")
+        if not isinstance(self.memory, str) or not re.fullmatch(r"[1-9][0-9]*(?:[bkmg])", self.memory.lower()):
+            raise ValueError("memory must be a positive Docker memory quantity (b, k, m, or g)")
+        if not isinstance(self.pids_limit, int) or isinstance(self.pids_limit, bool) or self.pids_limit <= 0:
+            raise ValueError("pids_limit must be a positive integer")
+        if not isinstance(self.tmpfs_size, str) or not re.fullmatch(r"[1-9][0-9]*(?:k|m|g)", self.tmpfs_size.lower()):
+            raise ValueError("tmpfs_size must be a positive k/m/g quantity")
+        if not isinstance(self.cleanup_timeout_seconds, (int, float)) or isinstance(self.cleanup_timeout_seconds, bool) or not math.isfinite(self.cleanup_timeout_seconds) or self.cleanup_timeout_seconds <= 0:
+            raise ValueError("cleanup_timeout_seconds must be finite and positive")
+        env = dict(self.docker_environment)
+        allowed = {"PATH", "HOME", "DOCKER_CONFIG", "DOCKER_HOST", "DOCKER_CONTEXT",
+                   "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}
+        if set(env) - allowed:
+            raise ValueError("docker_environment contains variables outside the Docker CLI allowlist")
+        if any(not isinstance(k, str) or not isinstance(v, str) or "\x00" in k or "\x00" in v for k, v in env.items()):
+            raise ValueError("docker_environment keys and values must be NUL-free strings")
+        object.__setattr__(self, "docker_environment", dict(env))
+
+
+class DockerExecutor:
+    """Run a workload in a hardened, single-workspace Docker container.
+
+    The Docker daemon remains a privileged host service. This class does not
+    mount its socket into the workload and is not a defense against daemon compromise.
+    """
+
+    def __init__(self, config: DockerExecutionConfig, *,
+                 process_executor: LocalProcessExecutor | None = None):
+        self._config = config
+        root = Path(config.workspace_root).resolve(strict=True)
+        if not root.is_dir():
+            raise NotADirectoryError(str(root))
+        self._workspace_root = root
+        cli_env = dict(config.docker_environment)
+        if "PATH" not in cli_env:
+            cli_env["PATH"] = os.environ.get("PATH", "")
+        if "HOME" not in cli_env and os.environ.get("HOME"):
+            cli_env["HOME"] = os.environ["HOME"]
+        self._process = process_executor or LocalProcessExecutor(base_environment=cli_env)
+
+    @staticmethod
+    def _container_name(execution_id: str) -> str:
+        safe = re.sub(r"[^a-zA-Z0-9_.-]+", "-", execution_id).strip("-.")[:48] or "run"
+        return f"qe-{safe}-{uuid.uuid4().hex[:12]}"
+
+    def _workspace_location(self, working_directory: str) -> str:
+        requested = Path(working_directory).resolve(strict=True)
+        if not requested.is_dir():
+            raise NotADirectoryError(str(requested))
+        try:
+            relative = requested.relative_to(self._workspace_root)
+        except ValueError as exc:
+            raise ValueError("working_directory must resolve beneath the configured workspace_root") from exc
+        return "/workspace" if str(relative) == "." else "/workspace/" + relative.as_posix()
+
+    def _run_argv(self, request: ExecutionRequest, container_name: str) -> tuple[str, ...]:
+        workdir = self._workspace_location(request.working_directory)
+        c = self._config
+        argv = [
+            c.docker_executable, "run", "--name", container_name,
+            "--network", "none", "--user", c.user,
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+            "--read-only", "--cpus", str(c.cpus), "--memory", c.memory,
+            "--pids-limit", str(c.pids_limit),
+            "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={c.tmpfs_size}",
+            "--mount", f"type=bind,src={self._workspace_root},dst=/workspace",
+            "--workdir", workdir,
+        ]
+        for key, value in sorted(request.environment.items()):
+            argv.extend(["--env", f"{key}={value}"])
+        argv.extend([c.image, *request.command])
+        return tuple(argv)
+
+    def execute(self, request: ExecutionRequest, *, cancel_event: Event | None = None) -> ExecutionResult:
+        container_name = self._container_name(request.execution_id)
+        try:
+            argv = self._run_argv(request, container_name)
+        except Exception as exc:
+            # Reuse P5.1 result semantics for validation/launch errors.
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc)
+            return ExecutionResult(
+                execution_id=request.execution_id, status=ExecutionStatus.ERROR,
+                started_at=now, finished_at=now, duration_seconds=0.0,
+                error_type=type(exc).__name__, error_message=str(exc),
+            )
+
+        result = self._process.execute(
+            ExecutionRequest(
+                execution_id=request.execution_id, command=argv,
+                working_directory=str(self._workspace_root),
+                timeout_seconds=request.timeout_seconds,
+                environment={}, project_id=request.project_id,
+                revision=request.revision, output_limit_bytes=request.output_limit_bytes,
+            ),
+            cancel_event=cancel_event,
+        )
+        cleanup = self._process.execute(
+            ExecutionRequest(
+                execution_id=f"{request.execution_id}-cleanup",
+                command=(self._config.docker_executable, "rm", "--force", container_name),
+                working_directory=str(self._workspace_root),
+                timeout_seconds=self._config.cleanup_timeout_seconds,
+                environment={}, output_limit_bytes=16_384,
+            )
+        )
+        if cleanup.status is not ExecutionStatus.SUCCEEDED:
+            # Preserve the original failure outcome, but never claim success if
+            # the executor could not confirm container removal.
+            if result.status in (ExecutionStatus.SUCCEEDED, ExecutionStatus.FAILED):
+                return ExecutionResult(
+                    execution_id=result.execution_id, status=ExecutionStatus.ERROR,
+                    started_at=result.started_at, finished_at=max(result.finished_at, cleanup.finished_at),
+                    duration_seconds=result.duration_seconds + cleanup.duration_seconds,
+                    stdout=result.stdout, stderr=result.stderr,
+                    stdout_truncated=result.stdout_truncated, stderr_truncated=result.stderr_truncated,
+                    error_type="ContainerCleanupError",
+                    error_message=f"Container cleanup failed ({cleanup.status.value}): {cleanup.error_message or cleanup.stderr or cleanup.stdout}",
+                )
+        return result
