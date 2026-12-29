@@ -1,0 +1,317 @@
+"""Durable V3.4.2 execution-task records.
+
+The task-state JSON document is the enqueue commit point. Immutable snapshots
+are written before it; lookup indexes are deliberately derived and rebuildable.
+This repository is single-host/single-service-process only.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+from typing import Any
+from uuid import uuid4
+
+
+TASK_STATES = {
+    "queued", "claimed", "running", "completed", "failed",
+    "interrupted", "needs_attention",
+}
+_TERMINAL = {"completed", "failed", "interrupted", "needs_attention"}
+
+
+class ExecutionTaskError(ValueError):
+    pass
+
+
+class ExecutionTaskConflict(RuntimeError):
+    pass
+
+
+class ExecutionTaskNotFound(LookupError):
+    pass
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _canonical(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _canonical(v) for k, v in sorted(value.items())}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
+    return value
+
+
+def _digest(value: Any) -> str:
+    raw = json.dumps(_canonical(value), ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionTask:
+    task_id: str
+    project_id: str
+    plan_id: str
+    run_id: str
+    attempt_number: int
+    status: str
+    snapshot_digest: str
+    idempotency_key: str
+    operation: str
+    request_fingerprint: str
+    actor: str
+    created_at: str
+    updated_at: str
+    worker_id: str | None = None
+    lease_epoch: int = 0
+    task_version: int = 1
+    recovery_event_id: str | None = None
+    recovery_operation_id: str | None = None
+    quarantine_reason: str | None = None
+    diagnostics: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        for name in ("task_id", "project_id", "plan_id", "run_id", "actor"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or value in {".", ".."} or "/" in value or "\\\\" in value:
+                raise ExecutionTaskError(f"{name} is invalid")
+        if self.status not in TASK_STATES:
+            raise ExecutionTaskError("unsupported execution task state")
+        if not isinstance(self.attempt_number, int) or isinstance(self.attempt_number, bool) or self.attempt_number < 1:
+            raise ExecutionTaskError("attempt_number must be positive")
+        if self.operation not in {"start", "retry"}:
+            raise ExecutionTaskError("unsupported task operation")
+        if not isinstance(self.idempotency_key, str) or not self.idempotency_key.strip() or len(self.idempotency_key) > 200:
+            raise ExecutionTaskError("Idempotency-Key is required and must be at most 200 characters")
+        if not isinstance(self.request_fingerprint, str) or len(self.request_fingerprint) != 64:
+            raise ExecutionTaskError("request_fingerprint must be SHA-256")
+        if not isinstance(self.snapshot_digest, str) or len(self.snapshot_digest) != 64:
+            raise ExecutionTaskError("snapshot_digest must be SHA-256")
+        if not isinstance(self.lease_epoch, int) or self.lease_epoch < 0:
+            raise ExecutionTaskError("lease_epoch must be non-negative")
+        if not isinstance(self.task_version, int) or self.task_version < 1:
+            raise ExecutionTaskError("task_version must be positive")
+        object.__setattr__(self, "diagnostics", tuple(self.diagnostics))
+
+
+class JsonExecutionTaskRepository:
+    """Atomic task-state repository; snapshots and indexes are non-authoritative."""
+
+    def __init__(self, root: Path | str):
+        self.root = Path(root)
+
+    def _project_dir(self, project_id: str) -> Path:
+        if (not isinstance(project_id, str) or not project_id.strip()
+                or project_id in {".", ".."} or "/" in project_id or "\\\\" in project_id):
+            raise ExecutionTaskError("invalid project identifier")
+        root = self.root.resolve()
+        directory = self.root / project_id
+        if directory.is_symlink():
+            raise ExecutionTaskError("task project directory must not be a symlink")
+        resolved = directory.resolve()
+        if resolved.parent != root:
+            raise ExecutionTaskError("task storage path escapes root")
+        return directory
+
+    def _plan_dir(self, project_id: str, plan_id: str) -> Path:
+        if not isinstance(plan_id, str) or not plan_id.strip() or plan_id in {".", ".."} or "/" in plan_id or "\\\\" in plan_id:
+            raise ExecutionTaskError("invalid plan identifier")
+        directory = self._project_dir(project_id) / plan_id
+        if directory.is_symlink():
+            raise ExecutionTaskError("task plan directory must not be a symlink")
+        if directory.resolve().parent != self._project_dir(project_id).resolve():
+            raise ExecutionTaskError("task plan path escapes project")
+        return directory
+
+    @contextmanager
+    def plan_lock(self, project_id: str, plan_id: str):
+        directory = self._plan_dir(project_id, plan_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / ".enqueue.lock"
+        if path.is_symlink():
+            raise ExecutionTaskError("task lock must not be a symlink")
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+    def save_snapshot(self, project_id: str, plan_id: str, task_id: str, snapshot: dict[str, Any]) -> str:
+        directory = self._plan_dir(project_id, plan_id) / "snapshots"
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink():
+            raise ExecutionTaskError("snapshot directory must not be a symlink")
+        digest = _digest(snapshot)
+        target = directory / f"{task_id}.json"
+        if os.path.lexists(target):
+            raise ExecutionTaskConflict("snapshot already exists")
+        fd, temporary = tempfile.mkstemp(prefix=".snapshot-", suffix=".tmp", dir=directory)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(_canonical(snapshot), stream, ensure_ascii=False, sort_keys=True, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+            self._fsync_dir(directory)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+        return digest
+
+    def load_snapshot(self, project_id: str, plan_id: str, task_id: str, expected_digest: str) -> dict[str, Any]:
+        path = self._plan_dir(project_id, plan_id) / "snapshots" / f"{task_id}.json"
+        if path.is_symlink() or not path.is_file():
+            raise ExecutionTaskNotFound("task snapshot was not found")
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if _digest(value) != expected_digest:
+            raise ExecutionTaskError("task snapshot digest mismatch")
+        return value
+
+    def commit_task(self, task: ExecutionTask) -> ExecutionTask:
+        directory = self._plan_dir(task.project_id, task.plan_id) / "tasks"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{task.task_id}.json"
+        if os.path.lexists(path):
+            raise ExecutionTaskConflict("task already exists")
+        payload = {"format_version": 1, "task": asdict(task)}
+        self._atomic_json(path, payload)
+        return task
+
+    def update_task(self, task: ExecutionTask, *, expected_version: int) -> ExecutionTask:
+        path = self._task_path(task.project_id, task.plan_id, task.task_id)
+        with self._record_lock(path):
+            current = self._read_task(path)
+            if current.task_version != expected_version:
+                raise ExecutionTaskConflict("task version does not match")
+            if task.task_version != expected_version + 1:
+                raise ExecutionTaskConflict("task version must increase by one")
+            self._atomic_json(path, {"format_version": 1, "task": asdict(task)})
+        return task
+
+    def load_task(self, project_id: str, plan_id: str, task_id: str) -> ExecutionTask:
+        return self._read_task(self._task_path(project_id, plan_id, task_id))
+
+    def list_tasks(self, project_id: str, plan_id: str) -> tuple[ExecutionTask, ...]:
+        directory = self._plan_dir(project_id, plan_id) / "tasks"
+        if not directory.exists():
+            return ()
+        if directory.is_symlink():
+            raise ExecutionTaskError("task directory must not be a symlink")
+        records = [self._read_task(path) for path in sorted(directory.glob("*.json"))]
+        return tuple(sorted(records, key=lambda item: (item.attempt_number, item.created_at, item.task_id)))
+
+    def find_idempotent(self, project_id: str, plan_id: str, actor: str,
+                        operation: str, key: str) -> ExecutionTask | None:
+        return next((task for task in self.list_tasks(project_id, plan_id)
+                     if task.actor == actor and task.operation == operation
+                     and task.idempotency_key == key), None)
+
+    def _task_path(self, project_id: str, plan_id: str, task_id: str) -> Path:
+        if not isinstance(task_id, str) or not task_id or task_id in {".", ".."} or "/" in task_id or "\\\\" in task_id:
+            raise ExecutionTaskNotFound("execution task was not found")
+        path = self._plan_dir(project_id, plan_id) / "tasks" / f"{task_id}.json"
+        if path.is_symlink() or path.parent.is_symlink():
+            raise ExecutionTaskError("task record path must not contain symlinks")
+        if path.parent.resolve().parent != self._plan_dir(project_id, plan_id).resolve():
+            raise ExecutionTaskError("task record escapes plan directory")
+        if not path.is_file():
+            raise ExecutionTaskNotFound("execution task was not found")
+        return path
+
+    @contextmanager
+    def _record_lock(self, path: Path):
+        lock = path.with_name("." + path.name + ".lock")
+        if lock.is_symlink():
+            raise ExecutionTaskError("task record lock must not be a symlink")
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+    @staticmethod
+    def _read_task(path: Path) -> ExecutionTask:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if payload.get("format_version") != 1 or not isinstance(payload.get("task"), dict):
+                raise ValueError("unsupported task record")
+            values = dict(payload["task"])
+            values["diagnostics"] = tuple(values.get("diagnostics", ()))
+            task = ExecutionTask(**values)
+            if path.stem != task.task_id:
+                raise ValueError("task ID mismatch")
+            return task
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, KeyError) as exc:
+            raise ExecutionTaskError("corrupt execution task record") from exc
+
+    @staticmethod
+    def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
+        fd, temporary = tempfile.mkstemp(prefix=".task-", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            JsonExecutionTaskRepository._fsync_dir(path.parent)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+
+    @staticmethod
+    def _fsync_dir(directory: Path) -> None:
+        if os.name == "nt":
+            return
+        fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
