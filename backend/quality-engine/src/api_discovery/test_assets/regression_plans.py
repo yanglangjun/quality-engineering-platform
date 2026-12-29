@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import tempfile
 from typing import Any
+from uuid import uuid4
 
 from .models import validate_asset_id
 from .repository import JsonTestAssetRepository, TestAssetNotFoundError
@@ -375,7 +376,6 @@ class RegressionPlanExecutionService:
             if any(run.status in {"queued", "running"} for run in previous):
                 raise RegressionPlanError("A regression plan already has an active execution attempt")
             attempt_number = max((run.attempt_number or 0 for run in previous), default=0) + 1
-            from uuid import uuid4
             run_id = "run-" + uuid4().hex
             return self.verification_runs.execute(
                 run_id=run_id,
