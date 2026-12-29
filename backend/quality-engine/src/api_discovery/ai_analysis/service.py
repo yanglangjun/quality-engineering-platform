@@ -183,6 +183,11 @@ class OpenAICompatibleProvider:
         return result
 
 
+def _evidence_ref(item) -> str:
+    payload = json.dumps(to_primitive(item), sort_keys=True, ensure_ascii=False)
+    return "ev-" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:20]
+
+
 class RiskAnalysisService:
     PROMPT_VERSION = "v3.1.1"
     SCHEMA_VERSION = "1"
@@ -214,7 +219,7 @@ class RiskAnalysisService:
                 refs[ref] = {"type": "api", "path": api.endpoint.path, "methods": list(api.endpoint.http_methods),
                              "operation": api.operation.name, "controller": api.operation.controller}
                 for item in api.evidence:
-                    evidence[item.evidence_id] = to_primitive(item)
+                    evidence[_evidence_ref(item)] = to_primitive(item)
             for schema in snapshot.schemas:
                 refs[schema.name] = {"type": "schema", "name": schema.name,
                                      "fields": [field.name for field in schema.fields]}
@@ -233,8 +238,8 @@ class RiskAnalysisService:
                 "change_id": change.change_id, "asset_type": change.asset_type,
                 "asset_key": change.asset_key, "change_type": change.change_type,
                 "details": to_primitive(change.details),
-                "before_evidence_refs": [item.evidence_id for item in change.before_evidence],
-                "after_evidence_refs": [item.evidence_id for item in change.after_evidence]
+                "before_evidence_refs": [_evidence_ref(item) for item in change.before_evidence],
+                "after_evidence_refs": [_evidence_ref(item) for item in change.after_evidence]
             })
         impacts = to_primitive(diff.impacts)
         context = {
