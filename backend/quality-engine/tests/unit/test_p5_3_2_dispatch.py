@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from api_discovery.execution.models import ExecutionResult, ExecutionStatus
 from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
 from api_discovery.test_assets.repository import JsonTestAssetRepository
@@ -423,4 +425,48 @@ def test_dispatch_rejects_partial_plan_linkage_before_workspace_setup(tmp_path):
     assert not workload_root.exists()
     assert records.list_runs("project-1") == ()
     assert records.list_artifacts("run-partial-linkage") == ()
+    assert executor.request is None
+
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"attempt_number": 0},
+        {"attempt_number": -1},
+        {"attempt_number": True},
+        {"attempt_number": "1"},
+        {"triggered_by": ""},
+        {"triggered_by": "   "},
+        {"triggered_by": 123},
+        {"plan_id": ""},
+        {"plan_id": "../x"},
+        {"plan_id": 123},
+        {"diff_id": ""},
+        {"diff_id": "../x"},
+        {"diff_id": 123},
+    ],
+)
+def test_dispatch_rejects_invalid_plan_linkage_before_workspace_setup(tmp_path, overrides):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+    linkage = {
+        "plan_id": "plan-1",
+        "diff_id": "diff-1",
+        "attempt_number": 1,
+        "triggered_by": "release-owner",
+    }
+    linkage.update(overrides)
+
+    with pytest.raises(ValueError):
+        service.dispatch(
+            run_id="run-invalid-linkage", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(), **linkage,
+        )
+
+    workload_root = workspace / ".workspace" / "verification-workloads"
+    assert not workload_root.exists()
+    assert records.list_runs("project-1") == ()
+    assert records.list_artifacts("run-invalid-linkage") == ()
     assert executor.request is None
