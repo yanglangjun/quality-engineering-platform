@@ -33,7 +33,10 @@ def _case(status="approved", updated_at=None):
     now = updated_at or datetime.now(timezone.utc)
     return TestCase(
         case_id="case-1", project_id="p1", scenario_id="scenario-1",
-        name="Smoke", objective="Verify API",\n        steps=(TestStep(step_id="step-1", kind="custom", name="Check response", order=1),),\n        assertions=(TestAssertion(assertion_id="assert-1", actual="response.status", operator="exists"),),\n        status=status,
+        name="Smoke", objective="Verify API",
+        steps=(TestStep(step_id="step-1", kind="custom", name="Check response", order=1),),
+        assertions=(TestAssertion(assertion_id="assert-1", actual="response.status", operator="exists"),),
+        status=status,
         created_at=now, updated_at=now,
     )
 
