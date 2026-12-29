@@ -45,29 +45,33 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
                 validate_asset_id(source.stem)
             except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
                 continue
-            destination = target_dir / source.name
-            if destination.exists():
-                try:
-                    current = json.loads(destination.read_text(encoding="utf-8"))
-                except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                    raise TestAssetConflictError("Canonical test asset is unreadable: " + source.stem) from exc
-                if current != payload:
-                    raise TestAssetConflictError("Conflicting legacy and project-scoped test asset: " + source.stem)
-                continue
+            target_root.mkdir(parents=True, exist_ok=True)
+            if target_root.is_symlink() or target_dir.is_symlink():
+                raise TestAssetConflictError("Project test asset directory must not be a symlink")
             target_dir.mkdir(parents=True, exist_ok=True)
-            fd, temporary = tempfile.mkstemp(prefix="." + source.stem + "-", suffix=".tmp", dir=target_dir)
-            try:
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(source.read_bytes())
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temporary, destination)
-            except Exception:
+            destination = target_dir / source.name
+            with target_repo._asset_lock(destination):
+                if destination.exists():
+                    try:
+                        current = json.loads(destination.read_text(encoding="utf-8"))
+                    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                        raise TestAssetConflictError("Canonical test asset is unreadable: " + source.stem) from exc
+                    if current != payload:
+                        raise TestAssetConflictError("Conflicting legacy and project-scoped test asset: " + source.stem)
+                    continue
+                fd, temporary = tempfile.mkstemp(prefix="." + source.stem + "-", suffix=".tmp", dir=target_dir)
                 try:
-                    os.unlink(temporary)
-                except FileNotFoundError:
-                    pass
-                raise
+                    with os.fdopen(fd, "wb") as stream:
+                        stream.write(source.read_bytes())
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(temporary, destination)
+                except Exception:
+                    try:
+                        os.unlink(temporary)
+                    except FileNotFoundError:
+                        pass
+                    raise
 
 
 class TestAssetNotFoundError(LookupError):
