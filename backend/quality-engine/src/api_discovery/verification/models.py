@@ -53,6 +53,11 @@ class VerificationRun:
     report_id: str | None = None
     diagnostics: tuple[str, ...] = ()
     updated_at: datetime | None = None
+    # Optional V3.4 plan linkage; absent on legacy P5 runs.
+    plan_id: str | None = None
+    diff_id: str | None = None
+    attempt_number: int | None = None
+    triggered_by: str | None = None
 
     def __post_init__(self):
         _id(self.run_id, "run_id")
@@ -86,10 +91,23 @@ class VerificationRun:
             raise ValueError("running run requires started_at and no finished_at")
         if self.status in _TERMINAL and (self.started_at is None or self.finished_at is None):
             raise ValueError("terminal run requires started_at and finished_at")
-        for name in ("execution_id", "report_id"):
+        for name in ("execution_id", "report_id", "plan_id", "diff_id"):
             value = getattr(self, name)
             if value is not None:
                 _id(value, name)
+        if self.attempt_number is not None and (
+            not isinstance(self.attempt_number, int) or isinstance(self.attempt_number, bool)
+            or self.attempt_number < 1
+        ):
+            raise ValueError("attempt_number must be a positive integer")
+        if self.triggered_by is not None and (
+            not isinstance(self.triggered_by, str) or not self.triggered_by.strip()
+        ):
+            raise ValueError("triggered_by must be a non-empty string")
+        if self.plan_id is None and any(v is not None for v in (self.diff_id, self.attempt_number, self.triggered_by)):
+            raise ValueError("plan linkage fields require plan_id")
+        if self.plan_id is not None and any(v is None for v in (self.diff_id, self.attempt_number, self.triggered_by)):
+            raise ValueError("plan-linked runs require diff_id, attempt_number, and triggered_by")
         object.__setattr__(self, "diagnostics", _strings(self.diagnostics, "diagnostics", unique=False))
 
 
