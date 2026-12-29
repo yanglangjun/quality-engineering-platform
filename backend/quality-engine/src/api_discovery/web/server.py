@@ -114,7 +114,9 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 return False
             project_id = parts[2]
             tail = parts[4:]
-            if not tail or (tail[0] not in {"analyses", "diffs"}):
+            is_analysis_route = bool(tail and tail[0] == "analyses")
+            is_diff_analysis_route = method == "POST" and len(tail) == 3 and tail[0] == "diffs" and tail[2] == "analyses"
+            if not (is_analysis_route or is_diff_analysis_route):
                 return False
             if not ID_PATTERN.fullmatch(project_id):
                 self.error(404, "not_found", "Project was not found")
