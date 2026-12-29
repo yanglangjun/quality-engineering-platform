@@ -11,6 +11,7 @@ from api_discovery.ai_analysis import AnalysisError, AnalysisNotFoundError, Risk
 from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
 )
+from api_discovery.test_assets import TestAssetConflictError, TestAssetNotFoundError, TestAssetService, TestAssetServiceError
 from api_discovery.quality_assets import (
     QualityAssetError,
     QualityAssetNotFoundError,
@@ -25,9 +26,11 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     assets = quality_assets or QualityAssetService(
         registry, Path(os.environ.get("QE_QUALITY_ASSET_ROOT", registry.database.parent / "quality-assets"))
     )
-    analyses = risk_analysis or RiskAnalysisService(
-        registry, assets.storage_root,
-        Path(os.environ.get("QE_AI_ANALYSIS_ROOT", registry.database.parent / "ai-analyses"))
+    analysis_root = Path(os.environ.get("QE_AI_ANALYSIS_ROOT", registry.database.parent / "ai-analyses"))
+    analyses = risk_analysis or RiskAnalysisService(registry, assets.storage_root, analysis_root)
+    test_assets = TestAssetService(
+        registry, Path(os.environ.get("QE_TEST_ASSET_ROOT", registry.database.parent / "test-assets")),
+        analysis_root
     )
 
     class Handler(BaseHTTPRequestHandler):
@@ -147,9 +150,47 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 self.error(500, "internal_error", "The AI analysis request could not be completed")
             return True
 
+        def handle_test_assets(self, method):
+            parsed = urlparse(self.path)
+            parts = [unquote(item) for item in parsed.path.strip("/").split("/")]
+            if len(parts) < 5 or parts[:2] != ["api", "projects"] or parts[3] != "quality-assets" or parts[4] != "test-assets":
+                return False
+            project_id = parts[2]
+            if not ID_PATTERN.fullmatch(project_id):
+                self.error(404, "not_found", "Project was not found")
+                return True
+            tail = parts[5:]
+            try:
+                if method == "GET" and not tail:
+                    self.send_json(200, test_assets.list(project_id))
+                elif method == "GET" and len(tail) == 2 and tail[0] in {"scenarios", "cases"}:
+                    self.send_json(200, {"asset": test_assets.get(project_id, tail[0], tail[1])})
+                elif method == "POST" and len(tail) == 5 and tail[0] == "analyses" and tail[2] == "proposals" and tail[4] == "convert":
+                    self.send_json(201, test_assets.convert_proposal(project_id, tail[1], tail[3]))
+                elif method == "PATCH" and len(tail) == 3 and tail[0] in {"scenarios", "cases"} and tail[2] == "status":
+                    data = self.read_body()
+                    self.send_json(200, {"asset": test_assets.update_status(
+                        project_id, tail[0], tail[1], str(data.get("status", "")),
+                        str(data.get("expected_updated_at", ""))
+                    )})
+                else:
+                    self.error(404, "not_found", "Resource was not found")
+                return True
+            except (TestAssetNotFoundError, AnalysisNotFoundError) as exc:
+                self.error(404, "test_asset_not_found", str(exc))
+            except TestAssetConflictError as exc:
+                self.error(409, "test_asset_conflict", str(exc))
+            except TestAssetServiceError as exc:
+                self.error(400, "invalid_test_asset_request", str(exc))
+            except Exception:
+                self.error(500, "internal_error", "The test asset request could not be completed")
+            return True
+
         def do_GET(self):
             path = urlparse(self.path).path
             try:
+                if self.handle_test_assets("GET"):
+                    return
                 if self.handle_ai_analysis("GET"):
                     return
                 if self.handle_quality_assets("GET"):
@@ -205,6 +246,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 self.error(500, "internal_error", "The server could not complete the request")
 
         def do_POST(self):
+            if self.handle_test_assets("POST"):
+                return
             if self.handle_ai_analysis("POST"):
                 return
             if self.handle_quality_assets("POST"):
@@ -238,6 +281,11 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 self.error(400, "invalid_project", str(exc))
             except Exception:
                 self.error(500, "internal_error", "The server could not complete the request")
+
+        def do_PATCH(self):
+            if self.handle_test_assets("PATCH"):
+                return
+            self.error(404, "not_found", "Resource was not found")
 
         def do_PUT(self):
             match = re.fullmatch(r"/api/projects/([0-9a-f-]{36})", urlparse(self.path).path)
