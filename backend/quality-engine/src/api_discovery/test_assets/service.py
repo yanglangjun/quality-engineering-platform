@@ -13,9 +13,20 @@ from .repository import JsonTestAssetRepository, TestAssetConflictError, TestAss
 class TestAssetServiceError(ValueError):
     """Invalid test asset operation."""
 
+    __test__ = False
+
+
+def _json_value(value):
+    """Convert dataclass values into JSON-native containers recursively."""
+    if isinstance(value, dict):
+        return {key: _json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    return value
+
 
 def _json_asset(value):
-    data = asdict(value)
+    data = _json_value(asdict(value))
     for key in ("created_at", "updated_at"):
         data[key] = data[key].isoformat()
     return data
@@ -28,6 +39,8 @@ def _stable_id(prefix: str, *parts: str) -> str:
 
 class TestAssetService:
     """Promote approved AI proposals into draft assets; never execute tests."""
+
+    __test__ = False
 
     def __init__(self, projects, storage_root: Path | str, analysis_root: Path | str):
         self.projects = projects
