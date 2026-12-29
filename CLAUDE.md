@@ -10,6 +10,12 @@ You must never modify the platform's maintained project assets or the RuoYi-Vue 
 
 **Exception: temporary verification artifacts are allowed.** You may create, update, and delete disposable files that are produced solely to run or inspect validation, provided they are not source code, tests, configuration, documentation, dependencies, scripts, fixtures, or other maintained project assets, and are not intended for Git.
 
+## Required repository rules
+
+Before any verification, read the root `AGENTS.md`, this file, and applicable rules under `.claude/rules/`. Apply the CI-first layered testing policy in `.claude/skills/testing-strategy/SKILL.md` and `docs/development/VERIFICATION_STRATEGY.md`.
+
+**Testing ownership is mandatory:** GitHub Actions executes deterministic tests; local Claude Code executes only complex, non-deterministic, real-environment, or independent acceptance checks not reliably covered by CI. For `/verify-commit <SHA>`, inspect CI for the exact SHA and do not rerun the full deterministic suite by default.
+
 ## Allowed work
 
 You may:
@@ -56,13 +62,14 @@ If a validation command would modify maintained project assets, do not run it. R
 
 ## Validation workflow
 
-1. Read this file and applicable rules under `.claude/rules/`.
+1. Read `AGENTS.md`, this file, applicable rules under `.claude/rules/`, and the testing-strategy skill.
 2. Inspect the current commit and worktree status.
 3. Pull only if the worktree is clean.
-4. Run relevant existing tests; allow disposable test outputs and caches.
-5. Validate against the RuoYi fixture at `.workspace/ruoyi` when available. Treat it as read-only input except for disposable runtime/test outputs explicitly produced outside its maintained assets.
-6. For API Discovery, use the agreed `SysUserController` baseline: 13 controller methods should produce 14 endpoint assets, including both paths mapped by `getInfo`.
-7. Report exact commands, commit SHA, pass/fail counts, observed API results, logs/errors, skipped checks, and limitations.
+4. Inspect the GitHub Actions run for the exact target SHA; report its actual conclusion and test counts. Do not rerun the full deterministic suite by default.
+5. Inspect changed files and run focused local checks for uncovered complex/non-deterministic or real-environment risks.
+6. Validate against the RuoYi fixture at `.workspace/ruoyi` when applicable and available. Treat it as read-only input except for disposable runtime/test outputs explicitly produced outside its maintained assets.
+7. For API Discovery, use the agreed `SysUserController` baseline: 13 controller methods should produce 14 endpoint assets, including both paths mapped by `getInfo`.
+8. Report exact commands, commit SHA, CI run, pass/fail/skip results, observed API results, logs/errors, skipped checks, and limitations.
 
 ## Defect reporting
 
@@ -81,8 +88,9 @@ ChatGPT will decide and implement any code changes. After a new commit is availa
 Summarize:
 - Commit SHA tested.
 - Whether the worktree was clean before and after validation.
-- Validation commands executed.
-- Pass/fail/skip results.
+- GitHub Actions run URL and conclusion for the exact SHA.
+- Exact local commands executed and why they were needed.
+- Pass/fail/skip results by layer.
 - RuoYi functional verification results.
 - Defects and evidence.
 - Temporary artifacts created and their locations.

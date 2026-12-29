@@ -1,138 +1,105 @@
 # Development Verification Strategy
 
-**Status:** Active development policy
+**Status:** Active engineering policy
 
 ## 1. Purpose
 
-The platform is developed with substantial AI assistance. Verification must preserve trustworthy evidence without making a full independent audit the bottleneck for every small change.
+The platform uses AI-assisted development. Verification must provide trustworthy evidence without making repeated local full-suite execution an unnecessary bottleneck.
 
 The operating principle is:
 
-**Continuous development, layered verification, risk-based independent acceptance.**
+**CI-first deterministic testing, local risk-based independent verification.**
 
-L1 and L2 are engineering feedback loops. L3 is an independent acceptance boundary. A lower level never substitutes for a higher level when the risk policy requires it.
+GitHub Actions is the default execution environment for deterministic tests. Local Claude Code is reserved for complex, non-deterministic, real-environment, or independently observed verification that CI does not reliably cover.
 
-## 2. Verification levels
+## 2. Test ownership and classification
 
-### L1 — Quick check (every code commit)
+### GitHub Actions — deterministic quality gate
 
-Run:
+Tests belong in CI when they are repeatable, have stable assertions, and can run reliably in the hosted workflow. This includes:
 
-```bash
-bash scripts/verification/quick-check.sh
-```
+- Unit and component tests.
+- Deterministic integration tests.
+- Regression tests using stable fixtures and controlled dependencies.
+- Static analysis, lint, type, syntax, and compilation checks when configured.
+- Reproducible security and boundary tests.
+- Any new test that can reliably run in CI.
 
-The script checks the committed diff (by default, `HEAD^` to `HEAD`) and any staged/unstaged changes:
+Do not keep deterministic tests local-only because CI configuration is inconvenient. When a deterministic test is missing from the workflow, prefer extending CI coverage.
 
-- Git whitespace/error checks.
-- Bash syntax for changed shell scripts.
-- Python bytecode compilation for changed Python files.
-- Focused pytest execution for changed Python test files, when pytest is installed.
-- Explicitly reports when backend source or packaging changes require the L2 `backend-core` profile.
+### Local Claude Code — complex/non-deterministic verification
 
-L1 is deliberately fast and scoped. It does not claim full regression coverage. It does not install dependencies, start Docker, start RuoYi, or run a full suite for every source edit.
+Use local Claude Code when verification genuinely requires complex orchestration, local or real runtime conditions, non-deterministic behavior, or independent human observation. Examples:
 
-Pass L1 before treating a code commit as ready for the next development task. If the script reports an L2 requirement, complete that profile before closing the related development batch.
+- Real Docker or service integration depending on locally provisioned images/services unavailable to the hosted runner.
+- Cross-process behavior, crash/restart recovery, and stateful fault injection.
+- Complex concurrency/race probes requiring repeated observation and diagnosis.
+- End-to-end behavior against a real RuoYi fixture or external runtime.
+- Exploratory checks and acceptance judgments that cannot yet be expressed as stable automated assertions.
+- Independent stage acceptance for high-risk persistence, security, authorization, or execution-isolation changes.
 
-### L2 — Integration and regression profiles (batch boundary / risk-triggered)
+Environment dependence alone does not make a test non-deterministic. If a real-environment test can be provisioned reproducibly and run reliably in CI, it should be automated there. Stable findings from local exploratory checks should be converted into deterministic CI regression tests where practical.
 
-Run one or more profiles with:
+## 3. Per-commit workflow
 
-```bash
-bash scripts/verification/run-integration.sh <profile>
-```
+1. Commit and push the coherent change to `main`; the GitHub Actions workflow runs automatically.
+2. Identify the workflow run for the exact target commit SHA.
+3. Inspect conclusion, jobs, steps, test counts, failures, and skips.
+4. If CI fails, fix the issue and wait for a successful run on the new SHA before declaring deterministic verification complete.
+5. If the change has complex/non-deterministic risks, prepare a focused local Claude verification request covering only the uncovered scope.
+6. Do not repeat the entire deterministic pytest suite locally by default when the exact SHA has a successful CI run. Repeat only when CI is unavailable/stale, a local discrepancy needs diagnosis, or the project owner explicitly requests it.
 
-Supported profiles:
+## 4. Independent acceptance with /verify-commit
 
-| Profile | Coverage | Prerequisites |
-|---|---|---|
-| `backend-core` | Complete default quality-engine pytest suite | Python environment with project dev dependencies |
-| `docker-executor` | Opt-in real Docker executor security, workspace, timeout and cleanup probes | Docker CLI and prebuilt local image in `QE_DOCKER_INTEGRATION_IMAGE` |
-| `ruoyi-runtime` | Real RuoYi runtime verification through DockerExecutor | Running RuoYi container, Docker CLI, and prebuilt local runner image |
+Run `/verify-commit <target-sha>` for:
 
-Examples:
-
-```bash
-bash scripts/verification/run-integration.sh backend-core
-QE_DOCKER_INTEGRATION_IMAGE=<local-image> bash scripts/verification/run-integration.sh docker-executor
-QE_P534_RUOYI_CONTAINER=<container> QE_P534_RUOYI_REVISION=<fixture-sha> QE_P534_RUNNER_IMAGE=qe-verification-runner:local bash scripts/verification/run-integration.sh ruoyi-runtime
-```
-
-The integration runner never pulls images. Missing prerequisites produce a blocked result and a non-zero exit; they must not be reported as a pass. The RuoYi fixture remains read-only.
-
-The existing full test runner, `bash scripts/verification/run-tests.sh`, remains the standard full-suite command used by L3. It requires a Python interpreter with pytest installed. To prepare the backend environment:
-
-```bash
-cd backend/quality-engine
-python3 -m venv .venv
-.venv/bin/python -m pip install -e ".[dev]"
-```
-
-The runner diagnoses missing pytest and prints these instructions. It does not install packages or silently alter the developer environment.
-
-### L3 — Independent acceptance (stage / vertical slice / high risk)
-
-Run:
-
-```text
-/verify-commit <target-sha>
-```
-
-L3 uses the read-only Claude Code verification workflow: clean-worktree preflight, fast-forward-only pull, exact SHA confirmation, full default pytest suite, component-specific checks, postflight, and a structured report.
-
-L3 is required for:
-
-- A complete frontend-plus-backend product slice.
+- A complete vertical product slice.
 - Material architecture or repository-boundary changes.
 - Persistence, concurrency, authorization, security, or execution-isolation changes.
 - Changes to verification orchestration or quality-result interpretation where failure could invalidate platform trust.
 - Explicit stage acceptance.
 
-L3 is not required for every low-risk documentation edit, isolated test addition, or routine local fix when the risk policy does not call for it. Those changes still require L1 and any relevant L2 profile.
+The local read-only acceptance must:
+1. Confirm the exact target SHA and clean worktree.
+2. Inspect the GitHub Actions run for that exact SHA.
+3. Review changed files and identify risks not covered by CI.
+4. Run focused local checks only for uncovered complex/non-deterministic or real-environment risks.
+5. Report actual evidence, commands, environment, skips, blocks, and limitations.
+6. Never modify maintained project assets, fix defects, stage, commit, or push.
 
-## 3. Risk trigger matrix
+Do not rerun the full deterministic suite by default. Local acceptance supplements CI rather than duplicating it. If the CI result cannot be inspected, report that limitation explicitly; do not invent a result or silently substitute another SHA.
 
-| Change type | Minimum verification |
-|---|---|
-| Documentation-only change | L1 |
-| Local shell/script change | L1; relevant L2 if execution behavior changes |
-| Isolated test change | L1 focused tests |
-| Backend source or packaging change | L1 + L2 `backend-core` before closing the batch |
-| API contract or cross-module behavior | L1 + relevant L2; L3 when it changes a product acceptance boundary |
-| Docker executor, RuoYi runtime, or CI integration | L1 + relevant Docker/RuoYi L2; L3 for material execution/security changes |
-| Persistence, concurrency, permissions, security, isolation | L1 + L2 + L3 |
-| Complete vertical product slice | L1 + relevant L2 + L3 |
+## 5. Risk trigger matrix
 
-When a batch contains multiple change types, use the highest applicable minimum. Do not run the same expensive profile repeatedly for each small commit in one coherent batch; run it at the batch boundary against the exact final batch SHA.
+| Change type | Deterministic CI | Local Claude verification |
+|---|---|---|
+| Documentation-only change | Workflow's standard checks | Normally not required |
+| Unit/regression test addition | Required | Only if uncovered complex runtime risk remains |
+| Backend source or packaging change | Required | At batch/stage boundary when risk requires real runtime checks |
+| API contract or cross-module behavior | Required | Complex end-to-end behavior not covered by CI |
+| Docker executor / RuoYi runtime | All reproducible checks | Real local runtime checks if CI cannot provision the environment |
+| Persistence, concurrency, permissions, security, isolation | Required | Required for complex/stateful risks not reliably exercised in CI |
+| Complete vertical product slice | Required | Independent acceptance |
 
-## 4. Development batch workflow
+When a batch contains multiple change types, use the highest applicable local verification requirement. Do not repeat expensive checks after every small edit; run them at the coherent batch or stage boundary against the exact final SHA.
 
-1. Group related tasks into a coherent batch with a clear scope.
-2. Implement continuously; do not pause for a full Claude audit after each low-risk edit.
-3. Commit changes to `main` using the repository's current Git workflow.
-4. Run L1 for each code commit.
-5. Run the required L2 profiles once the related batch is complete, unless a high-risk change requires an earlier check.
-6. Request L3 only at the defined acceptance boundary.
-7. Fix blocking failures, rerun the affected lower-level checks, and repeat L3 when the final target SHA changes.
-8. Record non-blocking observations as follow-up work rather than interrupting unrelated development.
+## 6. Result semantics
 
-A test result is tied to the exact commit SHA, command, environment, and profile. If the SHA changes after a result was produced, that result does not automatically validate the new SHA.
+- **PASS:** the requested command/workflow actually ran and all its assertions passed.
+- **FAIL:** the check ran and reported a failing assertion, test, syntax check, or validation.
+- **BLOCKED:** the check could not run because a required tool, dependency, image, fixture, service, or permission was unavailable.
+- **SKIPPED:** a test runner intentionally did not execute an opt-in test.
 
-## 5. Result semantics
+A skipped or blocked check is not a pass when that check is required. A green CI run proves only the checks actually executed by that workflow; it does not prove real-runtime behavior that CI did not exercise. Tie every result to the exact SHA, command/workflow, environment, and profile.
 
-- **PASS:** the requested command actually ran and all its assertions passed.
-- **FAIL:** the command ran and reported a failing assertion, test, syntax check, or validation.
-- **BLOCKED:** the command could not run because a required tool, dependency, image, fixture, or service was unavailable.
-- **SKIPPED:** a test runner intentionally did not execute an opt-in test. A skip is not a pass for an acceptance that requires that test.
-
-Never turn BLOCKED or SKIPPED into PASS by relying on a different test command. A manually created environment can provide useful diagnostic evidence, but it does not retroactively make the standard verification command pass.
-
-## 6. Independence and AI-generated work
+## 7. Independence and AI-generated work
 
 AI may implement code, propose tests, analyze failures, and draft fixes. The same AI-generated change and its self-authored tests are not sufficient as the sole evidence of correctness.
 
-Use independent evidence appropriate to the risk: deterministic tests, known-behavior references, real integration targets, controlled defect probes, CI, and independent L3 review. Preserve the distinction between confirmed facts, hypotheses, test outcomes, and unresolved risks.
+Use independent evidence appropriate to the risk: deterministic CI tests, known-behavior references, real integration targets, controlled defect probes, and independent local acceptance. Preserve the distinction between confirmed facts, hypotheses, test outcomes, and unresolved risks.
 
-## 7. Scope and future extension
+## 8. Current scope and evolution
 
-This policy initially covers the Python quality-engine and the existing Docker/RuoYi integration probes. Add frontend, API-contract, browser E2E, and other L2 profiles when those test commands and product workflows exist. Do not publish a profile as supported until its command, prerequisites, result semantics, and failure behavior are implemented and exercised.
+The current GitHub Actions workflow runs the complete default Python pytest suite. Its opt-in Docker and RuoYi tests may be skipped when prerequisites are absent; those skips must remain visible and must not be represented as successful runtime validation.
+
+Extend CI as additional deterministic checks become available. Keep complex local verification for risks CI cannot reliably cover. Do not publish a CI check as covered until the workflow actually executes it and its result is observable.
