@@ -81,21 +81,55 @@ async function loadRegressionSelection(){
    host.append(node("h3","直接变更覆盖缺口 · "+data.coverage_gaps.length));
    for(const gap of data.coverage_gaps)host.append(node("p",gap.target_type+" · "+gap.target_ref+" — "+gap.reason,"muted"));
   }else host.append(node("p","直接变更资产均有已批准用例覆盖。","muted"));
-  const confirm=node("button","确认本次所选范围（不执行）","secondary");
-  confirm.onclick=async()=>{
-   confirm.disabled=true;
+  const createPlan=node("button","创建正式回归计划","secondary");
+  createPlan.onclick=async()=>{
+   createPlan.disabled=true;
    try{
     const selected=[...host.querySelectorAll('input[type="checkbox"]:checked')].map(item=>item.value);
-    const result=await api(url,{method:"POST",body:JSON.stringify({diff_id:diffId,selected_case_ids:selected})});
+    if(!selected.length)throw new Error("请至少选择一个已批准的测试用例。");
+    const result=await api("/api/projects/"+projectId+"/quality-assets/test-assets/regression-plans",{method:"POST",body:JSON.stringify({diff_id:diffId,selected_case_ids:selected,note:""})});
     if(projectId!==currentProjectId||diffId!==activeDiffId)return;
-    setStatus("diff-status","本次人工选择已确认："+result.selection.selected_case_ids.length+" 个用例；选择未持久化，尚未执行测试。");
-    confirm.textContent="本次选择已确认（未持久化、未执行）";
-   }catch(e){setStatus("diff-status",e.message,true);confirm.disabled=false}
+    renderRegressionPlan(result.plan,host);
+    setStatus("diff-status","正式回归计划已保存："+result.plan.plan_id+"；计划仅冻结范围，不会启动执行。");
+    createPlan.textContent="计划已创建";
+   }catch(e){setStatus("diff-status",e.message,true);createPlan.disabled=false}
   };
-  host.append(confirm);
+  host.append(createPlan);
+  const history=node("div","","plan-history");
+  history.append(node("h3","已有正式回归计划"));
+  host.append(history);
+  try{
+   const plans=await api("/api/projects/"+projectId+"/quality-assets/test-assets/regression-plans");
+   if(plans.plans.length===0)history.append(node("p","当前项目暂无正式回归计划。","muted"));
+   for(const plan of plans.plans){
+    const item=node("button",plan.plan_id+" · "+plan.status+" · "+plan.selected_case_ids.length+" 个用例","secondary");
+    item.onclick=async()=>{try{const detail=await api("/api/projects/"+projectId+"/quality-assets/test-assets/regression-plans/"+encodeURIComponent(plan.plan_id));renderRegressionPlan(detail.plan,host)}catch(e){setStatus("diff-status",e.message,true)}};
+    history.append(item);
+   }
+  }catch(e){history.append(node("p","计划列表暂不可用："+e.message,"muted"))}
   setStatus("diff-status","回归候选已生成，请人工勾选并确认。未执行测试。");
  }catch(e){if(projectId===currentProjectId&&diffId===activeDiffId){host.append(node("p",e.message,"error"));setStatus("diff-status",e.message,true)}}
  finally{if(projectId===currentProjectId&&diffId===activeDiffId){button.disabled=false;button.textContent="重新生成回归建议"}}
+}
+function renderRegressionPlan(plan,host){
+ const panel=node("div","","diffitem");
+ panel.append(node("h3","正式回归计划 · "+plan.plan_id));
+ kv(panel,"状态",plan.status);
+ kv(panel,"Diff",plan.diff_id);
+ kv(panel,"基准 Revision",plan.base_revision);
+ kv(panel,"目标 Revision",plan.head_revision);
+ kv(panel,"用例数量",String(plan.selected_case_ids.length));
+ kv(panel,"创建时间",plan.created_at);
+ kv(panel,"创建人",plan.created_by);
+ if(plan.note)kv(panel,"备注",plan.note);
+ if(plan.stale_reasons?.length)panel.append(node("p","失效原因："+plan.stale_reasons.join("；"),"error"));
+ panel.append(node("h3","冻结的测试用例与指纹"));
+ for(const id of plan.selected_case_ids){
+  const fp=plan.case_fingerprints[id]||{};
+  panel.append(node("p",id+" · updated_at "+(fp.updated_at||"—")+" · SHA-256 "+(fp.sha256||"—"),"muted"));
+ }
+ panel.append(node("p","此计划尚未触发测试执行。","muted"));
+ host.append(panel);
 }
 function renderAnalysis(record){
  const host=el("ai-result");host.replaceChildren();
