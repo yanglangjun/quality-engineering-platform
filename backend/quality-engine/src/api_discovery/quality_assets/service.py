@@ -37,23 +37,36 @@ class QualityAssetService:
         connection = self.projects.connection(project_id)
         if not connection.get("available"):
             raise QualityAssetError("The registered Git repository is currently unavailable")
+        if project.get("test_branch") and connection.get("branch") != project.get("test_branch"):
+            raise QualityAssetError(
+                "The checked-out branch does not match this project's configured test branch. "
+                "Switch the project test branch in project settings before discovery."
+            )
         if connection.get("dirty"):
             raise QualityAssetError(
                 "The Git working tree has uncommitted or untracked changes. "
                 "Commit or discard them before creating a revision-bound discovery snapshot."
             )
-        language = (project.get("language") or "").strip().lower()
-        framework = (project.get("framework") or "").strip().lower().replace("_", "-")
-        if language not in {"java", "jvm"}:
+        language = (project.get("language") or "").strip().casefold()
+        framework = (project.get("framework") or "").strip().casefold().replace("_", "-")
+        language_aliases = {"java": "java", "jave": "java", "jvm": "java"}
+        framework_aliases = {
+            "springboot": "spring-boot", "spring-boot": "spring-boot",
+            "spring boot": "spring-boot", "spring": "spring-boot",
+            "spring-mvc": "spring-boot", "spring mvc": "spring-boot",
+        }
+        language = language_aliases.get(language, language)
+        framework = framework_aliases.get(framework, framework)
+        if language != "java":
             raise QualityAssetError("V2 discovery currently supports Java projects")
-        if framework not in {"springboot", "spring-boot", "spring boot", "spring", "spring-mvc", "spring mvc"}:
+        if framework != "spring-boot":
             raise QualityAssetError("V2 API discovery currently supports Spring Boot / Spring MVC projects")
         descriptor = ProjectDescriptor(
             project_id=project_id,
             name=project["name"],
             source_path=Path(connection["path"]),
-            language="java",
-            framework="spring-boot",
+            language=language,
+            framework=framework,
             source_revision=connection["head"],
         )
         return project, connection, descriptor
@@ -91,7 +104,8 @@ class QualityAssetService:
 
         # Close the scan race: never persist source parsed across a HEAD/worktree change.
         current = self.projects.connection(project_id)
-        if not current.get("available") or current.get("head") != connection.get("head") or current.get("dirty"):
+        if (not current.get("available") or current.get("head") != connection.get("head")
+                or current.get("dirty") or current.get("branch") != connection.get("branch")):
             raise QualityAssetError(
                 "The repository changed during discovery. No snapshot was saved; retry after the worktree is stable and clean."
             )
@@ -187,6 +201,25 @@ class QualityAssetService:
             raise QualityAssetError("Unknown asset type")
         return {"snapshot": summary["snapshot"], "asset": to_primitive(asset),
                 "relationships": to_primitive(relations)}
+
+    def get_asset_reference(self, project_id: str, asset_ref: str) -> dict:
+        """Resolve a relationship reference without probing one asset type and causing a 404."""
+        repository = self._repository(project_id)
+        summary = self.summary(project_id)
+        if not summary["available"]:
+            raise QualityAssetNotFoundError("No discovery snapshot exists. Run asset discovery first.")
+        snapshot = repository.load_snapshot(summary["snapshot"]["snapshot_id"])
+        api = next((item for item in snapshot.apis if item.api_id == asset_ref), None)
+        if api is not None:
+            relations = [item for item in snapshot.relationships if item.source_ref == api.api_id or item.target_ref == api.api_id]
+            return {"snapshot": summary["snapshot"], "asset_type": "apis", "asset": to_primitive(api),
+                    "relationships": to_primitive(relations)}
+        schema = next((item for item in snapshot.schemas if item.name == asset_ref), None)
+        if schema is not None:
+            relations = [item for item in snapshot.relationships if item.source_ref == schema.name or item.target_ref == schema.name]
+            return {"snapshot": summary["snapshot"], "asset_type": "schemas", "asset": to_primitive(schema),
+                    "relationships": to_primitive(relations)}
+        raise QualityAssetNotFoundError("Referenced API or Schema asset was not found")
 
     def relationships(self, project_id: str) -> dict:
         repository = self._repository(project_id)

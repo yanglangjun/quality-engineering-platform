@@ -50,7 +50,7 @@ The order below follows the end-user workflow. Slice boundaries can be adjusted 
 
 ### V2 — Quality asset explorer and change impact
 
-**Status:** Implemented in the V2 quality asset workspace slice; pending independent acceptance.
+**Status:** Implemented; independent acceptance identified defects D1–D7. Remediation and re-acceptance are in progress.
 
 **User outcome:** a user can inspect discovered APIs and schemas, understand their relationships/evidence, and see what changed between revisions.
 
@@ -60,6 +60,20 @@ The order below follows the end-user workflow. Slice boundaries can be adjusted 
 - Preserve uncertainty and missing evidence explicitly; do not invent extracted facts.
 
 **Acceptance:** browse real RuoYi-discovered assets, follow API-to-schema relationships, inspect Evidence, compare two revisions, and verify empty/ambiguous/error cases.
+
+### V2.2 — Git project onboarding and metadata management
+
+**User outcome:** users can open the pre-cloned RuoYi built-in project or clone a remote repository at a chosen test branch, then correct project metadata without re-registering.
+
+- Initialize the existing local RuoYi checkout as a built-in project; initialization is idempotent.
+- New projects enter through Git Clone. Discover remote branches first and require a branch selection before cloning.
+- Bind a test branch to each project. Quality discovery and future test runs use that branch by default and record the exact commit SHA for each snapshot/run.
+- Allow changing the configured test branch from project settings; refuse switching when the worktree is dirty.
+- Standard language/framework dictionaries with dependent dropdowns, manifest-based detection, and server-side validation.
+- Edit project name, language, framework, notes, and test branch.
+- Migrate existing SQLite records additively and normalize known historical aliases such as `Jave` to `Java`.
+
+**Acceptance:** existing RuoYi is automatically available as a built-in project; clone a real repository at a selected branch; verify branch identity and SHA; edit project metadata; reject invalid URL/branch/framework and dirty branch switching; verify restart persistence and that no clone or discovery writes occur inside the built-in source repository.
 
 ### V3 — AI risk analysis and proposal review
 
@@ -145,7 +159,8 @@ The order below follows the end-user workflow. Slice boundaries can be adjusted 
 | P6.1–P6.10 governance and CI contract | Implemented, verified, frozen | Not yet implemented |
 | P6.11 status CLI | Implemented at baseline; prior pass reported | No UI/provider management experience yet |
 | V1 application shell and project workspace | Implemented and independently accepted | Implemented and independently accepted |
-| V2 quality asset explorer and change impact | Implemented; pending independent acceptance | Implemented; pending independent acceptance |
+| V2 quality asset explorer and change impact | Implemented; acceptance remediation in progress | Implemented; acceptance remediation in progress |
+| V2.2 Git project onboarding and metadata management | Implemented in current remediation batch; pending independent acceptance | Implemented; pending independent acceptance |
 | V3–V8 vertical product slices | Planned | Planned |
 
 The V1–V8 list is an initial delivery decomposition, not a promise that every slice will require exactly one commit regardless of scope. The governing rule is that each accepted slice is one complete frontend-plus-backend commit and one independent verification unit. If a slice proves too large, split it along a user-visible workflow boundary before implementation rather than shipping a backend-only half.

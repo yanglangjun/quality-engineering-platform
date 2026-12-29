@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sqlite3
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -81,12 +82,13 @@ def test_discovery_persists_api_schema_relationships_and_evidence(tmp_path):
     api = service.get_asset(project["id"], "apis", apis["items"][0]["id"])
     assert api["asset"]["operation"]["name"] == "getUser"
     assert any(item["relation"] == "api_response" for item in api["relationships"])
-    assert api["asset"]["evidence"][0]["line_start"] == 10
+    assert api["asset"]["evidence"][0]["line_start"] == 9
 
     schemas = service.list_assets(project["id"], "schemas")
     assert schemas["items"][0]["name"] == "demo.UserDto"
     schema = service.get_asset(project["id"], "schemas", "demo.UserDto")
     assert schema["asset"]["fields"][0]["constraints"][0]["name"] == "NotBlank"
+    assert schema["asset"]["fields"][0]["required"] is True
     assert schema["asset"]["fields"][0]["evidence"][0]["location"].endswith("UserDto.java")
 
 
@@ -162,3 +164,117 @@ def test_http_discovery_asset_browse_and_snapshot_compare_routes(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_legacy_java_typo_is_normalized_and_discovery_remains_available(tmp_path):
+    _, _, registry, project, service = make_project(tmp_path)
+    corrected = registry.update(project["id"], language="Jave", framework="SpringBoot")
+    assert corrected["language"] == "Java"
+    assert corrected["framework"] == "Spring Boot"
+    assert corrected["test_branch"] == "main"
+    assert service.discover(project["id"])["counts"]["apis"] == 1
+
+
+def test_project_metadata_edit_and_branch_binding(tmp_path):
+    _, _, registry, project, _ = make_project(tmp_path)
+    updated = registry.update(
+        project["id"], name="Corrected RuoYi", language="Java",
+        framework="Spring Boot", notes="manual correction",
+    )
+    assert updated["name"] == "Corrected RuoYi"
+    assert updated["notes"] == "manual correction"
+    assert updated["test_branch"] == "main"
+    assert registry.connection(project["id"])["test_branch"] == "main"
+
+
+def test_remote_branch_listing_parses_default_and_nested_branch_names(tmp_path, monkeypatch):
+    _, _, registry, _, _ = make_project(tmp_path)
+    monkeypatch.setattr(
+        registry, "_run",
+        lambda args, **kwargs: (
+            "ref: refs/heads/develop HEAD\n"
+            "1111111111111111111111111111111111111111\trefs/heads/develop\n"
+            "2222222222222222222222222222222222222222\trefs/heads/feature/user-api\n"
+        ),
+    )
+    result = registry.remote_branches("https://example.test/org/repo.git")
+    assert result == {
+        "branches": ["develop", "feature/user-api"],
+        "default_branch": "develop",
+    }
+
+
+def test_unified_asset_reference_resolves_api_and_schema_without_404(tmp_path):
+    _, _, _, project, service = make_project(tmp_path)
+    service.discover(project["id"])
+    api_item = service.list_assets(project["id"], "apis")["items"][0]
+    schema_item = service.list_assets(project["id"], "schemas")["items"][0]
+    assert service.get_asset_reference(project["id"], api_item["id"])["asset_type"] == "apis"
+    assert service.get_asset_reference(project["id"], schema_item["id"])["asset_type"] == "schemas"
+
+
+def test_legacy_database_migration_repairs_language_framework_and_branch(tmp_path):
+    project_path, _, registry, project, _ = make_project(tmp_path)
+    with sqlite3.connect(registry.database) as db:
+        db.execute("UPDATE projects SET language='Jave', framework='SpringBoot', test_branch=NULL WHERE project_id=?",
+                   (project["id"],))
+    migrated = ProjectRegistry(registry.database, [project_path.parent])
+    item = migrated.get(project["id"])
+    assert item["language"] == "Java"
+    assert item["framework"] == "Spring Boot"
+    assert item["test_branch"] == "main"
+
+
+def test_discovery_rejects_checkout_outside_configured_test_branch(tmp_path):
+    project_path, _, _, project, service = make_project(tmp_path)
+    git(project_path, "branch", "feature/other")
+    git(project_path, "switch", "feature/other")
+    with pytest.raises(QualityAssetError, match="configured test branch"):
+        service.discover(project["id"])
+
+
+def test_project_branch_switch_requires_clean_worktree(tmp_path):
+    project_path, _, registry, project, _ = make_project(tmp_path)
+    git(project_path, "branch", "feature/other")
+    (project_path / "dirty.txt").write_text("uncommitted", encoding="utf-8")
+    with pytest.raises(ValueError, match="worktree changes"):
+        registry.update(project["id"], test_branch="feature/other")
+
+
+def test_http_project_edit_technology_catalog_and_unified_asset_lookup(tmp_path):
+    _, _, registry, project, service = make_project(tmp_path)
+    service.discover(project["id"])
+    api_item = service.list_assets(project["id"], "apis")["items"][0]
+    server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(registry, service))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = "http://127.0.0.1:{}".format(server.server_port)
+    try:
+        with urlopen(base + "/api/technology-stacks") as response:
+            catalog = json.loads(response.read())
+            assert any(item["label"] == "Java" for item in catalog["languages"])
+        with urlopen(base + "/api/projects/" + project["id"] + "/quality-assets/assets/" + api_item["id"]) as response:
+            resolved = json.loads(response.read())
+            assert resolved["asset_type"] == "apis"
+        body = json.dumps({
+            "name": "Corrected Project", "language": "Jave",
+            "framework": "SpringBoot", "notes": "corrected metadata",
+            "test_branch": "main",
+        }).encode()
+        request = Request(base + "/api/projects/" + project["id"], data=body,
+                          headers={"Content-Type": "application/json"}, method="PUT")
+        with urlopen(request) as response:
+            updated = json.loads(response.read())["project"]
+            assert updated["name"] == "Corrected Project"
+            assert updated["language"] == "Java"
+            assert updated["framework"] == "Spring Boot"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_git_clone_url_rejects_embedded_https_credentials(tmp_path):
+    _, _, registry, _, _ = make_project(tmp_path)
+    with pytest.raises(ValueError, match="Do not embed credentials"):
+        registry.remote_branches("https://user:secret@example.test/org/repo.git")

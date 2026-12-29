@@ -7,7 +7,9 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 
-from api_discovery.projects import ProjectError, ProjectNotFoundError, ProjectRegistry
+from api_discovery.projects import (
+    LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
+)
 from api_discovery.quality_assets import (
     QualityAssetError,
     QualityAssetNotFoundError,
@@ -77,6 +79,8 @@ def create_handler(registry, quality_assets=None):
                     self.send_json(200, assets.list_assets(project_id, tail[0], query))
                 elif method == "GET" and len(tail) == 2 and tail[0] in {"apis", "schemas"}:
                     self.send_json(200, assets.get_asset(project_id, tail[0], tail[1]))
+                elif method == "GET" and len(tail) == 2 and tail[0] == "assets":
+                    self.send_json(200, assets.get_asset_reference(project_id, tail[1]))
                 elif method == "POST" and tail == ["diffs"]:
                     data = self.read_body()
                     base = str(data.get("base_snapshot_id", "")).strip()
@@ -102,6 +106,14 @@ def create_handler(registry, quality_assets=None):
             try:
                 if self.handle_quality_assets("GET"):
                     return
+                if path == "/api/technology-stacks":
+                    self.send_json(200, {"languages": [
+                        {"value": key, "label": LANGUAGE_LABELS[key], "frameworks": [
+                            {"value": item.casefold().replace(" ", "-"), "label": item}
+                            for item in frameworks
+                        ]} for key, frameworks in LANGUAGE_FRAMEWORKS.items()
+                    ]})
+                    return
                 if path == "/api/health":
                     self.send_json(200, {"status": "ok"})
                     return
@@ -110,6 +122,14 @@ def create_handler(registry, quality_assets=None):
                     for item in items:
                         item["connection"] = registry.connection(item["id"])
                     self.send_json(200, {"projects": items})
+                    return
+                if path == "/api/git/branches":
+                    repository_url = parse_qs(urlparse(self.path).query).get("url", [""])[0]
+                    self.send_json(200, registry.remote_branches(repository_url))
+                    return
+                branch_match = re.fullmatch(r"/api/projects/([^/]+)/branches", path)
+                if branch_match:
+                    self.send_json(200, registry.branches(branch_match.group(1)))
                     return
                 match = re.fullmatch(r"/api/projects/([^/]+)(?:/(connection|revisions))?", path)
                 if match:
@@ -139,18 +159,55 @@ def create_handler(registry, quality_assets=None):
         def do_POST(self):
             if self.handle_quality_assets("POST"):
                 return
-            if urlparse(self.path).path != "/api/projects":
+            path = urlparse(self.path).path
+            if path not in {"/api/projects", "/api/projects/clone"}:
                 self.error(404, "not_found", "Resource was not found")
                 return
             try:
                 data = self.read_body()
-                item = registry.register(
-                    name=str(data.get("name", "")), path=str(data.get("path", "")),
-                    language=str(data["language"]).strip() if data.get("language") else None,
-                    framework=str(data["framework"]).strip() if data.get("framework") else None,
-                    notes=str(data.get("notes", "")))
+                if path == "/api/projects/clone":
+                    item = registry.clone_project(
+                        repository_url=str(data.get("repository_url", "")),
+                        branch=str(data.get("branch", "")),
+                        name=str(data.get("name", "")).strip() or None,
+                        language=str(data.get("language", "")).strip() or None,
+                        framework=str(data.get("framework", "")).strip() or None,
+                        notes=str(data.get("notes", "")),
+                    )
+                else:
+                    item = registry.register(
+                        name=str(data.get("name", "")), path=str(data.get("path", "")),
+                        language=str(data["language"]).strip() if data.get("language") else None,
+                        framework=str(data["framework"]).strip() if data.get("framework") else None,
+                        notes=str(data.get("notes", "")),
+                        test_branch=str(data.get("test_branch", "")).strip() or None,
+                    )
                 item["connection"] = registry.connection(item["id"])
                 self.send_json(201, {"project": item})
+            except ProjectError as exc:
+                self.error(400, "invalid_project", str(exc))
+            except Exception:
+                self.error(500, "internal_error", "The server could not complete the request")
+
+        def do_PUT(self):
+            match = re.fullmatch(r"/api/projects/([0-9a-f-]{36})", urlparse(self.path).path)
+            if not match:
+                self.error(404, "not_found", "Resource was not found")
+                return
+            try:
+                data = self.read_body()
+                item = registry.update(
+                    match.group(1),
+                    name=data.get("name"),
+                    language=data.get("language"),
+                    framework=data.get("framework"),
+                    notes=data.get("notes"),
+                    test_branch=data.get("test_branch"),
+                )
+                item["connection"] = registry.connection(item["id"])
+                self.send_json(200, {"project": item})
+            except ProjectNotFoundError as exc:
+                self.error(404, "not_found", str(exc))
             except ProjectError as exc:
                 self.error(400, "invalid_project", str(exc))
             except Exception:
@@ -180,6 +237,30 @@ def main():
         raise SystemExit("Set QE_ALLOWED_PROJECT_ROOTS to trusted absolute project directories.")
     database = os.environ.get("QE_PROJECT_DATABASE", ".workspace/platform/projects.sqlite3")
     registry = ProjectRegistry(database, roots)
+    builtin_path = os.environ.get("QE_BUILTIN_PROJECT_PATH")
+    if not builtin_path:
+        candidate = roots[0] / "ruoyi"
+        if candidate.is_dir():
+            builtin_path = str(candidate)
+        else:
+            known = next((item for item in registry.list()
+                          if item["name"].casefold() in {"ruoyi-vue", "ruoyi"}
+                          or Path(item["path"]).name.casefold() == "ruoyi"), None)
+            if known:
+                builtin_path = known["path"]
+    if builtin_path:
+        resolved_builtin = Path(builtin_path).expanduser().resolve()
+        if resolved_builtin.exists():
+            try:
+                registry.ensure_builtin(
+                    name=os.environ.get("QE_BUILTIN_PROJECT_NAME", resolved_builtin.name),
+                    path=str(resolved_builtin),
+                    language=os.environ.get("QE_BUILTIN_PROJECT_LANGUAGE", "Java"),
+                    framework=os.environ.get("QE_BUILTIN_PROJECT_FRAMEWORK", "Spring Boot"),
+                    notes=os.environ.get("QE_BUILTIN_PROJECT_NOTES", "平台内置项目"),
+                )
+            except ProjectError as exc:
+                raise SystemExit("Unable to initialize built-in project: " + str(exc)) from exc
     asset_root = os.environ.get("QE_QUALITY_ASSET_ROOT", str(Path(database).expanduser().parent / "quality-assets"))
     quality_assets = QualityAssetService(registry, asset_root)
     host = os.environ.get("QE_HOST", "127.0.0.1")

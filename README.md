@@ -70,18 +70,32 @@ P6.1–P6.10 are independently verified and frozen. P6.11 CI quality-gate status
 
 ## V1 local project workspace
 
-V1 adds a local web workspace for registering Git repositories, persisting project metadata, viewing live branch/HEAD/worktree status, and browsing recent commits. It uses the Python standard library and adds no runtime dependency.
+V1 introduced the local project workspace. The V2.2 onboarding upgrade changes the primary user workflow to Git-based project creation: existing local RuoYi is initialized as a built-in project, while new projects are cloned from a remote Git URL at a user-selected test branch. Project metadata and the selected branch can be edited later.
 
 Install the package, configure trusted project roots, and start the service:
 
 ```bash
 python -m pip install -e ".[dev]"
 export QE_ALLOWED_PROJECT_ROOTS="/absolute/path/to/workspaces"
+# Optional: explicitly identify the already-cloned built-in RuoYi project.
+export QE_BUILTIN_PROJECT_PATH="/absolute/path/to/workspaces/ruoyi"
 qe-platform-web
 ```
 
-Open http://127.0.0.1:8765. Register only Git repository roots beneath the configured directories. Project records are stored in `.workspace/platform/projects.sqlite3` by default; `QE_PROJECT_DATABASE`, `QE_HOST`, and `QE_PORT` override the defaults. The server binds to localhost by default. Do not expose this initial single-user service to an untrusted network. Git inspection uses fixed read-only commands and never executes project code.
+Open http://127.0.0.1:8765. Existing RuoYi can be marked as a built-in project through `QE_BUILTIN_PROJECT_PATH` (or automatically detected as `ruoyi` beneath the first allowed root / an existing RuoYi-Vue registration). New UI registrations use Git Clone and require a selected remote branch. Clones are stored beneath the first configured allowed root in `clones/`. Project records are stored in `.workspace/platform/projects.sqlite3` by default; `QE_PROJECT_DATABASE`, `QE_QUALITY_ASSET_ROOT`, `QE_HOST`, and `QE_PORT` override the defaults. The server binds to localhost by default. Do not expose this initial single-user service to an untrusted network. Discovery is read-only; cloning writes only into the platform-managed clone directory. Git URLs must not embed credentials; configure HTTPS/SSH credentials in the local Git environment.
 
+
+## V2.2 Git project onboarding and metadata management
+
+The project workspace supports:
+- Built-in registration of the already-cloned RuoYi repository.
+- Remote Git Clone for new projects, with remote branch discovery and mandatory test-branch selection during registration.
+- A project-bound test branch used by subsequent quality discovery; each snapshot still records its exact Git commit SHA.
+- Standard language/framework dictionaries with dependent selection and server-side validation.
+- Editable project name, technology metadata, notes, and test branch. Branch switching requires a clean worktree.
+- Project technology detection from repository manifests, with manual correction available.
+
+See [V2.2 Git Project Onboarding](docs/product/V2_2_GIT_PROJECT_ONBOARDING.md).
 
 ## V2 quality asset workspace
 
@@ -91,7 +105,8 @@ V2 adds a real browser workflow over the existing Java/Spring source discovery, 
 - Browse discovered Spring MVC APIs and Java DTO/schema assets.
 - Inspect field validation/Jackson metadata, source Evidence, API permissions, and API/schema relationships.
 - Persist project-scoped immutable quality snapshots and compare two revisions with structured changes and impact paths.
-- Reject dirty worktrees so source changes cannot be incorrectly attributed to a committed revision. Discovery never builds or executes the registered project.
+- Reject dirty worktrees and a checkout that differs from the project's configured test branch so source changes cannot be incorrectly attributed to a committed revision. Discovery never builds or executes the registered project.
+- V2.1 acceptance remediation addresses the reported Evidence line assertion, legacy `Jave` metadata, typed relationship navigation, structured constraint display, field-level Evidence, required-field inference, and Jackson annotation visibility.
 
 The quality asset workspace is available from each project's detail page. See [V2 Quality Asset Workspace](docs/product/V2_QUALITY_ASSET_WORKSPACE.md) for its workflow, API, storage, and safety contract.
 

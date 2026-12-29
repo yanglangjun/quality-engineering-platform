@@ -4,8 +4,8 @@
 
 V2 turns the existing Java/Spring discovery, schema relationship, immutable snapshot, and deterministic diff capabilities into a real project workspace.
 
-1. Open a registered Java/Spring Boot project.
-2. Open **Quality Asset Workspace** and run discovery for the current Git revision.
+1. Open a registered Java/Spring Boot project and confirm its configured test branch is checked out.
+2. Open **Quality Asset Workspace** and run discovery for the current configured test branch Revision.
 3. Browse discovered API endpoints and DTO/schema assets.
 4. Inspect source Evidence, field validation/Jackson metadata, API permissions, and discovered relationships.
 5. Create another snapshot after checking out a different clean Git revision.
@@ -15,10 +15,10 @@ The discovery process parses source text with Tree-sitter. It does not compile, 
 
 ## Revision consistency and safety
 
-- Discovery requires the registered repository to be available and its Git worktree clean.
+- Discovery requires the registered repository to be available, its Git worktree clean, and its checked-out branch to match the project's configured test branch.
 - The snapshot revision is the exact Git HEAD read immediately before source discovery.
 - Dirty or untracked source changes are rejected rather than silently attributed to the last commit.
-- To compare revisions, the user checks out the desired commit locally, ensures the worktree is clean, and runs discovery again.
+- Each project is bound to a configured test branch. To compare revisions on that branch, update the branch and run discovery again at the new HEAD; snapshots retain exact commit SHA provenance.
 - Discovery reads Java source only. It does not run Maven/Gradle, application code, annotation processors, or project scripts.
 - The platform stores snapshots under its configured quality-asset storage root, partitioned by registered project ID. It does not write discovery files into the registered source repository.
 - Existing immutable snapshots are idempotent: discovering identical content at the same project revision reuses the same snapshot identity.
@@ -63,3 +63,8 @@ The default quality-asset storage root is the `quality-assets` directory beside 
 - Persistence after service restart and idempotent repeat discovery.
 - Two-revision semantic diff and impact analysis.
 - No execution or modification of the system under test.
+
+
+## V2.1 acceptance remediation notes
+
+The initial independent browser acceptance found D1–D7. The current remediation batch normalizes legacy Java aliases (including `Jave`), adds editable project metadata, uses a single typed API/Schema reference endpoint, guards stale browser requests, formats nested validation attributes, renders field-level Evidence and Jackson annotation attributes, and infers explicit requiredness from `@NotNull`, `@NotBlank`, and `@NotEmpty`. The Evidence test now asserts the scanner's actual method-node start line, which includes the mapping annotation.
