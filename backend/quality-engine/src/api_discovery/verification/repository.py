@@ -595,8 +595,6 @@ class JsonVerificationRepository:
                     or current.triggered_by != record.triggered_by
                     or current.recovery_event_id != record.recovery_event_id
                     or current.recovery_operation_id != record.recovery_operation_id
-                    or current.execution_id != record.execution_id
-                    or current.report_id != record.report_id
                 ):
                     raise VerificationRecordConflictError(
                         "run identity, revision, selected cases, and plan linkage are immutable"
