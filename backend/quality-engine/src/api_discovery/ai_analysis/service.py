@@ -29,6 +29,10 @@ class ProviderUnavailableError(AnalysisError):
     """The configured AI provider cannot be used."""
 
 
+class InvalidProviderOutputError(AnalysisError):
+    """The provider responded, but its generated payload failed validation."""
+
+
 class JsonAnalysisRepository:
     """Atomic project-scoped JSON persistence for analyses and proposals."""
 
@@ -248,8 +252,6 @@ class RiskAnalysisService:
         valid_change_ids = set()
         for change in diff.changes:
             valid_change_ids.add(change.change_id)
-            for item in (*change.before_evidence, *change.after_evidence):
-                evidence[item.evidence_id] = to_primitive(item)
             changes.append({
                 "change_id": change.change_id, "asset_type": change.asset_type,
                 "asset_key": change.asset_key, "change_type": change.change_type,
@@ -392,7 +394,10 @@ class RiskAnalysisService:
         self.repository.save(project_id, record, create=True)
         try:
             output = self.provider.generate(context)
-            risks, proposals = self._validate_output(output, context)
+            try:
+                risks, proposals = self._validate_output(output, context)
+            except AnalysisError as exc:
+                raise InvalidProviderOutputError(str(exc)) from exc
             record.update({"status": "completed", "overall_risk": output["overall_risk"],
                 "summary": output["summary"].strip(), "risks": risks, "proposals": proposals,
                 "completed_at": datetime.now(timezone.utc).isoformat()})
@@ -401,7 +406,7 @@ class RiskAnalysisService:
                            "completed_at": datetime.now(timezone.utc).isoformat()})
         except Exception as exc:
             record.update({"status": "failed",
-                "failure_code": "invalid_provider_output" if isinstance(exc, AnalysisError) and "AI output" in str(exc) else "provider_error",
+                "failure_code": "invalid_provider_output" if isinstance(exc, InvalidProviderOutputError) else "provider_error",
                 "failure_message": str(exc)[:500],
                 "completed_at": datetime.now(timezone.utc).isoformat()})
         self.repository.save(project_id, record)
