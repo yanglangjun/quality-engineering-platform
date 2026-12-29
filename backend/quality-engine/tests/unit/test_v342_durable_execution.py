@@ -1,0 +1,125 @@
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+import time
+
+import pytest
+
+from api_discovery.verification.execution_tasks import (
+    ExecutionTask, ExecutionTaskConflict, ExecutionTaskError,
+    JsonExecutionTaskRepository,
+)
+from api_discovery.verification.durable_execution import DurableRegressionExecutionService
+
+
+def _task(**overrides):
+    values = dict(
+        task_id="task-1", project_id="project-1", plan_id="plan-1",
+        run_id="run-1", attempt_number=1, status="queued",
+        snapshot_digest="a" * 64, idempotency_key="key-1",
+        operation="start", request_fingerprint="b" * 64,
+        actor="operator", created_at=datetime.now(timezone.utc).isoformat(),
+        updated_at=datetime.now(timezone.utc).isoformat(),
+    )
+    values.update(overrides)
+    return ExecutionTask(**values)
+
+
+def test_task_snapshot_then_authoritative_task_commit(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    snapshot = {"head_revision": "abc", "selected_case_ids": ["case-1"]}
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", snapshot)
+    assert repo.load_snapshot("project-1", "plan-1", "task-1", digest) == snapshot
+    task = _task(snapshot_digest=digest)
+    repo.commit_task(task)
+    assert repo.load_task("project-1", "plan-1", "task-1") == task
+
+
+def test_orphan_snapshot_does_not_allocate_task_or_attempt(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    repo.save_snapshot("project-1", "plan-1", "orphan-task", {"revision": "abc"})
+    assert repo.list_tasks("project-1", "plan-1") == ()
+
+
+def test_snapshot_digest_mismatch_fails_closed(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "abc"})
+    with pytest.raises(ExecutionTaskError, match="digest"):
+        repo.load_snapshot("project-1", "plan-1", "task-1", "0" * 64)
+
+
+def test_task_update_uses_optimistic_version(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "abc"})
+    task = _task(snapshot_digest=digest)
+    repo.commit_task(task)
+    changed = replace(task, status="claimed", task_version=2)
+    repo.update_task(changed, expected_version=1)
+    with pytest.raises(ExecutionTaskConflict, match="version"):
+        repo.update_task(replace(changed, status="running", task_version=2), expected_version=1)
+
+
+class _Plans:
+    def get(self, project_id, plan_id):
+        return {
+            "status": "ready", "plan_id": plan_id, "project_id": project_id,
+            "diff_id": "diff-1", "base_revision": "base", "head_revision": "head",
+            "selected_case_ids": ["case-1"], "case_fingerprints": {"case-1": {"updated_at": "x", "sha256": "y"}},
+            "selection_fingerprint": "f" * 64,
+        }
+
+
+class _Runs:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(run=SimpleNamespace(status="completed"))
+
+
+class _Records:
+    def list_plan_runs(self, project_id, plan_id):
+        return ()
+
+
+def test_enqueue_is_idempotent_and_worker_uses_frozen_revision(tmp_path):
+    runs = _Runs()
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=runs, verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    service.start()
+    try:
+        first = service.enqueue("project-1", "plan-1", "operator", "start-key")
+        duplicate = service.enqueue("project-1", "plan-1", "operator", "start-key")
+        assert duplicate.task_id == first.task_id
+        deadline = time.monotonic() + 5
+        current = service.get_task("project-1", "plan-1", first.task_id)
+        while current.status not in {"completed", "failed", "needs_attention"} and time.monotonic() < deadline:
+            time.sleep(0.02)
+            current = service.get_task("project-1", "plan-1", first.task_id)
+        assert current.status == "completed"
+        assert len(runs.calls) == 1
+        assert runs.calls[0]["revision"] == "head"
+        assert runs.calls[0]["case_ids"] == ("case-1",)
+    finally:
+        service.stop()
+
+
+def test_owner_lock_rejects_second_service_for_same_data_root(tmp_path):
+    kwargs = dict(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    first = DurableRegressionExecutionService(**kwargs)
+    second = DurableRegressionExecutionService(**kwargs)
+    first.start()
+    try:
+        with pytest.raises(Exception, match="another service owns"):
+            second.start()
+    finally:
+        first.stop()
