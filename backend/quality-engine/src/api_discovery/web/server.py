@@ -12,6 +12,7 @@ from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
 )
 from api_discovery.test_assets import (TestAssetConflictError, TestAssetNotFoundError, TestAssetService, TestAssetServiceError, RegressionSelectionError, RegressionSelectionService, RegressionPlanError, RegressionPlanNotFoundError, RegressionPlanService)
+from api_discovery.verification import JsonExecutionTaskRepository, ExecutionTaskNotFound, ExecutionTaskError
 from api_discovery.quality_assets import (
     QualityAssetError,
     QualityAssetNotFoundError,
@@ -33,6 +34,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     regression = RegressionSelectionService(registry, assets.storage_root, test_asset_root, analysis_root)
     plan_root = Path(os.environ.get("QE_REGRESSION_PLAN_ROOT", registry.database.parent / "regression-plans"))
     regression_plans = RegressionPlanService(registry, regression, test_asset_root, plan_root)
+    execution_task_root = Path(os.environ.get("QE_EXECUTION_TASK_ROOT", registry.database.parent / "execution-tasks"))
+    execution_tasks = JsonExecutionTaskRepository(execution_task_root)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "QEWorkspace/2.0"
@@ -166,6 +169,19 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     self.send_json(200, regression_plans.list(project_id))
                 elif method == "GET" and len(tail) == 2 and tail[0] == "regression-plans":
                     self.send_json(200, {"plan": regression_plans.get(project_id, tail[1])})
+                elif method == "GET" and len(tail) == 3 and tail[0] == "regression-plans" and tail[2] == "execution-tasks":
+                    plan_id = tail[1]
+                    regression_plans.get(project_id, plan_id)
+                    tasks = execution_tasks.list_tasks(project_id, plan_id)
+                    self.send_json(200, {"tasks": [__import__("dataclasses").asdict(task) for task in tasks],
+                                         "execution": {"available": False, "reason": "Docker 执行器尚未在 Web 服务中配置"}})
+                elif method == "GET" and len(tail) == 4 and tail[0] == "regression-plans" and tail[2] == "execution-tasks":
+                    plan_id, task_id = tail[1], tail[3]
+                    regression_plans.get(project_id, plan_id)
+                    task = execution_tasks.load_task(project_id, plan_id, task_id)
+                    self.send_json(200, {"task": __import__("dataclasses").asdict(task)})
+                elif method == "POST" and len(tail) == 4 and tail[0] == "regression-plans" and tail[2] == "execution-tasks" and tail[3] == "start":
+                    self.error(503, "execution_unavailable", "Docker 执行环境尚未配置，当前不能启动真实执行")
                 elif method == "POST" and tail == ["regression-plans"]:
                     data = self.read_body()
                     selected = data.get("selected_case_ids", [])
@@ -194,11 +210,11 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 else:
                     self.error(404, "not_found", "Resource was not found")
                 return True
-            except (TestAssetNotFoundError, AnalysisNotFoundError, RegressionPlanNotFoundError) as exc:
+            except (TestAssetNotFoundError, AnalysisNotFoundError, RegressionPlanNotFoundError, ExecutionTaskNotFound) as exc:
                 self.error(404, "test_asset_not_found", str(exc))
             except TestAssetConflictError as exc:
                 self.error(409, "test_asset_conflict", str(exc))
-            except (TestAssetServiceError, RegressionSelectionError, RegressionPlanError) as exc:
+            except (TestAssetServiceError, RegressionSelectionError, RegressionPlanError, ExecutionTaskError) as exc:
                 self.error(400, "invalid_test_asset_request", str(exc))
             except Exception:
                 self.error(500, "internal_error", "The test asset request could not be completed")
