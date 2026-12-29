@@ -7,9 +7,10 @@ A successful process remains a running VerificationRun until the JUnit parser
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -25,6 +26,27 @@ from api_discovery.test_assets.repository import JsonTestAssetRepository
 from .http_workload import HttpWorkloadBuilder, HttpWorkloadPolicy, render_manifest
 from .models import ArtifactRecord, ExecutionRecord, VerificationRun
 from .repository import JsonVerificationRepository
+
+
+def _canonical_fingerprint_value(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _canonical_fingerprint_value(item) for key, item in sorted(value.items())}
+    if isinstance(value, (tuple, list)):
+        return [_canonical_fingerprint_value(item) for item in value]
+    return value
+
+
+def _case_fingerprint(case) -> str:
+    raw = json.dumps(
+        _canonical_fingerprint_value(asdict(case)),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +220,7 @@ class VerificationDispatchService:
         cancel_event: Event | None = None,
         plan_id: str | None = None, diff_id: str | None = None,
         attempt_number: int | None = None, triggered_by: str | None = None,
+        expected_case_fingerprints: Mapping[str, Mapping[str, str]] | None = None,
     ) -> DispatchResult:
         if (not isinstance(run_id, str)
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,117}", run_id)
@@ -225,7 +248,19 @@ class VerificationDispatchService:
             run_id=run_id, project_id=project_id, revision=revision,
             case_ids=tuple(case_ids), status="queued", created_at=now, **linkage,
         )
+        if expected_case_fingerprints is not None and set(expected_case_fingerprints) != set(case_ids):
+            raise ValueError("expected case fingerprints must exactly match the selected case IDs")
         cases = tuple(self._assets.load_case(case_id) for case_id in case_ids)
+        if expected_case_fingerprints is not None:
+            for case in cases:
+                expected = expected_case_fingerprints.get(case.case_id)
+                if (case.status != "approved" or not isinstance(expected, Mapping)
+                        or expected.get("updated_at") != case.updated_at.isoformat()
+                        or expected.get("sha256") != _case_fingerprint(case)):
+                    raise ValueError(
+                        "planned test case is no longer approved or its fingerprint changed: "
+                        + case.case_id
+                    )
         manifest = self._builder.build(
             run_id=run_id, project_id=project_id, revision=revision,
             cases=cases, policy=policy,
