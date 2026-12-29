@@ -475,3 +475,138 @@ def test_explicit_missing_p5_run_marks_pre_run_failure_failed(tmp_path):
     assert result.status == "failed"
     assert result.quarantine_reason is None
     assert any("P5 Run was not found" in item for item in result.diagnostics)
+
+
+class _ExecutorAbsent:
+    def __init__(self, result=True):
+        self.result = result
+        self.calls = []
+
+    def verify_absent(self, *, run_id, snapshot):
+        self.calls.append((run_id, snapshot["task_id"]))
+        return self.result
+
+
+class _RunLookup:
+    def __init__(self, run=None, error=None):
+        self.run = run
+        self.error = error
+
+    def load_run(self, run_id):
+        if self.error:
+            raise self.error
+        return self.run
+
+    def list_plan_runs(self, project_id, plan_id):
+        return ()
+
+
+def _quarantined_service(tmp_path, *, run=None, run_error=None, adapter=None, token="operator-secret"):
+    records = _RunLookup(run=run, error=run_error)
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=records,
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification", operator_token=token,
+        executor_recovery=adapter,
+    )
+    snapshot = {
+        "schema_version": 1, "project_id": "project-1", "plan_id": "plan-1",
+        "task_id": "task-1", "run_id": "run-1", "attempt_number": 1,
+        "diff_id": "diff-1", "base_revision": "base", "head_revision": "head",
+        "selected_case_ids": ["case-1"],
+        "case_fingerprints": {"case-1": {"updated_at": "x", "sha256": "y"}},
+        "selection_fingerprint": "f" * 64, "actor": "operator",
+    }
+    digest = service.repository.save_snapshot("project-1", "plan-1", "task-1", snapshot)
+    queued = _task(snapshot_digest=digest)
+    service.repository.commit_task(queued)
+    claimed = replace(queued, status="claimed", worker_id="worker-1",
+                      lease_epoch=1, task_version=2)
+    service.repository.update_task(claimed, expected_version=1)
+    running = replace(claimed, status="running", task_version=3)
+    service.repository.update_task(running, expected_version=2)
+    quarantined = replace(
+        running, status="needs_attention", quarantine_reason="executor state unknown",
+        diagnostics=("test quarantine",), task_version=4,
+    )
+    service.repository.update_task(quarantined, expected_version=3)
+    return service, quarantined
+
+
+def test_operator_quarantine_release_requires_authorization_and_executor_verification(tmp_path):
+    service, task = _quarantined_service(tmp_path, adapter=None)
+    args = dict(
+        project_id="project-1", plan_id="plan-1", task_id="task-1",
+        operator="alice", reason="Reviewed host and run ownership records",
+        operator_resolution_id="resolution-1", expected_task_version=task.task_version,
+    )
+    with pytest.raises(PermissionError):
+        service.revalidate_quarantined_task(**args, token="wrong-token")
+    with pytest.raises(ExecutionTaskConflict, match="not configured"):
+        service.revalidate_quarantined_task(**args, token="operator-secret")
+    assert service.get_task("project-1", "plan-1", "task-1").status == "needs_attention"
+
+
+def test_operator_quarantine_release_rejects_active_run_and_unverified_executor(tmp_path):
+    from types import SimpleNamespace
+    active_adapter = _ExecutorAbsent(True)
+    service, task = _quarantined_service(
+        tmp_path / "active", run=SimpleNamespace(status="running"), adapter=active_adapter
+    )
+    args = dict(
+        project_id="project-1", plan_id="plan-1", task_id="task-1",
+        operator="alice", reason="Manual review", operator_resolution_id="resolution-active",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    with pytest.raises(ExecutionTaskConflict, match="still active"):
+        service.revalidate_quarantined_task(**args)
+    assert not active_adapter.calls
+
+    uncertain_adapter = _ExecutorAbsent(False)
+    service2, task2 = _quarantined_service(
+        tmp_path / "uncertain", run=SimpleNamespace(status="completed"), adapter=uncertain_adapter
+    )
+    args2 = {**args, "expected_task_version": task2.task_version,
+             "operator_resolution_id": "resolution-uncertain"}
+    with pytest.raises(ExecutionTaskConflict, match="may still exist"):
+        service2.revalidate_quarantined_task(**args2)
+    assert service2.get_task("project-1", "plan-1", "task-1").status == "needs_attention"
+
+
+def test_operator_quarantine_release_records_audit_and_maps_natural_terminal_run(tmp_path):
+    from types import SimpleNamespace
+    adapter = _ExecutorAbsent(True)
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=adapter
+    )
+    args = dict(
+        project_id="project-1", plan_id="plan-1", task_id="task-1",
+        operator="alice", reason="Verified executor absence and terminal P5 Run",
+        operator_resolution_id="resolution-success",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    resolved = service.revalidate_quarantined_task(**args)
+    assert resolved.status == "completed"
+    assert resolved.quarantine_reason is None
+    assert resolved.operator_resolution_id == "resolution-success"
+    assert resolved.operator_resolved_by == "alice"
+    assert resolved.operator_resolution_reason == args["reason"]
+    assert resolved.operator_resolved_at
+    assert adapter.calls == [("run-1", "task-1")]
+    assert service.revalidate_quarantined_task(**args) == resolved
+
+
+def test_operator_quarantine_release_maps_missing_run_to_interrupted_not_failed(tmp_path):
+    from api_discovery.verification.repository import VerificationRecordNotFoundError
+    adapter = _ExecutorAbsent(True)
+    service, task = _quarantined_service(
+        tmp_path, run_error=VerificationRecordNotFoundError("not found"), adapter=adapter
+    )
+    resolved = service.revalidate_quarantined_task(
+        "project-1", "plan-1", "task-1", operator="alice",
+        reason="Verified no owned executor resources remain",
+        operator_resolution_id="resolution-missing", expected_task_version=task.task_version,
+        token="operator-secret",
+    )
+    assert resolved.status == "interrupted"
+    assert resolved.quarantine_reason is None
