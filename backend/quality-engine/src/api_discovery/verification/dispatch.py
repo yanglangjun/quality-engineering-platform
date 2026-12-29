@@ -196,6 +196,8 @@ class VerificationDispatchService:
         self, *, run_id: str, project_id: str, revision: str,
         case_ids: tuple[str, ...], policy: HttpWorkloadPolicy,
         cancel_event: Event | None = None,
+        plan_id: str | None = None, diff_id: str | None = None,
+        attempt_number: int | None = None, triggered_by: str | None = None,
     ) -> DispatchResult:
         if (not isinstance(run_id, str)
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,117}", run_id)
@@ -245,9 +247,13 @@ class VerificationDispatchService:
         runner_path = self._prepare_runner(run_directory)
 
         now = datetime.now(timezone.utc)
+        linkage = {
+            "plan_id": plan_id, "diff_id": diff_id,
+            "attempt_number": attempt_number, "triggered_by": triggered_by,
+        } if plan_id is not None else {}
         run = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
-            case_ids=tuple(case_ids), status="queued", created_at=now,
+            case_ids=tuple(case_ids), status="queued", created_at=now, **linkage,
         )
         self._records.save_run(run)
         started = max(datetime.now(timezone.utc), now + timedelta(microseconds=1))
@@ -255,6 +261,7 @@ class VerificationDispatchService:
             run_id=run_id, project_id=project_id, revision=revision,
             case_ids=tuple(case_ids), status="running", created_at=now,
             started_at=started, execution_id=f"{run_id}-execution", updated_at=started,
+            **linkage,
         )
         self._records.save_run(running, expected_updated_at=run.updated_at)
 
