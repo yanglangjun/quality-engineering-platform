@@ -12,6 +12,50 @@ from typing import Any
 from .models import TestAssertion, TestCase, TestScenario, TestStep, TEST_ASSET_FORMAT_VERSION, validate_asset_id
 
 
+def _legacy_migration_marker(target_root: Path, kind: str, asset_id: str) -> Path:
+    """Return a marker path only after rejecting symlinked migration directories/files."""
+    migration_root = target_root / ".legacy-migrations"
+    marker_dir = migration_root / kind
+    for directory, expected_parent in ((migration_root, target_root), (marker_dir, migration_root)):
+        if directory.is_symlink():
+            raise TestAssetConflictError("Legacy migration marker directory must not be a symlink")
+        if directory.exists() and not directory.is_dir():
+            raise TestAssetConflictError("Legacy migration marker path must be a directory")
+        directory.mkdir(parents=False, exist_ok=True)
+        if directory.is_symlink() or directory.resolve().parent != expected_parent.resolve():
+            raise TestAssetConflictError("Legacy migration marker directory escapes project storage")
+    marker = marker_dir / (asset_id + ".sha256")
+    if marker.is_symlink():
+        raise TestAssetConflictError("Legacy migration marker must not be a symlink")
+    if marker.exists() and not marker.is_file():
+        raise TestAssetConflictError("Legacy migration marker must be a regular file")
+    return marker
+
+
+def _write_legacy_migration_marker(marker: Path, source_digest: str) -> None:
+    """Atomically replace a regular marker without following a marker symlink."""
+    if marker.is_symlink():
+        raise TestAssetConflictError("Legacy migration marker must not be a symlink")
+    marker_dir = marker.parent
+    if marker_dir.is_symlink() or not marker_dir.is_dir():
+        raise TestAssetConflictError("Legacy migration marker directory is unsafe")
+    fd, temporary = tempfile.mkstemp(prefix="." + marker.name + "-", suffix=".tmp", dir=marker_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii", newline="") as stream:
+            stream.write(source_digest + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        if marker.is_symlink():
+            raise TestAssetConflictError("Legacy migration marker must not be a symlink")
+        os.replace(temporary, marker)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
     """Copy legacy flat-root assets for one project into its canonical project directory.
 
@@ -52,8 +96,7 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
             target_dir.mkdir(parents=True, exist_ok=True)
             destination = target_dir / source.name
             with target_repo._asset_lock(destination):
-                marker_dir = target_root / ".legacy-migrations" / kind
-                marker = marker_dir / (source.stem + ".sha256")
+                marker = _legacy_migration_marker(target_root, kind, source.stem)
                 source_bytes = source.read_bytes()
                 source_digest = hashlib.sha256(source_bytes).hexdigest()
                 if destination.exists():
@@ -61,7 +104,14 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
                         current = json.loads(destination.read_text(encoding="utf-8"))
                     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
                         raise TestAssetConflictError("Canonical test asset is unreadable: " + source.stem) from exc
-                    if marker.is_file() and marker.read_text(encoding="ascii").strip() == source_digest:
+                    marker_digest = None
+                    if marker.is_file():
+                        try:
+                            marker_digest = marker.read_bytes().decode("ascii").strip()
+                        except (OSError, UnicodeError):
+                            # Rebuild damaged markers only after validating asset lineage.
+                            marker_digest = None
+                    if marker_digest == source_digest:
                         # The canonical record has already been imported. It is now
                         # authoritative and may legitimately evolve through lifecycle updates.
                         continue
@@ -80,10 +130,7 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
                                 or current_identity != legacy_identity
                                 or current_asset.get("updated_at", "") < legacy_asset.get("updated_at", "")):
                             raise TestAssetConflictError("Conflicting legacy and project-scoped test asset: " + source.stem)
-                    marker_dir.mkdir(parents=True, exist_ok=True)
-                    marker_tmp = marker.with_suffix(".tmp")
-                    marker_tmp.write_text(source_digest + "\n", encoding="ascii")
-                    os.replace(marker_tmp, marker)
+                    _write_legacy_migration_marker(marker, source_digest)
                     continue
                 fd, temporary = tempfile.mkstemp(prefix="." + source.stem + "-", suffix=".tmp", dir=target_dir)
                 try:
@@ -92,10 +139,7 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
                         stream.flush()
                         os.fsync(stream.fileno())
                     os.replace(temporary, destination)
-                    marker_dir.mkdir(parents=True, exist_ok=True)
-                    marker_tmp = marker.with_suffix(".tmp")
-                    marker_tmp.write_text(source_digest + "\n", encoding="ascii")
-                    os.replace(marker_tmp, marker)
+                    _write_legacy_migration_marker(marker, source_digest)
                 except Exception:
                     try:
                         os.unlink(temporary)
