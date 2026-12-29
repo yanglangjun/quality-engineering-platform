@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 import threading
 import time
@@ -33,7 +34,8 @@ class DurableRegressionExecutionService:
 
     def __init__(self, *, plans, verification_runs, verification_records, policy,
                  task_root: Path | str, verification_root: Path | str,
-                 worker_count: int = 1, operator_token: str | None = None):
+                 worker_count: int = 1, operator_token: str | None = None,
+                 executor_recovery=None):
         if not isinstance(worker_count, int) or isinstance(worker_count, bool) or not 1 <= worker_count <= 4:
             raise ValueError("worker_count must be between 1 and 4")
         self.plans = plans
@@ -44,6 +46,9 @@ class DurableRegressionExecutionService:
         self.verification_root = Path(verification_root)
         self.worker_count = worker_count
         self.operator_token = operator_token
+        # Trusted server-side adapter; browser/operator input can never select
+        # a PID, container, command or cleanup target.
+        self.executor_recovery = executor_recovery
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._worker_start_gate = threading.Event()
@@ -281,6 +286,97 @@ class DurableRegressionExecutionService:
             self.repository.commit_task(task)
         self._wake.set()
         return task
+
+    def revalidate_quarantined_task(
+        self, project_id: str, plan_id: str, task_id: str, *,
+        operator: str, reason: str, operator_resolution_id: str,
+        expected_task_version: int, token: str,
+    ) -> ExecutionTask:
+        """Release quarantine only after authenticated, read-only safety checks.
+
+        The executor adapter is trusted server-side code and must prove that no
+        resource owned by this exact run_id remains. No adapter means fail closed.
+        """
+        if not self.operator_token or not isinstance(token, str) or not hmac.compare_digest(
+            token, self.operator_token
+        ):
+            raise PermissionError("operator authorization is required")
+        if not isinstance(operator, str) or not operator.strip() or len(operator.strip()) > 200:
+            raise ExecutionTaskError("operator identity is invalid")
+        if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 1000:
+            raise ExecutionTaskError("operator resolution reason is required")
+        if (not isinstance(operator_resolution_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", operator_resolution_id)):
+            raise ExecutionTaskError("operator_resolution_id is invalid")
+        if not isinstance(expected_task_version, int) or isinstance(expected_task_version, bool):
+            raise ExecutionTaskError("expected_task_version is invalid")
+
+        with self.repository.plan_lock(project_id, plan_id):
+            task = self.repository.load_task(project_id, plan_id, task_id)
+            if task.operator_resolution_id == operator_resolution_id:
+                if (task.operator_resolved_by == operator.strip()
+                        and task.operator_resolution_reason == reason.strip()):
+                    return task
+                raise ExecutionTaskConflict("operator_resolution_id was reused with different details")
+            if task.status != "needs_attention":
+                raise ExecutionTaskConflict("task is not quarantined")
+            if task.task_version != expected_task_version:
+                raise ExecutionTaskConflict("task version does not match")
+            if self.executor_recovery is None:
+                raise ExecutionTaskConflict("trusted executor absence verification is not configured")
+
+            snapshot = self.repository.load_snapshot(
+                project_id, plan_id, task_id, task.snapshot_digest
+            )
+            plan = self.plans.get(project_id, plan_id)
+            if (plan.get("status") != "ready"
+                    or plan.get("selection_fingerprint") != snapshot.get("selection_fingerprint")):
+                raise ExecutionTaskConflict("regression plan or selected-case fingerprints are not ready")
+
+            run = None
+            run_missing = False
+            try:
+                run = self.verification_records.load_run(task.run_id)
+            except VerificationRecordNotFoundError:
+                run_missing = True
+            except Exception as exc:
+                raise ExecutionTaskConflict("P5 Run state cannot be verified; quarantine retained") from exc
+
+            if run is not None and run.status in {"queued", "running"}:
+                raise ExecutionTaskConflict("P5 Run is still active; quarantine retained")
+            if run is not None and run.status not in {
+                "completed", "failed", "timed_out", "cancelled", "error"
+            }:
+                raise ExecutionTaskConflict("P5 Run has an unknown state; quarantine retained")
+
+            try:
+                executor_absent = self.executor_recovery.verify_absent(
+                    run_id=task.run_id, snapshot=snapshot
+                )
+            except Exception as exc:
+                raise ExecutionTaskConflict("executor absence could not be verified; quarantine retained") from exc
+            if executor_absent is not True:
+                raise ExecutionTaskConflict("executor resources may still exist; quarantine retained")
+
+            # A missing Run is not proof that no dispatch ever happened. Resolve
+            # it as interrupted, never failed. A recovery-closed Run is also
+            # interrupted; a natural terminal Run is orchestration-completed.
+            if run_missing or task.recovery_event_id or task.recovery_operation_id:
+                resolved_status = "interrupted"
+            else:
+                resolved_status = "completed"
+            resolved = replace(
+                task, status=resolved_status, quarantine_reason=None,
+                operator_resolution_id=operator_resolution_id,
+                operator_resolved_by=operator.strip(),
+                operator_resolution_reason=reason.strip(),
+                operator_resolved_at=_utcnow(),
+                diagnostics=task.diagnostics + (
+                    "quarantine released after operator authorization and verified executor absence",
+                ),
+                task_version=task.task_version + 1, updated_at=_utcnow(),
+            )
+            return self.repository.update_task(resolved, expected_version=task.task_version)
 
     def get_task(self, project_id: str, plan_id: str, task_id: str) -> ExecutionTask:
         return self.repository.load_task(project_id, plan_id, task_id)
