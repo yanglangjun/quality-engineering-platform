@@ -1,5 +1,4 @@
 import pytest
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -119,7 +118,7 @@ def test_legacy_flat_asset_is_migrated_and_lifecycle_updates_canonical_file(tmp_
 
     service = TestAssetService(Projects(), test_root, tmp_path / "analyses")
     assert [item["case_id"] for item in service.list("project-1")["cases"]] == ["legacy-p1"]
-    canonical = test_root / "project-1" / "cases" / "legacy-case.json"
+    canonical = test_root / "project-1" / "cases" / "legacy-p1.json"
     assert canonical.is_file()
     reviewed = service.update_status(
         "project-1", "cases", "legacy-p1", "in_review", now.isoformat()
