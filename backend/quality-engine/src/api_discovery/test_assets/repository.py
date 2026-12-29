@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 import json
+import hashlib
 import os
 from pathlib import Path
 import tempfile
@@ -54,7 +55,7 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
                 marker_dir = target_root / ".legacy-migrations" / kind
                 marker = marker_dir / (source.stem + ".sha256")
                 source_bytes = source.read_bytes()
-                source_digest = __import__("hashlib").sha256(source_bytes).hexdigest()
+                source_digest = hashlib.sha256(source_bytes).hexdigest()
                 if destination.exists():
                     try:
                         current = json.loads(destination.read_text(encoding="utf-8"))
