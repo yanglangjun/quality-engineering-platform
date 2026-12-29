@@ -13,7 +13,6 @@ from api_discovery.verification.execution_tasks import (
     JsonExecutionTaskRepository,
 )
 import api_discovery.verification.durable_execution as durable_execution_module
-import api_discovery.verification.durable_execution as durable_execution_module
 from api_discovery.verification.durable_execution import DurableRegressionExecutionService
 
 
