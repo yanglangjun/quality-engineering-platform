@@ -110,28 +110,28 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
         def handle_ai_analysis(self, method):
             parsed = urlparse(self.path)
             parts = [unquote(item) for item in parsed.path.strip("/").split("/")]
-            if len(parts) < 5 or parts[:2] != ["api", "projects"] or parts[3] != "quality-assets" or parts[4] != "analyses":
+            if len(parts) < 5 or parts[:2] != ["api", "projects"] or parts[3] != "quality-assets":
                 return False
             project_id = parts[2]
+            tail = parts[4:]
+            if not tail or (tail[0] not in {"analyses", "diffs"}):
+                return False
             if not ID_PATTERN.fullmatch(project_id):
                 self.error(404, "not_found", "Project was not found")
                 return True
-            tail = parts[5:]
             try:
-                if method == "GET" and not tail:
+                if method == "POST" and len(tail) == 3 and tail[0] == "diffs" and tail[2] == "analyses":
+                    self.send_json(201, {"analysis": analyses.create(project_id, tail[1])})
+                elif method == "GET" and tail == ["analyses"]:
                     self.send_json(200, analyses.list(project_id))
-                elif method == "GET" and len(tail) == 1:
-                    self.send_json(200, {"analysis": analyses.get(project_id, tail[0])})
-                elif method == "POST" and len(tail) == 1 and tail[0] == "start":
-                    data = self.read_body()
-                    diff_id = str(data.get("diff_id", "")).strip()
-                    if not diff_id:
-                        raise AnalysisError("diff_id is required")
-                    self.send_json(201, {"analysis": analyses.create(project_id, diff_id)})
-                elif method == "POST" and len(tail) == 4 and tail[1] == "proposals" and tail[3] == "review":
+                elif method == "GET" and len(tail) == 2 and tail[0] == "analyses":
+                    self.send_json(200, {"analysis": analyses.get(project_id, tail[1])})
+                elif method == "POST" and len(tail) == 4 and tail[0] == "analyses" and tail[2] == "proposals" and tail[3].endswith("-review"):
+                    self.error(404, "not_found", "Resource was not found")
+                elif method == "POST" and len(tail) == 5 and tail[0] == "analyses" and tail[2] == "proposals" and tail[4] == "review":
                     data = self.read_body()
                     self.send_json(200, {"analysis": analyses.review(
-                        project_id, tail[0], tail[2], str(data.get("decision", "")),
+                        project_id, tail[1], tail[3], str(data.get("decision", "")),
                         str(data.get("note", "")), str(data.get("reviewer", "local-user"))
                     )})
                 else:
