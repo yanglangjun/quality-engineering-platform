@@ -138,6 +138,33 @@ def test_legacy_flat_asset_is_migrated_and_lifecycle_updates_canonical_file(tmp_
     assert legacy.load_case("legacy-p1").status == "draft"
 
 
+
+def test_existing_pre_marker_lifecycle_migration_is_recognized(tmp_path):
+    from dataclasses import replace
+    from datetime import timedelta
+    from api_discovery.test_assets.repository import migrate_legacy_project_assets
+    from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
+
+    test_root = tmp_path / "test-assets"
+    legacy = JsonTestAssetRepository(test_root)
+    now = datetime.now(timezone.utc)
+    source = TestCase(
+        case_id="pre-marker-case", project_id="project-1", scenario_id="scenario-1",
+        name="Legacy", objective="Previously migrated before markers existed",
+        steps=(TestStep(step_id="step-1", kind="custom", name="Check", order=1),),
+        assertions=(TestAssertion(assertion_id="assert-1", actual="status", operator="exists"),),
+        created_at=now, updated_at=now,
+    )
+    legacy.save_case(source)
+    canonical = JsonTestAssetRepository(test_root / "project-1")
+    canonical.save_case(replace(source, status="in_review", updated_at=now + timedelta(seconds=1)))
+    # Simulate a canonical copy created by the previous release: no marker.
+    migrate_legacy_project_assets(test_root, "project-1")
+    service = TestAssetService(Projects(), test_root, tmp_path / "analyses")
+    assert service.get("project-1", "cases", "pre-marker-case")["status"] == "in_review"
+    assert service.list("project-1")["cases"][0]["status"] == "in_review"
+
+
 def test_conflicting_preexisting_canonical_asset_is_not_overwritten(tmp_path):
     from dataclasses import replace
     from api_discovery.test_assets.repository import TestAssetConflictError, migrate_legacy_project_assets
