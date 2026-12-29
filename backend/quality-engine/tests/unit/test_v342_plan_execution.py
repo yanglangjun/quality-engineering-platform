@@ -8,7 +8,7 @@ import pytest
 from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
 from api_discovery.test_assets.repository import JsonTestAssetRepository
 from api_discovery.test_assets.regression_plans import (
-    RegressionPlanError, RegressionPlanService, RegressionPlanExecutionService,
+    RegressionPlanError, RegressionPlanNotFoundError, RegressionPlanService, RegressionPlanExecutionService,
 )
 
 
@@ -99,6 +99,7 @@ def test_explicit_start_uses_plan_revision_and_allocates_independent_attempts(tm
     assert all(call["case_ids"] == ("case-1",) for call in runs.calls)
     assert all(call["policy"] == "fixed-policy" for call in runs.calls)
     assert all(call["triggered_by"] == "release-owner" for call in runs.calls)
+    assert all(call["expected_case_fingerprints"] == plan["case_fingerprints"] for call in runs.calls)
     assert len(records.list_plan_runs("p1", plan["plan_id"])) == 2
 
 
@@ -157,3 +158,24 @@ def test_concurrent_starts_are_serialized_and_receive_distinct_attempts(tmp_path
     assert sorted(call["attempt_number"] for call in runs.calls) == [1, 2]
     assert len({call["run_id"] for call in runs.calls}) == 2
     assert len(results) == 2
+
+def test_nonexistent_plan_does_not_create_project_directory_or_lock_file(tmp_path):
+    _, _, _, _, runs, service = _services(tmp_path)
+    plan_root = service.plans.repository.root
+    missing_project_dir = plan_root / "missing-project"
+
+    with pytest.raises(RegressionPlanNotFoundError):
+        service.start("missing-project", "plan-does-not-exist", "release-owner")
+
+    assert not missing_project_dir.exists()
+    assert runs.calls == []
+
+
+def test_empty_actor_is_rejected_before_lock_or_execution(tmp_path):
+    _, _, plan, _, runs, service = _services(tmp_path)
+
+    with pytest.raises(RegressionPlanError, match="actor"):
+        service.start("p1", plan["plan_id"], "   ")
+
+    assert runs.calls == []
+
