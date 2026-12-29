@@ -246,6 +246,25 @@ class JsonExecutionTaskRepository:
                 raise ExecutionTaskConflict("task version does not match")
             if task.task_version != expected_version + 1:
                 raise ExecutionTaskConflict("task version must increase by one")
+            immutable = (
+                "task_id", "project_id", "plan_id", "run_id", "attempt_number",
+                "snapshot_digest", "idempotency_key", "operation",
+                "request_fingerprint", "actor", "created_at",
+            )
+            if any(getattr(current, name) != getattr(task, name) for name in immutable):
+                raise ExecutionTaskConflict("execution task identity and enqueue snapshot are immutable")
+            allowed = {
+                "queued": {"claimed"},
+                "claimed": {"running", "failed", "interrupted", "needs_attention"},
+                "running": {"completed", "failed", "interrupted", "needs_attention"},
+            }
+            if task.status not in allowed.get(current.status, set()):
+                raise ExecutionTaskConflict("invalid or terminal execution task state transition")
+            if current.status == "queued":
+                if not task.worker_id or task.lease_epoch != current.lease_epoch + 1:
+                    raise ExecutionTaskConflict("claim requires a worker identity and incremented lease epoch")
+            elif task.worker_id != current.worker_id or task.lease_epoch != current.lease_epoch:
+                raise ExecutionTaskConflict("worker ownership and lease epoch are immutable after claim")
             self._atomic_json(path, {"format_version": 1, "task": asdict(task)})
         return task
 
