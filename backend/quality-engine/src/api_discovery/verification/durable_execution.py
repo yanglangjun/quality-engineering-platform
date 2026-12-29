@@ -318,7 +318,7 @@ class DurableRegressionExecutionService:
 
         with self.repository.plan_lock(project_id, plan_id):
             task = self.repository.load_task(project_id, plan_id, task_id)
-            if task.operator_resolution_id == operator_resolution_id:
+            if task.status in {"completed", "interrupted"} and task.operator_resolution_id == operator_resolution_id:
                 if (task.operator_resolved_by == operator.strip()
                         and task.operator_resolution_reason == reason.strip()):
                     return task
