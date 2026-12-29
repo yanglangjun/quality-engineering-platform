@@ -1,10 +1,12 @@
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from api_discovery.execution.models import ExecutionResult, ExecutionStatus
 from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
 from api_discovery.test_assets.repository import JsonTestAssetRepository
+from api_discovery.verification.dispatch import _case_fingerprint
 from api_discovery.verification import (
     HttpWorkloadPolicy, JsonVerificationRepository, VerificationDispatchService,
 )
@@ -470,3 +472,58 @@ def test_dispatch_rejects_invalid_plan_linkage_before_workspace_setup(tmp_path, 
     assert records.list_runs("project-1") == ()
     assert records.list_artifacts("run-invalid-linkage") == ()
     assert executor.request is None
+
+@pytest.mark.parametrize("change", ["definition", "approval"])
+def test_plan_fingerprint_is_revalidated_before_workspace_setup(tmp_path, change):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    original = _case(assets)
+    expected = {
+        original.case_id: {
+            "updated_at": original.updated_at.isoformat(),
+            "sha256": _case_fingerprint(original),
+        }
+    }
+    if change == "definition":
+        changed = replace(
+            original, name="Changed after plan",
+            updated_at=original.updated_at + timedelta(seconds=1),
+        )
+    else:
+        changed = replace(
+            original, status="draft",
+            updated_at=original.updated_at + timedelta(seconds=1),
+        )
+    assets.save_case(changed, expected_updated_at=original.updated_at)
+
+    with pytest.raises(ValueError, match="fingerprint changed"):
+        service.dispatch(
+            run_id="run-stale-plan", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(),
+            plan_id="plan-1", diff_id="diff-1", attempt_number=1,
+            triggered_by="release-owner", expected_case_fingerprints=expected,
+        )
+
+    assert not (workspace / ".workspace").exists()
+    assert records.list_runs("project-1") == ()
+    assert records.list_artifacts("run-stale-plan") == ()
+    assert executor.request is None
+
+
+def test_expected_fingerprints_must_match_selected_case_ids(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+
+    with pytest.raises(ValueError, match="exactly match"):
+        service.dispatch(
+            run_id="run-wrong-fingerprint-set", project_id="project-1",
+            revision="abc123", case_ids=("case-1",), policy=_policy(),
+            plan_id="plan-1", diff_id="diff-1", attempt_number=1,
+            triggered_by="release-owner", expected_case_fingerprints={},
+        )
+
+    assert not (workspace / ".workspace").exists()
+    assert records.list_runs("project-1") == ()
+    assert executor.request is None
+
