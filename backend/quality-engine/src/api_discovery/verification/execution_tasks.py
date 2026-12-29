@@ -19,7 +19,15 @@ from typing import Any
 from uuid import uuid4
 
 
-_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")\n\n\ndef _validate_id(value: str, name: str) -> None:\n    if not isinstance(value, str) or not _SAFE_ID.fullmatch(value) or value in {".", ".."}:\n        raise ExecutionTaskError(f"invalid {name}")\n\n\nTASK_STATES = {
+_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def _validate_id(value: str, name: str) -> None:
+    if not isinstance(value, str) or not _SAFE_ID.fullmatch(value) or value in {".", ".."}:
+        raise ExecutionTaskError(f"invalid {name}")
+
+
+TASK_STATES = {
     "queued", "claimed", "running", "completed", "failed",
     "interrupted", "needs_attention",
 }
