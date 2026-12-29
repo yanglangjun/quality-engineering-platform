@@ -423,7 +423,13 @@ class JsonVerificationRepository:
                 if current.status in {"completed", "failed", "timed_out", "cancelled", "error"}:
                     raise VerificationRecordConflictError("terminal verification runs are immutable")
                 allowed = {"queued": {"running"}, "running": {"completed", "failed", "timed_out", "cancelled", "error"}}
-                if record.status not in allowed.get(current.status, set()):
+                recovery_close = (
+                    current.status == "queued" and record.status == "error"
+                    and record.recovery_event_id is not None
+                    and record.recovery_operation_id is not None
+                    and record.started_at is None and record.finished_at is not None
+                )
+                if record.status not in allowed.get(current.status, set()) and not recovery_close:
                     raise VerificationRecordConflictError("invalid verification run state transition")
                 if (
                     current.project_id != record.project_id
