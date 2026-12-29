@@ -48,6 +48,9 @@ class DurableRegressionExecutionService:
         self._threads: list[threading.Thread] = []
         self._owner_fd: int | None = None
         self._fatal = False
+        self._stopping = False
+        self._reaper_started = False
+        self._lifecycle_lock = threading.RLock()
         self._worker_id = uuid4().hex
 
     @property
@@ -55,8 +58,11 @@ class DurableRegressionExecutionService:
         return self._fatal
 
     def start(self) -> None:
-        if self._owner_fd is not None:
-            return
+        with self._lifecycle_lock:
+            if self._stopping:
+                raise DurableExecutionServiceError("durable execution service is stopping")
+            if self._owner_fd is not None:
+                return
         self.verification_root.mkdir(parents=True, exist_ok=True)
         lock_path = self.verification_root / ".qe-service-owner.lock"
         if lock_path.is_symlink():
@@ -106,6 +112,8 @@ class DurableRegressionExecutionService:
             raise
 
         self._stop.clear()
+        self._stopping = False
+        self._reaper_started = False
         for index in range(self.worker_count):
             thread = threading.Thread(target=self._worker, name=f"qe-task-worker-{index+1}", daemon=True)
             thread.start()
@@ -113,16 +121,33 @@ class DurableRegressionExecutionService:
         self._wake.set()
 
     def stop(self, grace_seconds: float = 10.0) -> None:
-        self._stop.set()
-        self._wake.set()
+        with self._lifecycle_lock:
+            self._stopping = True
+            self._stop.set()
+            self._wake.set()
         deadline = time.monotonic() + max(0.0, grace_seconds)
-        for thread in self._threads:
+        for thread in tuple(self._threads):
             thread.join(max(0.0, deadline - time.monotonic()))
         if any(thread.is_alive() for thread in self._threads):
-            # Do not release the owner lock while a worker may still be executing.
+            # A timed-out stop remains closed to new work. A reaper owns final
+            # lock release after every in-flight worker has actually exited.
+            with self._lifecycle_lock:
+                if not self._reaper_started:
+                    self._reaper_started = True
+                    threading.Thread(
+                        target=self._reap_workers, name="qe-task-worker-reaper", daemon=True
+                    ).start()
             return
-        self._threads.clear()
-        self._release_owner()
+        with self._lifecycle_lock:
+            self._threads.clear()
+            self._release_owner()
+
+    def _reap_workers(self) -> None:
+        for thread in tuple(self._threads):
+            thread.join()
+        with self._lifecycle_lock:
+            self._threads.clear()
+            self._release_owner()
 
     def _release_owner(self) -> None:
         fd, self._owner_fd = self._owner_fd, None
@@ -141,7 +166,7 @@ class DurableRegressionExecutionService:
 
     def enqueue(self, project_id: str, plan_id: str, actor: str, idempotency_key: str,
                 *, operation: str = "start") -> ExecutionTask:
-        if self._owner_fd is None or self._fatal:
+        if self._owner_fd is None or self._fatal or self._stopping or self._stop.is_set():
             raise DurableExecutionServiceError("durable execution service is not accepting work")
         if operation not in {"start", "retry"}:
             raise ExecutionTaskError("unsupported operation")
@@ -266,7 +291,10 @@ class DurableRegressionExecutionService:
                 attempt_number=snapshot["attempt_number"], triggered_by=snapshot["actor"],
                 expected_case_fingerprints=snapshot["case_fingerprints"],
             )
-            final_status = "completed"  # P5 status/evidence remains separately authoritative.
+            run_status = getattr(getattr(bundle, "run", None), "status", None)
+            if run_status not in {"completed", "failed", "timed_out", "cancelled", "error"}:
+                raise DurableExecutionServiceError("P5 execution returned without a terminal Run")
+            final_status = "completed"  # Completion is orchestration state, not a passed test result.
             diagnostic = ()
         except Exception as exc:
             try:
