@@ -139,7 +139,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 else:
                     self.error(404, "not_found", "Resource was not found")
                 return True
-            except AnalysisNotFoundError as exc:
+            except (AnalysisNotFoundError, ProjectNotFoundError) as exc:
                 self.error(404, "analysis_not_found", str(exc))
             except AnalysisError as exc:
                 self.error(400, "invalid_analysis_request", str(exc))
