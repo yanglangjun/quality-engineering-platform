@@ -33,6 +33,7 @@ The current V3.3 regression-selection endpoint is intentionally transient. It re
 8. **No silent executor fallback.** The deployment must explicitly configure an executor kind and its safety policy. Docker HTTP workloads require explicitly configured controlled network targets. If the configured executor is unavailable, record an error; do not fall back to host execution.
 9. **Project isolation and auditability.** Every plan, run, case, artifact, report, and gate must be validated against the same project and revision context. Plan and run history is append-oriented; terminal evidence is not silently overwritten.
 10. **Human governance remains explicit.** Plan creation records the responsible actor and the selected cases. Quality-gate evaluation is a machine-computed result under a versioned policy, not a replacement for a release owner's decision.
+11. **One canonical test-asset storage contract.** All test scenarios and cases use `<QE_TEST_ASSET_ROOT>/<project_id>/{scenarios,cases}/`. Test-asset conversion, lifecycle management, regression selection, and plan validation must share this project-scoped repository layout. The former V3.2 flat layout `<QE_TEST_ASSET_ROOT>/{scenarios,cases}/` is legacy-only: matching records are copied atomically into the project directory after validating the embedded `project_id`; legacy files are retained for recovery, never imported across projects, and never allowed to overwrite conflicting canonical records.
 
 ## 4. Domain model
 
