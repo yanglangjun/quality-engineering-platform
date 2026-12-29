@@ -205,6 +205,19 @@ class VerificationDispatchService:
             raise ValueError("run_id must be a safe 1-118 character identifier")
         if not case_ids or len(case_ids) != len(set(case_ids)):
             raise ValueError("case_ids must be a non-empty unique sequence")
+        # Reject incomplete plan linkage before loading assets or creating any
+        # workspace directories/files, so invalid requests leave no workload residue.
+        linkage_values = (plan_id, diff_id, attempt_number, triggered_by)
+        if any(value is not None for value in linkage_values) and not all(
+            value is not None for value in linkage_values
+        ):
+            raise ValueError(
+                "plan_id, diff_id, attempt_number, and triggered_by must be provided together"
+            )
+        linkage = {
+            "plan_id": plan_id, "diff_id": diff_id,
+            "attempt_number": attempt_number, "triggered_by": triggered_by,
+        }
         cases = tuple(self._assets.load_case(case_id) for case_id in case_ids)
         manifest = self._builder.build(
             run_id=run_id, project_id=project_id, revision=revision,
@@ -246,18 +259,6 @@ class VerificationDispatchService:
         # on a repository path that is not present in the isolated container.
         runner_path = self._prepare_runner(run_directory)
 
-        now = datetime.now(timezone.utc)
-        linkage_values = (plan_id, diff_id, attempt_number, triggered_by)
-        if any(value is not None for value in linkage_values) and not all(
-            value is not None for value in linkage_values
-        ):
-            raise ValueError(
-                "plan_id, diff_id, attempt_number, and triggered_by must be provided together"
-            )
-        linkage = {
-            "plan_id": plan_id, "diff_id": diff_id,
-            "attempt_number": attempt_number, "triggered_by": triggered_by,
-        }
         run = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
             case_ids=tuple(case_ids), status="queued", created_at=now, **linkage,
