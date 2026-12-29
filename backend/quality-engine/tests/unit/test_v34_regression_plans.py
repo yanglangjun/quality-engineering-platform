@@ -6,7 +6,7 @@ import pytest
 from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
 from api_discovery.test_assets.repository import JsonTestAssetRepository
 from api_discovery.test_assets.regression_plans import (
-    JsonRegressionPlanRepository, RegressionPlan, RegressionPlanError, RegressionPlanService,
+    JsonRegressionPlanRepository, RegressionPlanError, RegressionPlanNotFoundError, RegressionPlanService,
 )
 
 
@@ -94,3 +94,10 @@ def test_plan_repository_is_project_scoped(tmp_path):
     repository = JsonRegressionPlanRepository(tmp_path / "plans")
     with pytest.raises(Exception):
         repository.load("p2", plan["plan_id"])
+
+
+
+def test_invalid_plan_id_is_reported_as_not_found(tmp_path):
+    repository = JsonRegressionPlanRepository(tmp_path / "plans")
+    with pytest.raises(RegressionPlanNotFoundError):
+        repository.load("p1", "../escape")
