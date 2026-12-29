@@ -120,6 +120,11 @@ class TestCase:
     preconditions: tuple[str, ...] = ()
     test_data: dict[str, Any] = field(default_factory=dict)
     description: str | None = None
+    source_analysis_id: str | None = None
+    source_proposal_id: str | None = None
+    source_diff_id: str | None = None
+    source_context_fingerprint: str | None = None
+    evidence_refs: tuple[str, ...] = ()
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -146,7 +151,7 @@ class TestCase:
         if len(assertion_ids) != len(set(assertion_ids)):
             raise ValueError("assertion IDs must be unique within a test case")
         object.__setattr__(self, "steps", tuple(sorted(self.steps, key=lambda item: item.order)))
-        for name in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags", "preconditions"):
+        for name in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags", "preconditions", "evidence_refs"):
             values = tuple(getattr(self, name))
             if any(not value.strip() for value in values):
                 raise ValueError(f"{name} must not contain empty values")
