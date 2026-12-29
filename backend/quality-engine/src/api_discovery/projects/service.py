@@ -53,7 +53,12 @@ class ProjectRegistry:
             raise ProjectError("Project path must be a directory")
         if not any(path == root or root in path.parents for root in self.roots):
             raise ProjectError("Project path is outside the configured allowed roots")
-        top = self._git(path, "rev-parse", "--show-toplevel").strip()
+        try:
+            top = self._git(path, "rev-parse", "--show-toplevel").strip()
+        except ProjectError as exc:
+            if "not a git repository" in str(exc).lower():
+                raise ProjectError("The selected directory is not a Git repository") from exc
+            raise
         if not top:
             raise ProjectError("The selected directory is not a Git repository")
         if Path(top).resolve() != path:
