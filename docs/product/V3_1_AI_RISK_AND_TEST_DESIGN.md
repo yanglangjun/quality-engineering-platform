@@ -122,3 +122,16 @@ All identifiers must be validated and records scoped to the requested project an
 ## Delivery sequence
 
 V3.1 is one complete vertical slice. Backend contracts, provider adapter, context builder, persistence, HTTP API, browser workflow and tests are delivered together in one independently verifiable commit. If implementation discovery shows the slice is too large, split only at a complete user-visible workflow boundary; do not ship a backend-only half as a completed product slice.
+
+
+## Local provider configuration
+
+The first adapter uses the OpenAI-compatible Chat Completions protocol and standard-library HTTP only:
+
+- `QE_AI_BASE_URL`: provider base URL, for example `https://api.openai.com/v1` or a compatible gateway URL.
+- `QE_AI_API_KEY`: API credential. Keep it in the process environment; never commit it or expose it to the browser.
+- `QE_AI_MODEL`: model identifier accepted by the configured provider.
+- `QE_AI_TIMEOUT_SECONDS`: optional request timeout (5–180 seconds; default 60).
+- `QE_AI_ANALYSIS_ROOT`: optional persistent analysis-record directory. Defaults beside the project database under `ai-analyses`.
+
+When these values are absent, the platform reports a visible `provider_not_configured` failure and does not fabricate analysis output.
