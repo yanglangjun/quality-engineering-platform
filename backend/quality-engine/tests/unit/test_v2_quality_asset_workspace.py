@@ -278,3 +278,27 @@ def test_git_clone_url_rejects_embedded_https_credentials(tmp_path):
     _, _, registry, _, _ = make_project(tmp_path)
     with pytest.raises(ValueError, match="Do not embed credentials"):
         registry.remote_branches("https://user:secret@example.test/org/repo.git")
+
+
+def test_getter_validation_annotations_mark_declared_fields_required(tmp_path):
+    project_path, source, registry, project, service = make_project(tmp_path)
+    dto = source / "UserDto.java"
+    dto.write_text(
+        "package demo;\n"
+        "import jakarta.validation.constraints.NotBlank;\n"
+        "public class UserDto {\n"
+        "  private String name;\n"
+        "  @NotBlank(message = \"name is required\")\n"
+        "  public String getName() { return name; }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    git(project_path, "add", ".")
+    git(project_path, "commit", "-m", "add getter validation annotation")
+    service.discover(project["id"])
+    schema = service.get_asset(project["id"], "schemas", "demo.UserDto")
+    field = next(item for item in schema["asset"]["fields"] if item["name"] == "name")
+    assert field["required"] is True
+    assert field["nullable"] is False
+    assert any(item["name"] == "NotBlank" for item in field["constraints"])
+    assert field["constraints"][-1]["message"] == "name is required"

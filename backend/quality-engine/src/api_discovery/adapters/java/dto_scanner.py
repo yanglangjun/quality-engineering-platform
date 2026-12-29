@@ -356,8 +356,13 @@ class JavaDtoScanner:
                         inclusion = str(attrs.get("value", ""))
                     elif annotation_name == "JsonFormat":
                         field_format = attrs.get("pattern")
+                required = field.required is True or any(
+                    item.name in {"NotNull", "NotBlank", "NotEmpty"} for item in constraints
+                )
                 declared_fields[index] = FieldSchema(
-                    name=field.name, data_type=field.data_type, required=field.required, nullable=field.nullable,
+                    name=field.name, data_type=field.data_type,
+                    required=True if required else field.required,
+                    nullable=False if required else field.nullable,
                     description=field.description, format=field_format, default=field.default,
                     read_only=read_only, write_only=write_only, constraints=tuple(constraints),
                     evidence=field.evidence, declaring_schema_ref=field.declaring_schema_ref, type_ref=field.type_ref,
