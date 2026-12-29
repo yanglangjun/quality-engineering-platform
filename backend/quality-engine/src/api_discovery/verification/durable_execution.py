@@ -267,8 +267,15 @@ class DurableRegressionExecutionService:
                     self._execute(task)
                     continue
             except Exception:
-                self._fatal = True
-                self._stop.set()
+                with self._lifecycle_lock:
+                    self._fatal = True
+                    self._stopping = True
+                    self._stop.set()
+                    if not self._reaper_started:
+                        self._reaper_started = True
+                        threading.Thread(
+                            target=self._reap_workers, name="qe-task-worker-reaper", daemon=True
+                        ).start()
                 break
             self._wake.wait(0.5)
             self._wake.clear()
