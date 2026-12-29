@@ -8,7 +8,7 @@ A successful process remains a running VerificationRun until the JUnit parser
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import math
 import os
@@ -250,7 +250,7 @@ class VerificationDispatchService:
             case_ids=tuple(case_ids), status="queued", created_at=now,
         )
         self._records.save_run(run)
-        started = datetime.now(timezone.utc)
+        started = max(datetime.now(timezone.utc), now + timedelta(microseconds=1))
         running = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
             case_ids=tuple(case_ids), status="running", created_at=now,
@@ -289,7 +289,7 @@ class VerificationDispatchService:
         try:
             result = self._executor.execute(request, cancel_event=cancel_event)
         except Exception as exc:
-            failed_at = datetime.now(timezone.utc)
+            failed_at = max(datetime.now(timezone.utc), started + timedelta(microseconds=1))
             result = ExecutionResult(
                 execution_id=execution_id, status=ExecutionStatus.ERROR,
                 started_at=started, finished_at=failed_at,

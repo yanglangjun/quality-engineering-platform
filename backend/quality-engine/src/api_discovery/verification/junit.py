@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -361,7 +361,11 @@ class VerificationResultReconciliationService:
         else:
             status = "completed"
 
-        finished = datetime.now(timezone.utc)
+        finished = max(
+            datetime.now(timezone.utc),
+            run.started_at + timedelta(microseconds=1),
+            run.updated_at + timedelta(microseconds=1),
+        )
         terminal = VerificationRun(
             run_id=run.run_id, project_id=run.project_id, revision=run.revision,
             case_ids=run.case_ids, status=status, created_at=run.created_at,
