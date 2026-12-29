@@ -610,3 +610,114 @@ def test_operator_quarantine_release_maps_missing_run_to_interrupted_not_failed(
     )
     assert resolved.status == "interrupted"
     assert resolved.quarantine_reason is None
+
+
+def test_repository_rejects_direct_quarantine_release_without_service_capability(tmp_path):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    forged = replace(
+        task, status="completed", operator_resolution_id="forged-resolution",
+        operator_resolved_by="forged", operator_resolution_reason="fabricated",
+        operator_resolved_at=datetime.now(timezone.utc).isoformat(),
+        quarantine_reason=None, task_version=task.task_version + 1,
+    )
+    with pytest.raises(ExecutionTaskConflict, match="owning service capability"):
+        service.repository.update_task(forged, expected_version=task.task_version)
+    assert service.get_task("project-1", "plan-1", "task-1").status == "needs_attention"
+
+
+def test_commit_task_rejects_prepopulated_operator_audit_fields(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "abc"})
+    forged = _task(
+        snapshot_digest=digest, operator_resolution_id="preloaded",
+        operator_resolved_by="fake", operator_resolution_reason="fake reason",
+        operator_resolved_at=datetime.now(timezone.utc).isoformat(),
+    )
+    with pytest.raises(ExecutionTaskConflict, match="pre-populate"):
+        repo.commit_task(forged)
+
+
+def test_operator_quarantine_release_rejects_none_run_lookup(tmp_path):
+    adapter = _ExecutorAbsent(True)
+    service, task = _quarantined_service(tmp_path, run=None, adapter=adapter)
+    with pytest.raises(ExecutionTaskConflict, match="cannot be verified"):
+        service.revalidate_quarantined_task(
+            "project-1", "plan-1", "task-1", operator="alice",
+            reason="Review attempted with missing lookup result",
+            operator_resolution_id="resolution-none", expected_task_version=task.task_version,
+            token="operator-secret",
+        )
+    assert service.get_task("project-1", "plan-1", "task-1").status == "needs_attention"
+    assert adapter.calls == []
+
+
+@pytest.mark.parametrize("bad_token", [123, "令牌", ""])
+def test_operator_token_configuration_rejects_invalid_values(tmp_path, bad_token):
+    with pytest.raises(ValueError, match="operator_token"):
+        DurableRegressionExecutionService(
+            plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+            policy="server-policy", task_root=tmp_path / "tasks",
+            verification_root=tmp_path / "verification", operator_token=bad_token,
+        )
+
+
+def test_operator_non_ascii_token_input_is_permission_denied(tmp_path):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    with pytest.raises(PermissionError):
+        service.revalidate_quarantined_task(
+            "project-1", "plan-1", "task-1", operator="alice", reason="review",
+            operator_resolution_id="resolution-nonascii", expected_task_version=task.task_version,
+            token="令牌",
+        )
+
+
+@pytest.mark.parametrize("field,value", [
+    ("operator", "alice\\nforged"),
+    ("reason", "line one\\nline two"),
+])
+def test_operator_resolution_rejects_control_characters(tmp_path, field, value):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    args = dict(
+        project_id="project-1", plan_id="plan-1", task_id="task-1",
+        operator="alice", reason="review", operator_resolution_id="resolution-control",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    args[field] = value
+    with pytest.raises(ExecutionTaskError):
+        service.revalidate_quarantined_task(**args)
+    assert service.get_task("project-1", "plan-1", "task-1").status == "needs_attention"
+
+
+def test_execution_task_model_rejects_malformed_operator_audit_fields():
+    with pytest.raises(ExecutionTaskError, match="complete"):
+        _task(operator_resolution_id="resolution-only")
+    with pytest.raises(ExecutionTaskError, match="operator_resolved_by"):
+        _task(
+            operator_resolution_id="resolution-1", operator_resolved_by="alice\\nadmin",
+            operator_resolution_reason="review",
+            operator_resolved_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+
+def test_operator_resolution_audit_survives_fresh_repository_reload(tmp_path):
+    adapter = _ExecutorAbsent(True)
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=adapter
+    )
+    resolved = service.revalidate_quarantined_task(
+        "project-1", "plan-1", "task-1", operator="alice",
+        reason="Verified executor absence and terminal P5 Run",
+        operator_resolution_id="resolution-persisted", expected_task_version=task.task_version,
+        token="operator-secret",
+    )
+    fresh = JsonExecutionTaskRepository(tmp_path / "tasks").load_task(
+        "project-1", "plan-1", "task-1"
+    )
+    assert fresh == resolved
+    assert fresh.operator_resolution_id == "resolution-persisted"
