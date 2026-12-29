@@ -1,4 +1,5 @@
 from dataclasses import replace
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -587,7 +588,7 @@ def test_operator_quarantine_release_records_audit_and_maps_natural_terminal_run
     )
     resolved = service.revalidate_quarantined_task(**args)
     assert resolved.status == "completed"
-    assert resolved.quarantine_reason is None
+    assert resolved.quarantine_reason == "executor state unknown"
     assert resolved.operator_resolution_id == "resolution-success"
     assert resolved.operator_resolved_by == "alice"
     assert resolved.operator_resolution_reason == args["reason"]
@@ -609,7 +610,7 @@ def test_operator_quarantine_release_maps_missing_run_to_interrupted_not_failed(
         token="operator-secret",
     )
     assert resolved.status == "interrupted"
-    assert resolved.quarantine_reason is None
+    assert resolved.quarantine_reason == "executor state unknown"
 
 
 def test_repository_rejects_direct_quarantine_release_without_service_capability(tmp_path):
@@ -779,3 +780,228 @@ def test_execution_task_accepts_utc_resolution_timestamp():
 def test_execution_task_rejects_boolean_version_counters(field, value):
     with pytest.raises(ExecutionTaskError):
         _task(**{field: value})
+
+
+def test_operator_resolution_persists_prepared_intent_commit_marker_and_append_only_event(tmp_path):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    resolved = service.revalidate_quarantined_task(
+        "project-1", "plan-1", "task-1", operator="alice",
+        reason="Verified executor absence", operator_resolution_id="resolution-ledger",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    intent = repo.load_operator_resolution_intent("project-1", "plan-1", "resolution-ledger")
+    events = repo.list_operator_resolution_events("project-1", "plan-1")
+    committed = repo._read_immutable_json(
+        repo._operator_resolution_path("project-1", "plan-1", "committed", "resolution-ledger")
+    )
+    assert resolved.quarantine_reason == "executor state unknown"
+    assert resolved.operator_resolution_protocol_version == 1
+    assert intent["original_quarantine_reason"] == "executor state unknown"
+    assert intent["from_task_version"] == task.task_version
+    assert intent["to_task_version"] == task.task_version + 1
+    assert committed["intent_digest"]
+    assert len(events) == 1
+    assert events[0]["event_type"] == "operator_resolution_committed"
+    assert events[0]["event_id"] == "resolution-ledger"
+    assert events[0]["intent_digest"] == committed["intent_digest"]
+
+
+def test_operator_resolution_prepared_intent_alone_never_releases_quarantine(tmp_path, monkeypatch):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    original_update = service.repository.update_task
+
+    def fail_before_task_commit(*args, **kwargs):
+        raise OSError("simulated crash before task commit")
+
+    monkeypatch.setattr(service.repository, "update_task", fail_before_task_commit)
+    with pytest.raises(OSError, match="simulated crash"):
+        service.revalidate_quarantined_task(
+            "project-1", "plan-1", "task-1", operator="alice",
+            reason="Prepared but not committed", operator_resolution_id="resolution-prepared",
+            expected_task_version=task.task_version, token="operator-secret",
+        )
+    current = service.get_task("project-1", "plan-1", "task-1")
+    assert current.status == "needs_attention"
+    report = JsonExecutionTaskRepository(tmp_path / "tasks").recover_operator_resolutions(
+        "project-1", "plan-1"
+    )
+    assert report["pending"] == ["resolution-prepared"]
+    assert report["completed"] == []
+    assert JsonExecutionTaskRepository(tmp_path / "tasks").list_operator_resolution_events(
+        "project-1", "plan-1"
+    ) == ()
+
+
+def test_operator_resolution_recovery_rebuilds_event_after_task_commit(tmp_path, monkeypatch):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+
+    def fail_event(intent):
+        raise OSError("simulated crash before event append")
+
+    monkeypatch.setattr(service.repository, "append_operator_resolution_event", fail_event)
+    with pytest.raises(OSError, match="before event append"):
+        service.revalidate_quarantined_task(
+            "project-1", "plan-1", "task-1", operator="alice",
+            reason="Committed before crash", operator_resolution_id="resolution-recover",
+            expected_task_version=task.task_version, token="operator-secret",
+        )
+    current = service.get_task("project-1", "plan-1", "task-1")
+    assert current.status == "completed"
+    assert current.quarantine_reason == "executor state unknown"
+    fresh = JsonExecutionTaskRepository(tmp_path / "tasks")
+    report = fresh.recover_operator_resolutions("project-1", "plan-1")
+    assert report["completed"] == ["resolution-recover"]
+    assert len(fresh.list_operator_resolution_events("project-1", "plan-1")) == 1
+    assert fresh.recover_operator_resolutions("project-1", "plan-1")["completed"] == [
+        "resolution-recover"
+    ]
+    assert len(fresh.list_operator_resolution_events("project-1", "plan-1")) == 1
+
+
+def test_operator_resolution_replay_requires_original_task_version_and_exact_identity(tmp_path):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    args = dict(
+        project_id="project-1", plan_id="plan-1", task_id="task-1",
+        operator="alice", reason="Exact replay", operator_resolution_id="resolution-replay",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    first = service.revalidate_quarantined_task(**args)
+    assert service.revalidate_quarantined_task(**args) == first
+    with pytest.raises(ExecutionTaskConflict, match="different details"):
+        service.revalidate_quarantined_task(**{**args, "reason": "different"})
+    with pytest.raises(ExecutionTaskConflict, match="original task version"):
+        service.revalidate_quarantined_task(
+            **{**args, "expected_task_version": task.task_version + 1}
+        )
+
+
+def test_operator_resolution_adapter_runs_outside_plan_lock(tmp_path):
+    service = None
+    acquired = []
+
+    class LockCheckingAdapter:
+        def verify_absent(self, *, run_id, snapshot):
+            result = threading.Event()
+
+            def acquire_plan_lock():
+                with service.repository.plan_lock("project-1", "plan-1"):
+                    result.set()
+
+            contender = threading.Thread(target=acquire_plan_lock, daemon=True)
+            contender.start()
+            acquired.append(result.wait(1))
+            contender.join(1)
+            return acquired[-1] is True
+
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=LockCheckingAdapter()
+    )
+    resolved = service.revalidate_quarantined_task(
+        "project-1", "plan-1", "task-1", operator="alice",
+        reason="Lock boundary check", operator_resolution_id="resolution-lock",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    assert acquired == [True]
+    assert resolved.status == "completed"
+
+
+def test_operator_resolution_adapter_timeout_fails_closed(tmp_path):
+    class SlowAdapter:
+        def verify_absent(self, *, run_id, snapshot):
+            time.sleep(0.2)
+            return True
+
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=SlowAdapter()
+    )
+    service.executor_recovery_timeout_seconds = 0.01
+    with pytest.raises(ExecutionTaskConflict, match="timed out"):
+        service.revalidate_quarantined_task(
+            "project-1", "plan-1", "task-1", operator="alice",
+            reason="Adapter timeout", operator_resolution_id="resolution-timeout",
+            expected_task_version=task.task_version, token="operator-secret",
+        )
+    assert service.get_task("project-1", "plan-1", "task-1").status == "needs_attention"
+    assert service.repository.list_operator_resolution_intents("project-1", "plan-1") == ()
+
+
+def test_operator_resolution_plan_change_during_adapter_check_fails_closed(tmp_path):
+    class MutablePlans:
+        selection_fingerprint = "f" * 64
+
+        def get(self, project_id, plan_id):
+            return {
+                "status": "ready", "selection_fingerprint": self.selection_fingerprint,
+                "plan_id": plan_id, "project_id": project_id,
+            }
+
+    plans = MutablePlans()
+
+    class MutatingAdapter:
+        def verify_absent(self, *, run_id, snapshot):
+            plans.selection_fingerprint = "e" * 64
+            return True
+
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=MutatingAdapter()
+    )
+    service.plans = plans
+    with pytest.raises(ExecutionTaskConflict, match="plan changed"):
+        service.revalidate_quarantined_task(
+            "project-1", "plan-1", "task-1", operator="alice",
+            reason="Stale plan", operator_resolution_id="resolution-stale-plan",
+            expected_task_version=task.task_version, token="operator-secret",
+        )
+    assert service.get_task("project-1", "plan-1", "task-1").status == "needs_attention"
+    assert service.repository.list_operator_resolution_intents("project-1", "plan-1") == ()
+
+
+def test_operator_resolution_intent_and_event_are_immutable(tmp_path):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    service.revalidate_quarantined_task(
+        "project-1", "plan-1", "task-1", operator="alice",
+        reason="Immutable audit", operator_resolution_id="resolution-immutable",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    intent = service.repository.load_operator_resolution_intent(
+        "project-1", "plan-1", "resolution-immutable"
+    )
+    changed = {**intent, "reason": "rewritten"}
+    with pytest.raises(ExecutionTaskConflict, match="immutable"):
+        service.repository.save_operator_resolution_intent(changed)
+    with pytest.raises(ExecutionTaskConflict, match="immutable"):
+        service.repository.append_operator_resolution_event(changed)
+
+
+def test_operator_resolution_integrity_mismatch_requarantines_task(tmp_path):
+    service, task = _quarantined_service(
+        tmp_path, run=SimpleNamespace(status="failed"), adapter=_ExecutorAbsent(True)
+    )
+    service.revalidate_quarantined_task(
+        "project-1", "plan-1", "task-1", operator="alice",
+        reason="Audit integrity", operator_resolution_id="resolution-integrity",
+        expected_task_version=task.task_version, token="operator-secret",
+    )
+    intent_path = service.repository._operator_resolution_path(
+        "project-1", "plan-1", "intents", "resolution-integrity"
+    )
+    payload = json.loads(intent_path.read_text(encoding="utf-8"))
+    payload["reason"] = "tampered"
+    intent_path.write_text(json.dumps(payload), encoding="utf-8")
+    fresh = JsonExecutionTaskRepository(tmp_path / "tasks")
+    report = fresh.recover_operator_resolutions("project-1", "plan-1")
+    quarantined = fresh.load_task("project-1", "plan-1", "task-1")
+    assert report["conflicts"]
+    assert quarantined.status == "needs_attention"
+    assert quarantined.quarantine_reason == "executor state unknown"

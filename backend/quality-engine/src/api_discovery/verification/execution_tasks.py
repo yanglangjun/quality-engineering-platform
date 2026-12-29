@@ -96,6 +96,7 @@ class ExecutionTask:
     operator_resolved_by: str | None = None
     operator_resolution_reason: str | None = None
     operator_resolved_at: str | None = None
+    operator_resolution_protocol_version: int | None = None
 
     def __post_init__(self):
         for name in ("task_id", "project_id", "plan_id", "run_id"):
@@ -144,6 +145,13 @@ class ExecutionTask:
             if ("T" not in self.operator_resolved_at or parsed_at.tzinfo is None
                     or parsed_at.utcoffset() != timezone.utc.utcoffset(parsed_at)):
                 raise ExecutionTaskError("operator_resolved_at must be timezone-aware UTC")
+        if (self.operator_resolution_protocol_version is not None
+                and (not isinstance(self.operator_resolution_protocol_version, int)
+                     or isinstance(self.operator_resolution_protocol_version, bool)
+                     or self.operator_resolution_protocol_version != 1)):
+            raise ExecutionTaskError("unsupported operator resolution protocol version")
+        if self.operator_resolution_protocol_version == 1 and self.operator_resolution_id is None:
+            raise ExecutionTaskError("operator resolution protocol requires resolution audit fields")
         object.__setattr__(self, "diagnostics", tuple(self.diagnostics))
 
 
@@ -252,6 +260,326 @@ class JsonExecutionTaskRepository:
             raise ExecutionTaskError("task snapshot digest mismatch")
         return value
 
+
+    def _operator_resolution_directory(self, project_id: str, plan_id: str,
+                                       bucket: str, *, create: bool = False) -> Path:
+        if bucket not in {"intents", "committed", "events"}:
+            raise ExecutionTaskError("invalid operator resolution record type")
+        plan_dir = self._plan_dir(project_id, plan_id)
+        root = plan_dir / "operator-resolutions"
+        if root.is_symlink():
+            raise ExecutionTaskError("operator resolution storage must not be a symlink")
+        if create:
+            root.mkdir(parents=True, exist_ok=True)
+        if root.exists() and root.resolve().parent != plan_dir.resolve():
+            raise ExecutionTaskError("operator resolution storage escapes plan directory")
+        directory = root / bucket
+        if directory.is_symlink():
+            raise ExecutionTaskError("operator resolution record directory must not be a symlink")
+        if create:
+            directory.mkdir(parents=True, exist_ok=True)
+        if directory.exists() and directory.resolve().parent != root.resolve():
+            raise ExecutionTaskError("operator resolution record directory escapes its root")
+        return directory
+
+    def _operator_resolution_path(self, project_id: str, plan_id: str,
+                                  bucket: str, resolution_id: str,
+                                  *, create: bool = False) -> Path:
+        _validate_id(resolution_id, "operator resolution identifier")
+        directory = self._operator_resolution_directory(
+            project_id, plan_id, bucket, create=create
+        )
+        path = directory / f"{resolution_id}.json"
+        if path.is_symlink():
+            raise ExecutionTaskError("operator resolution record must not be a symlink")
+        return path
+
+    @staticmethod
+    def _write_immutable_json(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
+        canonical = _canonical(payload)
+        fd, temporary = tempfile.mkstemp(prefix=".operator-resolution-", suffix=".tmp",
+                                         dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(canonical, stream, ensure_ascii=False, sort_keys=True,
+                          indent=2, allow_nan=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary, path)
+                JsonExecutionTaskRepository._fsync_dir(path.parent)
+                return canonical
+            except FileExistsError:
+                if path.is_symlink():
+                    raise ExecutionTaskError("operator resolution record must not be a symlink")
+                existing = json.loads(path.read_text(encoding="utf-8"))
+                if existing != canonical:
+                    raise ExecutionTaskConflict("operator resolution audit record is immutable")
+                return existing
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+    @staticmethod
+    def _read_immutable_json(path: Path) -> dict[str, Any]:
+        if path.is_symlink() or not path.is_file():
+            raise ExecutionTaskNotFound("operator resolution record was not found")
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ExecutionTaskError("corrupt operator resolution audit record") from exc
+        if not isinstance(value, dict):
+            raise ExecutionTaskError("invalid operator resolution audit record")
+        return value
+
+    @staticmethod
+    def _validate_operator_resolution_intent(intent: dict[str, Any]) -> None:
+        required = {
+            "schema_version", "resolution_id", "project_id", "plan_id", "task_id",
+            "run_id", "operator", "reason", "original_quarantine_reason",
+            "from_status", "from_task_version", "to_status", "to_task_version",
+            "snapshot_digest", "plan_fingerprint", "p5_run_status", "p5_run_missing",
+            "executor_absence_verified", "prepared_at",
+        }
+        if not isinstance(intent, dict) or set(intent) != required:
+            raise ExecutionTaskError("operator resolution intent has an invalid schema")
+        if (not isinstance(intent["schema_version"], int)
+                or isinstance(intent["schema_version"], bool)
+                or intent["schema_version"] != 1):
+            raise ExecutionTaskError("unsupported operator resolution intent schema")
+        for field in ("resolution_id", "project_id", "plan_id", "task_id", "run_id"):
+            _validate_id(intent[field], field)
+        _validate_audit_text(intent["operator"], "operator", 200)
+        _validate_audit_text(intent["reason"], "operator resolution reason", 1000)
+        if intent["original_quarantine_reason"] is not None and (
+            not isinstance(intent["original_quarantine_reason"], str)
+            or any(not char.isprintable() for char in intent["original_quarantine_reason"])
+        ):
+            raise ExecutionTaskError("original quarantine reason is invalid")
+        if (intent["from_status"] != "needs_attention"
+                or intent["to_status"] not in {"completed", "interrupted"}):
+            raise ExecutionTaskError("operator resolution intent has an invalid state transition")
+        for field in ("from_task_version", "to_task_version"):
+            if not isinstance(intent[field], int) or isinstance(intent[field], bool) or intent[field] < 1:
+                raise ExecutionTaskError("operator resolution intent version is invalid")
+        if intent["to_task_version"] != intent["from_task_version"] + 1:
+            raise ExecutionTaskError("operator resolution intent version transition is invalid")
+        for field in ("snapshot_digest", "plan_fingerprint"):
+            if (not isinstance(intent[field], str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", intent[field])):
+                raise ExecutionTaskError(f"operator resolution intent {field} is invalid")
+        if not isinstance(intent["p5_run_missing"], bool) or intent["executor_absence_verified"] is not True:
+            raise ExecutionTaskError("operator resolution verification evidence is invalid")
+        if intent["p5_run_missing"]:
+            if intent["p5_run_status"] is not None:
+                raise ExecutionTaskError("missing P5 Run intent cannot contain a Run status")
+        elif intent["p5_run_status"] not in {
+            "completed", "failed", "timed_out", "cancelled", "error"
+        }:
+            raise ExecutionTaskError("operator resolution P5 Run status is invalid")
+        if not isinstance(intent["prepared_at"], str):
+            raise ExecutionTaskError("operator resolution prepared_at is invalid")
+        try:
+            parsed = datetime.fromisoformat(
+                intent["prepared_at"][:-1] + "+00:00"
+                if intent["prepared_at"].endswith("Z") else intent["prepared_at"]
+            )
+        except ValueError as exc:
+            raise ExecutionTaskError("operator resolution prepared_at is invalid") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+            raise ExecutionTaskError("operator resolution prepared_at must be UTC")
+
+    def save_operator_resolution_intent(self, intent: dict[str, Any]) -> dict[str, Any]:
+        self._validate_operator_resolution_intent(intent)
+        path = self._operator_resolution_path(
+            intent["project_id"], intent["plan_id"], "intents",
+            intent["resolution_id"], create=True,
+        )
+        with self._record_lock(path):
+            return self._write_immutable_json(path, intent)
+
+    def load_operator_resolution_intent(self, project_id: str, plan_id: str,
+                                         resolution_id: str) -> dict[str, Any]:
+        path = self._operator_resolution_path(project_id, plan_id, "intents", resolution_id)
+        value = self._read_immutable_json(path)
+        self._validate_operator_resolution_intent(value)
+        return value
+
+    def list_operator_resolution_intents(self, project_id: str,
+                                         plan_id: str) -> tuple[dict[str, Any], ...]:
+        directory = self._operator_resolution_directory(project_id, plan_id, "intents")
+        if not directory.exists():
+            return ()
+        if any(path.is_symlink() for path in directory.glob("*.json")):
+            raise ExecutionTaskError("operator resolution intent must not be a symlink")
+        records = []
+        for path in sorted(directory.glob("*.json")):
+            value = self._read_immutable_json(path)
+            self._validate_operator_resolution_intent(value)
+            if path.stem != value["resolution_id"]:
+                raise ExecutionTaskError("operator resolution intent identifier mismatch")
+            records.append(value)
+        return tuple(records)
+
+    def mark_operator_resolution_committed(self, intent: dict[str, Any]) -> dict[str, Any]:
+        self._validate_operator_resolution_intent(intent)
+        marker = {
+            "schema_version": 1,
+            "resolution_id": intent["resolution_id"],
+            "intent_digest": _digest(intent),
+            "committed_at": _utcnow(),
+        }
+        path = self._operator_resolution_path(
+            intent["project_id"], intent["plan_id"], "committed",
+            intent["resolution_id"], create=True,
+        )
+        with self._record_lock(path):
+            if path.exists():
+                existing = self._read_immutable_json(path)
+                if (existing.get("schema_version") == 1
+                        and existing.get("resolution_id") == intent["resolution_id"]
+                        and existing.get("intent_digest") == _digest(intent)):
+                    return existing
+                raise ExecutionTaskConflict("operator resolution commit marker is immutable")
+            return self._write_immutable_json(path, marker)
+
+    def append_operator_resolution_event(self, intent: dict[str, Any]) -> dict[str, Any]:
+        self._validate_operator_resolution_intent(intent)
+        event = {
+            "schema_version": 1,
+            "event_type": "operator_resolution_committed",
+            "event_id": intent["resolution_id"],
+            "intent_digest": _digest(intent),
+            **intent,
+        }
+        path = self._operator_resolution_path(
+            intent["project_id"], intent["plan_id"], "events",
+            intent["resolution_id"], create=True,
+        )
+        with self._record_lock(path):
+            return self._write_immutable_json(path, event)
+
+    def list_operator_resolution_events(self, project_id: str,
+                                         plan_id: str) -> tuple[dict[str, Any], ...]:
+        directory = self._operator_resolution_directory(project_id, plan_id, "events")
+        if not directory.exists():
+            return ()
+        if any(path.is_symlink() for path in directory.glob("*.json")):
+            raise ExecutionTaskError("operator resolution event must not be a symlink")
+        events = []
+        for path in sorted(directory.glob("*.json")):
+            value = self._read_immutable_json(path)
+            if (value.get("schema_version") != 1
+                    or value.get("event_type") != "operator_resolution_committed"
+                    or path.stem != value.get("event_id")):
+                raise ExecutionTaskError("invalid operator resolution event")
+            events.append(value)
+        return tuple(events)
+
+    def _quarantine_operator_resolution_integrity_conflict(
+        self, task: ExecutionTask, message: str
+    ) -> ExecutionTask:
+        path = self._task_path(task.project_id, task.plan_id, task.task_id)
+        with self._record_lock(path):
+            current = self._read_task(path)
+            if current.task_version != task.task_version:
+                raise ExecutionTaskConflict("task changed during audit integrity recovery")
+            if current.status in {"completed", "interrupted"} and current.operator_resolution_protocol_version == 1:
+                quarantined = replace(
+                    current, status="needs_attention",
+                    quarantine_reason=current.quarantine_reason or
+                        "Operator resolution audit integrity conflict",
+                    diagnostics=current.diagnostics + (
+                        f"operator resolution audit integrity conflict: {message}",
+                    ),
+                    task_version=current.task_version + 1, updated_at=_utcnow(),
+                )
+                self._atomic_json(path, {"format_version": 1, "task": asdict(quarantined)})
+                return quarantined
+            return current
+
+    def recover_operator_resolutions(self, project_id: str,
+                                     plan_id: str) -> dict[str, list[str]]:
+        report: dict[str, list[str]] = {"completed": [], "pending": [], "conflicts": []}
+        with self.plan_lock(project_id, plan_id):
+            try:
+                intents = self.list_operator_resolution_intents(project_id, plan_id)
+            except Exception as exc:
+                intents = ()
+                report["conflicts"].append(
+                    f"operator resolution intent scan failed: {type(exc).__name__}"
+                )
+            valid_ids = set()
+            for intent in intents:
+                resolution_id = intent["resolution_id"]
+                valid_ids.add(resolution_id)
+                try:
+                    task = self.load_task(project_id, plan_id, intent["task_id"])
+                    committed = (
+                        task.status == intent["to_status"]
+                        and task.task_version == intent["to_task_version"]
+                        and task.operator_resolution_id == resolution_id
+                        and task.operator_resolved_by == intent["operator"]
+                        and task.operator_resolution_reason == intent["reason"]
+                        and task.operator_resolved_at == intent["prepared_at"]
+                        and task.operator_resolution_protocol_version == 1
+                        and task.quarantine_reason == intent["original_quarantine_reason"]
+                        and task.snapshot_digest == intent["snapshot_digest"]
+                    )
+                    if committed:
+                        self.mark_operator_resolution_committed(intent)
+                        self.append_operator_resolution_event(intent)
+                        report["completed"].append(resolution_id)
+                        continue
+                    pending = (
+                        task.status == "needs_attention"
+                        and task.task_version == intent["from_task_version"]
+                        and task.operator_resolution_id is None
+                        and task.quarantine_reason == intent["original_quarantine_reason"]
+                        and task.snapshot_digest == intent["snapshot_digest"]
+                    )
+                    if pending:
+                        report["pending"].append(resolution_id)
+                        continue
+                    if task.operator_resolution_protocol_version == 1:
+                        self._quarantine_operator_resolution_integrity_conflict(
+                            task, f"intent does not match task for {resolution_id}"
+                        )
+                    report["conflicts"].append(f"intent/task mismatch for {resolution_id}")
+                except Exception as exc:
+                    try:
+                        conflicted_task = self.load_task(
+                            project_id, plan_id, intent["task_id"]
+                        )
+                        if conflicted_task.operator_resolution_protocol_version == 1:
+                            self._quarantine_operator_resolution_integrity_conflict(
+                                conflicted_task,
+                                f"audit record recovery failed for {resolution_id}",
+                            )
+                    except Exception:
+                        pass
+                    report["conflicts"].append(
+                        f"recovery failed for {resolution_id}: {type(exc).__name__}"
+                    )
+            try:
+                for task in self.list_tasks(project_id, plan_id):
+                    if (task.operator_resolution_protocol_version == 1
+                            and task.operator_resolution_id not in valid_ids):
+                        self._quarantine_operator_resolution_integrity_conflict(
+                            task, "committed task has no valid prepared intent"
+                        )
+                        report["conflicts"].append(
+                            f"committed task has no valid intent: {task.operator_resolution_id}"
+                        )
+            except Exception as exc:
+                report["conflicts"].append(
+                    f"operator resolution task scan failed: {type(exc).__name__}"
+                )
+        return report
+
     def commit_task(self, task: ExecutionTask) -> ExecutionTask:
         if (task.status != "queued" or task.worker_id is not None
                 or task.lease_epoch != 0 or task.task_version != 1):
@@ -322,9 +650,14 @@ class JsonExecutionTaskRepository:
                     raise ExecutionTaskConflict("quarantine release requires a durable operator resolution")
                 if task.operator_resolution_id == current.operator_resolution_id:
                     raise ExecutionTaskConflict("operator resolution was already applied")
+                if task.operator_resolution_protocol_version != 1:
+                    raise ExecutionTaskConflict("quarantine release requires the current durable audit protocol")
+                if task.quarantine_reason != current.quarantine_reason:
+                    raise ExecutionTaskConflict("original quarantine reason is immutable")
             elif any(getattr(task, name) != getattr(current, name) for name in (
                 "operator_resolution_id", "operator_resolved_by",
-                "operator_resolution_reason", "operator_resolved_at"
+                "operator_resolution_reason", "operator_resolved_at",
+                "operator_resolution_protocol_version",
             )):
                 raise ExecutionTaskConflict("operator resolution fields are immutable outside quarantine release")
             if current.status == "queued":

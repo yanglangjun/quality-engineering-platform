@@ -12,6 +12,7 @@ from pathlib import Path
 import threading
 import time
 from uuid import uuid4
+from typing import Any
 
 from .execution_tasks import (
     ExecutionTask, ExecutionTaskConflict, ExecutionTaskError,
@@ -35,7 +36,7 @@ class DurableRegressionExecutionService:
     def __init__(self, *, plans, verification_runs, verification_records, policy,
                  task_root: Path | str, verification_root: Path | str,
                  worker_count: int = 1, operator_token: str | None = None,
-                 executor_recovery=None):
+                 executor_recovery=None, executor_recovery_timeout_seconds: float = 5.0):
         if not isinstance(worker_count, int) or isinstance(worker_count, bool) or not 1 <= worker_count <= 4:
             raise ValueError("worker_count must be between 1 and 4")
         self.plans = plans
@@ -53,6 +54,12 @@ class DurableRegressionExecutionService:
         # Trusted server-side adapter; browser/operator input can never select
         # a PID, container, command or cleanup target.
         self.executor_recovery = executor_recovery
+        if (not isinstance(executor_recovery_timeout_seconds, (int, float))
+                or isinstance(executor_recovery_timeout_seconds, bool)
+                or executor_recovery_timeout_seconds <= 0):
+            raise ValueError("executor_recovery_timeout_seconds must be positive")
+        self.executor_recovery_timeout_seconds = float(executor_recovery_timeout_seconds)
+        self._operator_resolution_recovery_report: list[dict[str, Any]] = []
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._worker_start_gate = threading.Event()
@@ -103,9 +110,27 @@ class DurableRegressionExecutionService:
                 os.close(fd)
                 raise
 
-            # Conservative recovery: never replay a claimed/running attempt without
-            # a verified executor adapter. Keep it quarantined for operator review.
+            # Reconcile committed operator-resolution intents before startup
+            # quarantine scanning. A prepared intent alone never releases a task.
             try:
+                self._operator_resolution_recovery_report = []
+                for project_dir in self.repository.root.iterdir() if self.repository.root.exists() else ():
+                    if not project_dir.is_dir() or project_dir.is_symlink():
+                        continue
+                    for plan_dir in project_dir.iterdir():
+                        if not plan_dir.is_dir() or plan_dir.is_symlink():
+                            continue
+                        report = self.repository.recover_operator_resolutions(
+                            project_dir.name, plan_dir.name
+                        )
+                        if any(report.values()):
+                            self._operator_resolution_recovery_report.append({
+                                "project_id": project_dir.name,
+                                "plan_id": plan_dir.name,
+                                **report,
+                            })
+                # Conservative recovery: never replay a claimed/running attempt without
+                # a verified executor adapter. Keep it quarantined for operator review.
                 for project_dir in self.repository.root.iterdir() if self.repository.root.exists() else ():
                     if not project_dir.is_dir() or project_dir.is_symlink():
                         continue
@@ -291,15 +316,79 @@ class DurableRegressionExecutionService:
         self._wake.set()
         return task
 
+    def _load_operator_run_state(self, run_id: str):
+        run = None
+        missing = False
+        try:
+            run = self.verification_records.load_run(run_id)
+        except VerificationRecordNotFoundError:
+            missing = True
+        except Exception as exc:
+            raise ExecutionTaskConflict(
+                "P5 Run state cannot be verified; quarantine retained"
+            ) from exc
+        if run is None and not missing:
+            raise ExecutionTaskConflict(
+                "P5 Run state cannot be verified; quarantine retained"
+            )
+        if run is not None and run.status in {"queued", "running"}:
+            raise ExecutionTaskConflict("P5 Run is still active; quarantine retained")
+        if run is not None and run.status not in {
+            "completed", "failed", "timed_out", "cancelled", "error"
+        }:
+            raise ExecutionTaskConflict("P5 Run has an unknown state; quarantine retained")
+        return run, missing
+
+    def _verify_executor_absent(self, *, run_id: str, snapshot: dict) -> None:
+        if self.executor_recovery is None:
+            raise ExecutionTaskConflict(
+                "trusted executor absence verification is not configured"
+            )
+        completed = threading.Event()
+        outcome: dict[str, Any] = {}
+
+        def invoke():
+            try:
+                outcome["value"] = self.executor_recovery.verify_absent(
+                    run_id=run_id, snapshot=snapshot
+                )
+            except BaseException as exc:
+                outcome["error"] = exc
+            finally:
+                completed.set()
+
+        worker = threading.Thread(
+            target=invoke, name="qe-executor-recovery-check", daemon=True
+        )
+        try:
+            worker.start()
+        except Exception as exc:
+            raise ExecutionTaskConflict(
+                "executor absence verification could not start; quarantine retained"
+            ) from exc
+        if not completed.wait(self.executor_recovery_timeout_seconds):
+            raise ExecutionTaskConflict(
+                "executor absence verification timed out; quarantine retained"
+            )
+        if "error" in outcome:
+            raise ExecutionTaskConflict(
+                "executor absence could not be verified; quarantine retained"
+            ) from outcome["error"]
+        if outcome.get("value") is not True:
+            raise ExecutionTaskConflict(
+                "executor resources may still exist; quarantine retained"
+            )
+
     def revalidate_quarantined_task(
         self, project_id: str, plan_id: str, task_id: str, *,
         operator: str, reason: str, operator_resolution_id: str,
         expected_task_version: int, token: str,
     ) -> ExecutionTask:
-        """Release quarantine only after authenticated, read-only safety checks.
+        """Resolve quarantine through prepare -> task commit -> audit event.
 
-        The executor adapter is trusted server-side code and must prove that no
-        resource owned by this exact run_id remains. No adapter means fail closed.
+        External executor verification is bounded and runs outside repository
+        locks. A prepared intent never releases quarantine; the task transition
+        is the commit point. Recovery can rebuild commit markers and events.
         """
         if (not self.operator_token or not isinstance(token, str) or not token.isascii()
                 or not hmac.compare_digest(token, self.operator_token)):
@@ -316,77 +405,164 @@ class DurableRegressionExecutionService:
         if not isinstance(expected_task_version, int) or isinstance(expected_task_version, bool):
             raise ExecutionTaskError("expected_task_version is invalid")
 
+        operator = operator.strip()
+        reason = reason.strip()
+        replay_task = None
         with self.repository.plan_lock(project_id, plan_id):
             task = self.repository.load_task(project_id, plan_id, task_id)
             if task.status in {"completed", "interrupted"} and task.operator_resolution_id == operator_resolution_id:
-                if (task.operator_resolved_by == operator.strip()
-                        and task.operator_resolution_reason == reason.strip()):
+                if (task.operator_resolved_by != operator
+                        or task.operator_resolution_reason != reason):
+                    raise ExecutionTaskConflict(
+                        "operator_resolution_id was reused with different details"
+                    )
+                if task.operator_resolution_protocol_version == 1:
+                    intent = self.repository.load_operator_resolution_intent(
+                        project_id, plan_id, operator_resolution_id
+                    )
+                    if (intent["from_task_version"] != expected_task_version
+                            or intent["task_id"] != task_id):
+                        raise ExecutionTaskConflict(
+                            "operator_resolution_id replay does not match original task version"
+                        )
+                    replay_task = task
+                else:
+                    # Compatibility for records resolved by the legacy metadata-only protocol.
                     return task
-                raise ExecutionTaskConflict("operator_resolution_id was reused with different details")
-            if task.status != "needs_attention":
+            elif task.status != "needs_attention":
                 raise ExecutionTaskConflict("task is not quarantined")
-            if task.task_version != expected_task_version:
+            elif task.task_version != expected_task_version:
                 raise ExecutionTaskConflict("task version does not match")
-            if self.executor_recovery is None:
-                raise ExecutionTaskConflict("trusted executor absence verification is not configured")
-
-            snapshot = self.repository.load_snapshot(
-                project_id, plan_id, task_id, task.snapshot_digest
-            )
-            plan = self.plans.get(project_id, plan_id)
-            if (plan.get("status") != "ready"
-                    or plan.get("selection_fingerprint") != snapshot.get("selection_fingerprint")):
-                raise ExecutionTaskConflict("regression plan or selected-case fingerprints are not ready")
-
-            run = None
-            run_missing = False
-            try:
-                run = self.verification_records.load_run(task.run_id)
-            except VerificationRecordNotFoundError:
-                run_missing = True
-            except Exception as exc:
-                raise ExecutionTaskConflict("P5 Run state cannot be verified; quarantine retained") from exc
-
-            if run is None and not run_missing:
-                raise ExecutionTaskConflict("P5 Run state cannot be verified; quarantine retained")
-            if run is not None and run.status in {"queued", "running"}:
-                raise ExecutionTaskConflict("P5 Run is still active; quarantine retained")
-            if run is not None and run.status not in {
-                "completed", "failed", "timed_out", "cancelled", "error"
-            }:
-                raise ExecutionTaskConflict("P5 Run has an unknown state; quarantine retained")
-
-            try:
-                executor_absent = self.executor_recovery.verify_absent(
-                    run_id=task.run_id, snapshot=snapshot
+            elif task.operator_resolution_protocol_version is not None:
+                raise ExecutionTaskConflict(
+                    "task has an unresolved prior operator-resolution protocol state"
                 )
-            except Exception as exc:
-                raise ExecutionTaskConflict("executor absence could not be verified; quarantine retained") from exc
-            if executor_absent is not True:
-                raise ExecutionTaskConflict("executor resources may still exist; quarantine retained")
+            if replay_task is None:
+                if self.executor_recovery is None:
+                    raise ExecutionTaskConflict(
+                        "trusted executor absence verification is not configured"
+                    )
+                snapshot = self.repository.load_snapshot(
+                    project_id, plan_id, task_id, task.snapshot_digest
+                )
+                plan = self.plans.get(project_id, plan_id)
+                if (plan.get("status") != "ready"
+                        or plan.get("selection_fingerprint") != snapshot.get("selection_fingerprint")):
+                    raise ExecutionTaskConflict(
+                        "regression plan or selected-case fingerprints are not ready"
+                    )
+                plan_fingerprint = plan.get("selection_fingerprint")
+                original_quarantine_reason = task.quarantine_reason
+                original_version = task.task_version
+                snapshot_digest = task.snapshot_digest
 
-            # A missing Run is not proof that no dispatch ever happened. Resolve
-            # it as interrupted, never failed. A recovery-closed Run is also
-            # interrupted; a natural terminal Run is orchestration-completed.
-            if run_missing or task.recovery_event_id or task.recovery_operation_id:
-                resolved_status = "interrupted"
+        if replay_task is not None:
+            report = self.repository.recover_operator_resolutions(project_id, plan_id)
+            if report["conflicts"]:
+                raise ExecutionTaskConflict(
+                    "operator resolution audit recovery found an integrity conflict"
+                )
+            return replay_task
+
+        # P5 Run storage and executor adapters are external to the task lock.
+        run, run_missing = self._load_operator_run_state(task.run_id)
+        self._verify_executor_absent(run_id=task.run_id, snapshot=snapshot)
+        # Re-read P5 state after executor verification; a state change invalidates
+        # the evidence used to prepare the resolution.
+        final_run, final_run_missing = self._load_operator_run_state(task.run_id)
+        if (run_missing != final_run_missing
+                or getattr(run, "status", None) != getattr(final_run, "status", None)):
+            raise ExecutionTaskConflict(
+                "P5 Run state changed during operator verification; quarantine retained"
+            )
+
+        with self.repository.plan_lock(project_id, plan_id):
+            current = self.repository.load_task(project_id, plan_id, task_id)
+            if current.status in {"completed", "interrupted"}:
+                if (current.operator_resolution_id == operator_resolution_id
+                        and current.operator_resolved_by == operator
+                        and current.operator_resolution_reason == reason
+                        and current.operator_resolution_protocol_version == 1):
+                    # A concurrent identical request may have committed already.
+                    if current.task_version != original_version + 1:
+                        raise ExecutionTaskConflict("concurrent operator resolution version mismatch")
+                    committed = current
+                else:
+                    raise ExecutionTaskConflict("task was resolved concurrently")
             else:
-                resolved_status = "completed"
-            resolved = replace(
-                task, status=resolved_status, quarantine_reason=None,
-                operator_resolution_id=operator_resolution_id,
-                operator_resolved_by=operator.strip(),
-                operator_resolution_reason=reason.strip(),
-                operator_resolved_at=_utcnow(),
-                diagnostics=task.diagnostics + (
-                    "quarantine released after operator authorization and verified executor absence",
-                ),
-                task_version=task.task_version + 1, updated_at=_utcnow(),
+                committed = None
+            if committed is None:
+                if (current.status != "needs_attention"
+                        or current.task_version != original_version
+                        or current.task_version != expected_task_version
+                        or current.quarantine_reason != original_quarantine_reason
+                        or current.snapshot_digest != snapshot_digest):
+                    raise ExecutionTaskConflict(
+                        "task changed during operator verification; quarantine retained"
+                    )
+                current_plan = self.plans.get(project_id, plan_id)
+                if (current_plan.get("status") != "ready"
+                        or current_plan.get("selection_fingerprint") != plan_fingerprint
+                        or current_plan.get("selection_fingerprint") != snapshot.get("selection_fingerprint")):
+                    raise ExecutionTaskConflict(
+                        "regression plan changed during operator verification; quarantine retained"
+                    )
+
+                prepared_at = _utcnow()
+                resolved_status = (
+                    "interrupted" if run_missing or current.recovery_event_id
+                    or current.recovery_operation_id else "completed"
+                )
+                intent = {
+                    "schema_version": 1,
+                    "resolution_id": operator_resolution_id,
+                    "project_id": project_id,
+                    "plan_id": plan_id,
+                    "task_id": task_id,
+                    "run_id": current.run_id,
+                    "operator": operator,
+                    "reason": reason,
+                    "original_quarantine_reason": original_quarantine_reason,
+                    "from_status": "needs_attention",
+                    "from_task_version": current.task_version,
+                    "to_status": resolved_status,
+                    "to_task_version": current.task_version + 1,
+                    "snapshot_digest": snapshot_digest,
+                    "plan_fingerprint": plan_fingerprint,
+                    "p5_run_status": None if run_missing else run.status,
+                    "p5_run_missing": run_missing,
+                    "executor_absence_verified": True,
+                    "prepared_at": prepared_at,
+                }
+                # Phase 1: immutable prepared intent. A crash here leaves the task
+                # quarantined; recovery reports it as pending and never releases it.
+                self.repository.save_operator_resolution_intent(intent)
+                resolved = replace(
+                    current, status=resolved_status,
+                    quarantine_reason=original_quarantine_reason,
+                    operator_resolution_id=operator_resolution_id,
+                    operator_resolved_by=operator,
+                    operator_resolution_reason=reason,
+                    operator_resolved_at=prepared_at,
+                    operator_resolution_protocol_version=1,
+                    diagnostics=current.diagnostics + (
+                        "quarantine released after operator authorization and verified executor absence",
+                    ),
+                    task_version=current.task_version + 1, updated_at=prepared_at,
+                )
+                # Phase 2: authoritative task transition is the commit point.
+                committed = self.repository.update_task(
+                    resolved, expected_version=current.task_version,
+                    _quarantine_release_capability=self.repository._quarantine_release_capability,
+                )
+            # Phase 3: append-only commit marker and event. If either write fails,
+            # startup or exact replay recovery reconstructs it from the intent.
+            intent = self.repository.load_operator_resolution_intent(
+                project_id, plan_id, operator_resolution_id
             )
-            return self.repository.update_task(
-                resolved, expected_version=task.task_version,
-                _quarantine_release_capability=self.repository._quarantine_release_capability,
-            )
+            self.repository.mark_operator_resolution_committed(intent)
+            self.repository.append_operator_resolution_event(intent)
+            return committed
 
     def get_task(self, project_id: str, plan_id: str, task_id: str) -> ExecutionTask:
         return self.repository.load_task(project_id, plan_id, task_id)
