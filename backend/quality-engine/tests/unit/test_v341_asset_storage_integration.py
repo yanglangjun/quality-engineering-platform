@@ -1,3 +1,4 @@
+import pytest
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -107,7 +108,7 @@ def test_legacy_flat_asset_is_migrated_and_lifecycle_updates_canonical_file(tmp_
     from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
 
     case = TestCase(
-        case_id="legacy-case", project_id="project-1", scenario_id="legacy-scenario",
+        case_id="legacy-p1", project_id="project-1", scenario_id="legacy-scenario",
         name="Legacy", objective="Preserve old asset",
         steps=(TestStep(step_id="step-1", kind="custom", name="Check", order=1),),
         assertions=(TestAssertion(assertion_id="assert-1", actual="status",
@@ -117,14 +118,47 @@ def test_legacy_flat_asset_is_migrated_and_lifecycle_updates_canonical_file(tmp_
     legacy.save_case(case)
 
     service = TestAssetService(Projects(), test_root, tmp_path / "analyses")
-    assert [item["case_id"] for item in service.list("project-1")["cases"]] == ["legacy-case"]
+    assert [item["case_id"] for item in service.list("project-1")["cases"]] == ["legacy-p1"]
     canonical = test_root / "project-1" / "cases" / "legacy-case.json"
     assert canonical.is_file()
     reviewed = service.update_status(
-        "project-1", "cases", "legacy-case", "in_review", now.isoformat()
+        "project-1", "cases", "legacy-p1", "in_review", now.isoformat()
     )
+    # Repeated reads and a second lifecycle transition must not compare the
+    # evolved canonical record against the immutable legacy source as a conflict.
+    assert service.get("project-1", "cases", "legacy-p1")["status"] == "in_review"
+    assert service.list("project-1")["cases"][0]["status"] == "in_review"
     approved = service.update_status(
-        "project-1", "cases", "legacy-case", "approved", reviewed["updated_at"]
+        "project-1", "cases", "legacy-p1", "approved", reviewed["updated_at"]
     )
     assert approved["status"] == "approved"
-    assert JsonTestAssetRepository(test_root / "project-1").load_case("legacy-case").status == "approved"
+    assert service.get("project-1", "cases", "legacy-p1")["status"] == "approved"
+    assert service.list("project-1")["cases"][0]["status"] == "approved"
+    assert JsonTestAssetRepository(test_root / "project-1").load_case("legacy-p1").status == "approved"
+    # The original V3.2 record remains untouched as a recovery source.
+    assert legacy.load_case("legacy-p1").status == "draft"
+
+
+def test_conflicting_preexisting_canonical_asset_is_not_overwritten(tmp_path):
+    from dataclasses import replace
+    from api_discovery.test_assets.repository import TestAssetConflictError, migrate_legacy_project_assets
+
+    test_root = tmp_path / "test-assets"
+    legacy = JsonTestAssetRepository(test_root)
+    now = datetime.now(timezone.utc)
+    from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
+
+    source = TestCase(
+        case_id="conflict-case", project_id="project-1", scenario_id="scenario-1",
+        name="Legacy source", objective="Original content",
+        steps=(TestStep(step_id="step-1", kind="custom", name="Check", order=1),),
+        assertions=(TestAssertion(assertion_id="assert-1", actual="status", operator="exists"),),
+        created_at=now, updated_at=now,
+    )
+    legacy.save_case(source)
+    canonical = JsonTestAssetRepository(test_root / "project-1")
+    conflicting = replace(source, name="Different independently-created asset")
+    canonical.save_case(conflicting)
+    with pytest.raises(TestAssetConflictError, match="Conflicting legacy"):
+        migrate_legacy_project_assets(test_root, "project-1")
+    assert canonical.load_case("conflict-case").name == "Different independently-created asset"
