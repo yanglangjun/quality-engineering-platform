@@ -123,3 +123,68 @@ def test_owner_lock_rejects_second_service_for_same_data_root(tmp_path):
             second.start()
     finally:
         first.stop()
+
+
+def test_task_paths_reject_traversal_and_windows_separators(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    with pytest.raises(ExecutionTaskError):
+        repo.save_snapshot("project-1", "plan-1", "../../escape", {"revision": "x"})
+    with pytest.raises(ExecutionTaskError):
+        repo.save_snapshot("project-1", "plan-1", r"..\\escape", {"revision": "x"})
+    with pytest.raises(ExecutionTaskError):
+        _task(project_id=r"project\\escape")
+
+
+def test_task_and_snapshot_directories_reject_symlinks(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    plan_dir = repo._plan_dir("project-1", "plan-1")
+    plan_dir.mkdir(parents=True)
+    (plan_dir / "tasks").symlink_to(outside, target_is_directory=True)
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "x"})
+    with pytest.raises(ExecutionTaskError, match="task directory"):
+        repo.commit_task(_task(snapshot_digest=digest))
+    (plan_dir / "tasks").unlink()
+    (plan_dir / "snapshots").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ExecutionTaskError, match="snapshot directory"):
+        repo.load_snapshot("project-1", "plan-1", "task-1", digest)
+
+
+def test_commit_task_requires_matching_persisted_snapshot(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    with pytest.raises(ExecutionTaskError, match="snapshot"):
+        repo.commit_task(_task())
+
+
+def test_stop_timeout_rejects_enqueue_and_releases_owner_after_worker_exit(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingRuns(_Runs):
+        def execute(self, **kwargs):
+            entered.set()
+            release.wait(5)
+            return SimpleNamespace(run=SimpleNamespace(status="completed"))
+
+    kwargs = dict(
+        plans=_Plans(), verification_runs=BlockingRuns(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    service = DurableRegressionExecutionService(**kwargs)
+    service.start()
+    service.enqueue("project-1", "plan-1", "operator", "slow-key")
+    assert entered.wait(2)
+    service.stop(grace_seconds=0.01)
+    with pytest.raises(Exception, match="not accepting work"):
+        service.enqueue("project-1", "plan-1", "operator", "late-key")
+    assert service._owner_fd is not None
+    release.set()
+    deadline = time.monotonic() + 3
+    while service._owner_fd is not None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert service._owner_fd is None
+    replacement = DurableRegressionExecutionService(**kwargs)
+    replacement.start()
+    replacement.stop()
