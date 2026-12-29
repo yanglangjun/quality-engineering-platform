@@ -129,17 +129,26 @@ class DurableRegressionExecutionService:
                     started_threads.append(thread)
                     self._threads.append(thread)
             except Exception:
-                # Workers wait behind the gate until the entire pool has started.
-                # On partial startup failure, close the gate only after setting
-                # stop so no worker can claim queued work during rollback.
+                # Workers remain behind the gate until the entire pool starts.
+                # On failure, stop first and then release the gate. A rollback
+                # reaper joins outside _lifecycle_lock, so a worker's fatal
+                # notification can never deadlock against startup cleanup.
                 self._stopping = True
                 self._stop.set()
                 self._wake.set()
                 self._worker_start_gate.set()
-                for started in started_threads:
-                    started.join()
-                self._threads.clear()
-                self._release_owner()
+                self._reaper_started = True
+                try:
+                    threading.Thread(
+                        target=self._reap_workers,
+                        name="qe-task-worker-startup-reaper",
+                        daemon=True,
+                    ).start()
+                except Exception:
+                    # Do not join while holding the lifecycle lock. If the
+                    # reaper itself cannot start, leave ownership held rather
+                    # than releasing it while a partially-started worker lives.
+                    self._reaper_started = False
                 raise
             self._worker_start_gate.set()
             self._wake.set()
@@ -281,6 +290,9 @@ class DurableRegressionExecutionService:
             return claimed
 
     def _worker(self) -> None:
+        # No worker may inspect or claim durable work until the complete pool
+        # has started. Startup rollback sets stop before opening this gate.
+        self._worker_start_gate.wait()
         while not self._stop.is_set():
             task = None
             try:
