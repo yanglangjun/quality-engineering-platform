@@ -75,20 +75,23 @@ There are **no cancel_requested or cancelled states and no cancellation endpoint
 | P5 Run failed | completed | P5 has a trustworthy terminal failed Run |
 | P5 Run timed_out | completed | P5 has a trustworthy terminal timeout Run |
 | P5 Run cancelled (legacy/external P5 path only) | completed | P5 terminal state; not a task cancellation feature |
-| P5 Run error | completed | P5 terminal error Run |
+| Natural P5 Run completed/failed/timed_out/cancelled/error with no lifecycle recovery marker | completed | Natural P5 terminal state; inspect P5 evidence |
+| P5 Run closed by this lifecycle recovery operation with matching recovery_event_id | interrupted | Execution interrupted by owner loss/recovery, despite P5 error status |
 | No P5 Run created; deterministic pre-dispatch/orchestration error | failed | No execution result exists |
-| Owner process lost during claimed/running | interrupted | Recovery has safely reconciled the execution |
-| Cannot prove process/container termination or data consistency | needs_attention | Retry blocked; operator action required |
+| Owner lost before Run exists and executor is verified absent | interrupted | No P5 result; recovery complete |
+| Cannot prove process/container termination, event identity, or data consistency | needs_attention | Retry blocked; operator action required |
 
-A P5 terminal Run is authoritative even if its report is missing or malformed; its report/case outcomes remain inconclusive/error as P5 defines. Task `completed` must never be rendered as “tests passed”. A pass badge is allowed only when P5's reconciled case/report evidence explicitly supports it.
+A P5 terminal Run is authoritative even if its report is missing or malformed; its report/case outcomes remain inconclusive/error as P5 defines. Exception: a Run carrying this lifecycle's durable recovery marker maps to task interrupted, not completed. Verify the marker through §8.1; never infer it from error status or diagnostic text alone. Task completed must never be rendered as tests passed. A pass badge is allowed only when P5's reconciled case/report evidence explicitly supports it.
 
-A task may transition to `needs_attention` during recovery if safe reconciliation is impossible. Do not silently convert this to `interrupted` or `failed`.
+A task may transition to needs_attention during recovery if safe reconciliation is impossible. Do not silently convert this to interrupted or failed. Only the operator-only revalidation flow in §8.4 may release quarantine.
 
 ### 5.3 Retry eligibility
 
 - Explicit retry creates a new task, run_id and attempt_number.
 - Retry is allowed from completed/failed/interrupted only if the prior executor is confirmed stopped, the plan/case fingerprints are freshly valid, and no task/Run remains active or quarantined for the plan.
-- Retry is blocked for needs_attention.
+- Retry is blocked for needs_attention and any plan-level quarantine, regardless of task state.
+- Retry requires an Idempotency-Key scoped to project + plan + actor; same key/fingerprint returns the same retry task, a different fingerprint returns 409. A new key is a new explicit attempt only after eligibility is revalidated.
+- Server computes retry_eligible and reason codes; task state alone never authorizes retry.
 - Never auto-retry, auto-dispatch, or reuse an allocated attempt/run_id.
 
 ## 6. Lease, fencing and task ownership
@@ -115,11 +118,26 @@ If a heartbeat thread cannot prove lease renewal, the process must stop claiming
 
 The per-plan lock covers only the short enqueue transaction: revalidate plan/cases; check active/quarantined task; allocate identifiers and attempt; persist immutable snapshot and task state; persist plan-to-task/run binding or equivalent durable index. It is released before any worker executes P5.
 
-Use a non-blocking or bounded lock acquisition for HTTP requests. Do not use the existing blocking `execution_lock()` across execution in the new task path. Preserve the legacy synchronous service separately until migration is complete; do not change its semantics accidentally.
+Use a non-blocking or bounded lock acquisition for HTTP requests. Do not use the existing blocking `execution_lock()` across execution in the new task path. Once durable lifecycle is enabled, disable the legacy synchronous RegressionPlanExecutionService.start() and every HTTP/internal direct caller, or route all callers through this same durable enqueue service. Historical P5 Runs remain readable and count toward attempt numbering; no parallel synchronous path may create new Runs.
 
 Lock order is fixed: host owner lock (process lifetime) → per-plan enqueue lock → task repository record/index lock. Worker claim uses the process owner lock implicitly and a task-record atomic claim; it must not acquire the per-plan lock while holding a task-record lock. This avoids lock-order cycles.
 
-Within the per-plan critical section, active-task detection, attempt allocation, and durable enqueue are one atomic logical transaction. If contention or an active task exists, return 409 with active_task_id, state, and status URL when safe. No HTTP thread waits for execution.
+Within the per-plan critical section, active-task detection, attempt allocation, and durable enqueue form one logical transaction with a single durable commit point. The authoritative record is the atomically replaced task-state record; indexes and lookup maps are derived/rebuildable, never independent authorities.
+
+Commit protocol:
+1. Allocate candidate task_id/run_id/attempt under the per-plan lock. The attempt is not consumed yet.
+2. Write immutable snapshot to a unique temporary file, fsync it, atomically rename to its final immutable path, then fsync the containing directory where supported.
+3. Atomically write/replace the authoritative task record with status=queued, snapshot_digest, run_id, attempt_number, idempotency key and request fingerprint. This task-record replacement plus required durability flush is the single enqueue commit point. Idempotency mapping is included in this authoritative record/atomic envelope.
+4. Rebuild/update plan and idempotency indexes from committed task records. Indexes are caches only; missing/stale indexes are rebuilt before conflict-sensitive writes. Plan→task/run binding is derived from the task record.
+5. Return 202 only after step 3 succeeds. If index maintenance fails after step 3, task and attempt remain committed; resolve by idempotency key and rebuild indexes.
+
+Crash semantics:
+- Before step 3: no committed task exists; orphan snapshot is unreferenced, consumes no attempt and does not block the plan. After a grace period and reference scan it may be moved to an orphan area or deleted.
+- After step 3 but before/during step 4 or before HTTP response: task/attempt are committed; startup rebuilds indexes; same idempotency key resolves to the task; attempt is never reused.
+- Index entries referencing missing tasks are discarded/rebuilt. Corrupt authoritative task records fail closed.
+- Repository implementation must document platform-specific fsync/rename guarantees; unsupported durability semantics are a deployment blocker.
+
+If contention or an active task exists, return 409 with active_task_id, state, and status URL when safe. No HTTP thread waits for execution.
 
 ### 7.2 Attempt number compatibility
 
@@ -138,16 +156,18 @@ Support optional `Idempotency-Key` scoped to project + plan + actor. Repeating t
 
 ### 8.1 Explicit P5 repository contract
 
-Add a narrowly scoped P5 repository/service method, e.g. `recover_active_run(run_id, actor, reason, expected_updated_at)`, with these guarantees:
-- only queued or running Run may be recovered;
-- target status is error; queued→error is an explicit recovery-only transition, not a fabricated running transition;
-- requires non-empty bounded reason, actor, and expected_updated_at optimistic concurrency check;
-- writes diagnostics, finished_at, updated_at and an auditable recovery event;
-- preserves project_id, plan_id, diff_id, attempt_number, triggered_by, revision and all immutable linkage;
-- terminal Runs are immutable; repeated call on the same already-error Run is idempotent only when the recovery event/run state proves it is the same recovery operation; other terminal states are returned unchanged;
-- legacy Runs without plan linkage remain readable and unaffected.
+Add a narrowly scoped P5 method recover_active_run(run_id, actor, reason, expected_updated_at, recovery_event_id):
+- Only queued/running Runs may be recovered; target status is error; queued→error is recovery-only, never fake running.
+- Require bounded non-empty reason, actor, recovery_event_id and optimistic expected_updated_at.
+- Event schema: event_id, run_id, task_id, recovery_operation_id, actor, reason_code/reason, prior_status, new_status=error, expected_updated_at, resulting_updated_at, created_at, schema_version.
+- Generate/persist recovery_event_id and recovery_operation_id in a durable Task recovery-intent event before P5 closure. Idempotency key is (run_id, recovery_event_id).
+- P5 stores a compact recovery marker (recovery_event_id + recovery_operation_id) atomically with Run status=error. A dedicated P5 recovery-event collection/file namespace stores the full event.
+- Two-record protocol: write event prepared; atomically update Run with marker/status; mark event committed. On restart, prepared + matching Run marker is finalized idempotently. Prepared without marker may be retried only while Run remains active and expected_updated_at matches. Marker without event is an integrity conflict → needs_attention; never invent the event.
+- Preserve all immutable Run linkage. Terminal Runs are immutable; same event ID + matching marker/event is idempotent; other terminal states remain unchanged.
+- queued→error may have started_at/execution_id null because execution never started; explicitly permit null only for this recovery-only path without weakening normal validation.
+- Legacy Runs without plan linkage remain readable and unaffected.
 
-If P5 storage is corrupt or unwritable, do not rewrite task/run records; set recovery operator error if possible and surface a startup-blocking diagnostic.
+If P5 storage is corrupt/unwritable, retain Task recovery intent, quarantine the plan and surface an operator diagnostic.
 
 ### 8.2 Executor orphan cleanup
 
@@ -159,26 +179,65 @@ Closing a Run is not process termination. Before recovery closes an active Run o
 - Executor profile/policy must be frozen in the task snapshot. Recovery uses trusted server-side executor adapters, never task/browser-provided commands.
 - Do not add arbitrary shell execution as a cleanup shortcut.
 
-### 8.3 Recovery order and idempotent algorithm
+### 8.3 Recovery scan, decision matrix and idempotent algorithm
 
-Startup sequence:
-1. Acquire exclusive host owner lock. If unavailable, fail startup; do not recover.
-2. Load task index and P5 Run repository read-only; validate schemas, paths, symlinks and ownership. Corrupt/ambiguous records block automatic recovery and produce operator-visible errors.
-3. Scan queued tasks: leave them queued; workers will claim them after recovery. A queued task with a pre-existing linked P5 Run is an interrupted enqueue/dispatch boundary and must be reconciled by run_id, not dispatched again.
-4. For each claimed/running task from the prior process owner:
-   a. Read linked Run by frozen run_id.
-   b. If Run is terminal, reconcile task to completed from the terminal Run without modifying P5 evidence.
-   c. If Run is queued/running or absent, inspect executor run binding. If a process/container is found, stop and verify cleanup. If cleanup cannot be proven, mark needs_attention and quarantine plan.
-   d. If Run is queued/running and executor is confirmed absent/stopped, call explicit P5 recovery transition to error with expected_updated_at; queued→error is permitted only through this method.
-   e. If Run is absent and executor is confirmed absent, mark task interrupted with no P5 result.
-   f. Persist task recovery transition using expected version and recovery event ID.
-5. If recovery crashes after P5 Run is closed but before Task update, next startup sees the same terminal Run and reconciles Task to completed/interrupted as appropriate without rewriting Run.
-6. If Task update succeeds but Run recovery did not, recovery must not treat task as safe; detect mismatch and continue the same deterministic recovery operation. Task state alone never authorizes retry.
-7. Only after recovery completes without unresolved ownership ambiguity start workers and accept new enqueue requests.
+Scan all tasks, not only prior-owner claimed/running tasks:
+- every non-terminal task: queued, claimed, running;
+- interrupted tasks whose linked Run is non-terminal or executor cleanup is not durably verified;
+- every needs_attention task for read-only revalidation/status refresh;
+- any task with prepared/committed recovery intent/event or unresolved executor binding;
+- committed tasks with missing/stale derived indexes (rebuild from authoritative records).
 
-No lease expiry sweep may independently steal or redispatch a task while the owner process remains alive. The exclusive host owner lock is the recovery authority. UTC timestamps are for audit/diagnostics; OS lock ownership is the liveness authority, avoiding clock rollback as a takeover signal.
+A terminal interrupted task with verified executor absence and consistent Run/recovery event is left unchanged. needs_attention is never automatically released; startup may append a read-only observation, but only §8.4 operator action clears quarantine.
 
-### 8.4 Graceful shutdown
+Definitions: Run = absent / queued / running / natural-terminal / recovery-closed-terminal. Executor = present / absent-and-verified / unverifiable. Natural-terminal has no lifecycle recovery marker. Recovery-closed-terminal has matching recovery_event_id and recovery_operation_id.
+
+| Task state | Run state | Executor present | Executor absent and verified | Executor unverifiable |
+|---|---|---|---|---|
+| queued | absent | stop/verify; if safely stopped, interrupted; else needs_attention | leave queued only if no dispatch intent/prior claim; otherwise interrupted | needs_attention + quarantine |
+| queued | queued/running | bounded cleanup; persist intent; recovery-close Run; interrupted | persist intent; recovery-close Run; interrupted | needs_attention; do not close Run |
+| queued | natural-terminal | never relaunch; completed only after adapter-required cleanup verification | completed | needs_attention if adapter requires verification |
+| queued | recovery-closed-terminal | verify matching event; interrupted | verify matching event; interrupted | needs_attention |
+| claimed/running | absent | cleanup; interrupted only after verified stop | interrupted, no P5 result | needs_attention |
+| claimed/running | queued/running | cleanup; persist intent; recovery-close Run; interrupted | persist intent; recovery-close Run; interrupted | needs_attention; do not close Run |
+| claimed/running | natural-terminal | cleanup/verify; then completed if no recovery intent | completed only if no recovery intent | needs_attention |
+| claimed/running | recovery-closed-terminal | matching event → interrupted | matching event → interrupted | needs_attention |
+| interrupted | absent | cleanup/verify; remain interrupted | remain interrupted, no state rewrite | needs_attention |
+| interrupted | queued/running | cleanup and finish same recovery operation; remain interrupted | finish same recovery operation; remain interrupted | needs_attention |
+| interrupted | natural-terminal | completed only if no recovery intent; otherwise needs_attention | completed only if no recovery intent; otherwise needs_attention | needs_attention |
+| interrupted | recovery-closed-terminal | matching event → remain interrupted | matching event → remain interrupted | needs_attention |
+| needs_attention | any | read-only revalidate; remain quarantined pending operator | read-only revalidate; remain quarantined pending operator | remain quarantined |
+
+A task with recovery intent is never mapped to completed merely because its Run is terminal. Matching recovery marker/event means interrupted. Intent + active Run resumes cleanup and the same recovery operation. Intent with absent Run or marker/event mismatch means needs_attention. Only a natural terminal Run with no recovery intent/marker maps to completed.
+
+Ordered procedure:
+1. Acquire exclusive host owner lock before HTTP acceptance, workers or recovery writes.
+2. Validate authoritative task records, immutable snapshots, P5 Runs, recovery events and executor bindings; rebuild derived indexes; preserve/quarantine corrupt records.
+3. Recover enqueue boundaries per §7.1: ignore uncommitted orphan snapshots; committed task records remain authoritative if indexes are absent.
+4. Scan the complete task set above, plus prepared P5 recovery events and executor bindings not associated with a terminal verified task.
+5. Read frozen run_id and matching recovery intent/event. Never dispatch a queued task with linked Run or persisted dispatch intent.
+6. Inspect exact executor binding: present → bounded cleanup and verify; absent-and-verified → continue; unverifiable → needs_attention/quarantine, do not close Run or allow retry.
+7. For queued/running Run requiring interruption, persist unique Task recovery intent (recovery_event_id, operation_id, actor=system-recovery, reason, prior task state, run_id, created_at) before P5 recovery. Call recover_active_run with same IDs and expected_updated_at. After P5 marker/event commit, set Task interrupted with same IDs. For absent Run, set interrupted only after executor absence is verified.
+8. Crash after intent/before Run close resumes same intent. Crash after Run close/before Task update sees Run marker and MUST set interrupted, never completed. Crash after Task update verifies Run/event consistency and leaves interrupted unchanged. Marker/event mismatch → needs_attention.
+9. Natural terminal Run with no recovery intent maps completed only after adapter-required executor reconciliation. Do not alter P5 evidence.
+10. Queued task with no linked Run and no dispatch intent remains queued and may be claimed only after recovery completes. Queued task with linked Run/dispatch intent is reconciled by run_id, never dispatched again.
+11. Complete recovery before worker claims or new enqueue requests; unresolved plan quarantine remains active.
+
+No lease expiry sweep may steal/redispatch while owner process lives. Exclusive host owner lock is recovery authority; UTC is audit only.
+### 8.4 Operator-only revalidation and quarantine release
+
+A needs_attention task quarantines its plan. Ordinary start/retry APIs, worker claims and automatic startup recovery cannot clear quarantine.
+
+Provide a privileged operator-only action, e.g. revalidate_quarantined_task(task_id, operator, reason, expected_task_version):
+1. Require operator role, reason, optimistic task-version check and explicit task/plan/run identifiers.
+2. Perform read-only checks: task/snapshot/P5 Run/recovery-event consistency; exact executor binding; verify no matching LocalProcess group or Docker container remains; no active P5 Run; plan/case fingerprints and storage integrity.
+3. Any inconclusive check retains needs_attention/quarantine and appends an operator revalidation failure event.
+4. If all checks pass, append durable operator-resolution event (operator, reason, observations, adapter, timestamps, prior quarantine reason and recovery IDs), then atomically transition to interrupted if execution was interrupted, or failed only if no P5 Run was ever created and failure was pre-dispatch. Clear quarantine in same authoritative commit or recoverable intent/commit protocol.
+5. Recovery-closed Run always resolves to interrupted, never completed. A later retry is separate and revalidates fingerprints.
+6. Idempotent by operator_resolution_id. Cannot delete/change P5 evidence or mutate terminal P5 Run.
+7. Operator cannot supply arbitrary PIDs, container names, shell or cleanup commands; trusted adapter resolves exact resources from persisted run ownership metadata.
+
+### 8.5 Graceful shutdown
 
 Stop accepting new task starts, stop workers from claiming queued tasks, and wait a bounded configured grace period. Workers that finish persist P5 terminal + task terminal. Workers still executing at deadline are not marked cancelled; process exits and the next owner performs the same orphan cleanup/recovery algorithm. Never release host owner lock while worker threads or child executors are still running; if forced termination is unavoidable, process exit releases the OS lock and startup recovery must quarantine any executor whose termination cannot be verified.
 
@@ -188,7 +247,8 @@ Use one consistent namespace:
 - `POST /api/projects/{project_id}/quality-assets/execution-tasks` with plan_id and optional Idempotency-Key.
 - `GET /api/projects/{project_id}/quality-assets/execution-tasks/{task_id}`.
 - `GET /api/projects/{project_id}/quality-assets/execution-tasks?plan_id=...` for plan history, stable order by attempt_number ascending then created_at; bounded page size and cursor/offset.
-- `POST /api/projects/{project_id}/quality-assets/execution-tasks/{task_id}/retry` for explicit retry.
+- `POST /api/projects/{project_id}/quality-assets/execution-tasks/{task_id}/retry` for explicit retry; requires Idempotency-Key.
+- `POST /api/projects/{project_id}/quality-assets/execution-tasks/{task_id}/revalidate` is operator-only and requires operator_resolution_id.
 
 Responses:
 - 202: snapshot/task durably persisted; include task summary, task status URL in `Location`, and initial state.
@@ -197,16 +257,20 @@ Responses:
 - 404: unknown or cross-project project/plan/task/run; do not reveal cross-project existence.
 - 429/503: bounded queue full or service stopping/not accepting tasks; no task is accepted.
 - 500/503: storage/recovery integrity failure; return safe correlation ID, never internal paths/secrets.
+- Retry without Idempotency-Key: 400; active/quarantined/stale retry: 409 with structured reason_code and retry_eligible=false.
+- Operator revalidation unauthorized: 403; inconclusive checks: 409 with quarantine retained; success: 200 with resolution event reference.
 
 The 202 guarantee is made only after snapshot, task, attempt allocation, and lookup/index binding are durably committed (atomic file replacement + required fsync semantics). If the HTTP response is lost after commit, client repeats the same Idempotency-Key to retrieve the original task. API Run summaries must be sanitized; no host paths, secret values, raw environment, or unsafe diagnostics.
 
 ## 10. Storage and audit
 
 - Project-scoped task root; strict task/run ID validation; reject symlinked directories/files and path traversal.
-- Atomic durable writes, fsync file and containing directory where supported, safe replace, per-record version checks, and append-auditable transition/recovery events.
-- Immutable request snapshot separated from mutable state/event journal.
+- Authoritative task-state records define the commit boundary; immutable snapshots are separate; plan/idempotency indexes are derived and rebuildable, never sole proof of task existence/attempt allocation.
+- Atomic durable writes, fsync file and containing directory where supported, safe replace, per-record version checks. Document OS-specific durability guarantees and reject unsupported filesystems at startup.
+- Immutable request snapshot separated from mutable state/event journal. P5 recovery events live in a dedicated P5 repository namespace and use the prepared→Run-marker→committed protocol in §8.1.
+- Orphan snapshot cleanup is delayed and reference-checked; uncommitted snapshots consume no attempts. Recovery marker/event mismatch or corrupt authoritative task record is preserved and quarantined.
 - Preserve corrupt records; never delete or overwrite evidence to make recovery pass.
-- Task events include actor, timestamp, prior/new state, reason code, worker_id/lease_epoch where relevant, recovery event ID and safe bounded diagnostics.
+- Task events include actor, timestamp, prior/new state, reason code, worker_id/lease_epoch, recovery_event_id, recovery_operation_id, operator_resolution_id and safe bounded diagnostics.
 - Do not include secrets, raw environment values, full internal host paths or unbounded process output in task records/API.
 
 ## 11. V3.5 UI handoff
@@ -225,12 +289,18 @@ The UI must:
 - **Topology/owner:** second service process sharing data dir fails startup; lock release after process death; no workers/HTTP task acceptance before owner lock and recovery.
 - **Claim/lease/fencing:** two workers race one queued task, only one claims; heartbeat renews during blocked execute; stale epoch/version writes rejected; no lease-expiry takeover while owner process lives.
 - **Recovery ownership:** startup recovery only after exclusive owner lock; queued tasks are subsequently claimed; second process cannot recover a live first process.
+- **Recovery crash semantics:** crash after Task intent/before Run close; after Run close/before Task interrupted; after Task interrupted. Recovery-closed Run must always restore Task interrupted, never completed.
+- **Full recovery matrix:** queued/claimed/running/interrupted/needs_attention × Run absent/queued/running/natural-terminal/recovery-closed × executor present/verified-absent/unverifiable.
 - **Crash matrix:** before enqueue commit; after commit before HTTP response; after claim; after run_id binding; after P5 queued Run creation; after Run becomes running; during LocalProcess/Docker execution; after P5 terminal reconciliation before task terminal write; recovery crash after P5 recovery before Task write.
-- **P5 recovery:** queued→error only via recovery API; running→error; expected_updated_at conflict; linkage preserved; terminal immutability; idempotent recovery event; legacy Run compatibility.
+- **P5 recovery:** queued→error only via recovery API; running→error; expected_updated_at conflict; linkage preserved; terminal immutability; prepared/committed recovery event and Run-marker parity; nullable started_at/execution_id only for recovery-closed queued Run; legacy compatibility.
+- **Legacy entrypoint isolation:** after durable lifecycle activation, old synchronous start() and all direct callers are disabled/delegated; queued/claimed/running/quarantine cannot produce a legacy Run or duplicate attempt.
 - **Orphan cleanup:** LocalProcess process-group identity and PID reuse; Docker exact ownership labels; cleanup timeout/failure produces needs_attention and blocks retry; no unrelated process/container touched.
-- **Attempts:** baseline P5 plan-linked attempts 1..N → next task N+1; crash after allocation but before P5 Run leaves a gap and next attempt N+2; concurrent enqueue creates one active task; never reuse run_id.
-- **HTTP/idempotency:** 202 quick return with blocked executor and durable Location; duplicate active start 409 with active task; repeated idempotency key returns same task after completion; key mismatch 409; status/history pagination/order; 400/404/409/429/503 matrix; project isolation.
-- **Semantics:** all P5 terminal states map to task completed; pre-Run failures map failed; interrupted and needs_attention cases; task completed never implies tests passed; no cancellation enum/route.
+- **Enqueue commit:** crash after snapshot/before task commit leaves orphan snapshot only and no consumed attempt; crash after task commit/before index update rebuilds index and retains attempt; crash before response resolves via idempotency key.
+- **Attempts:** baseline P5 plan-linked attempts 1..N → next task N+1; crash after task commit leaves a gap and next attempt N+2; crash before commit consumes no attempt; concurrent enqueue creates one active task; never reuse run_id.
+- **HTTP/idempotency:** 202 quick return with blocked executor and durable Location; duplicate active start 409; repeated key returns same task after completion; key mismatch 409; retry idempotency; pagination/order; 400/403/404/409/429/503; project isolation.
+- **Operator resolution:** needs_attention cannot be cleared by retry/startup; operator revalidation success/failure, authorization, audit, idempotency and quarantine release.
+- **Worker exceptions:** before Run creation → failed; after Run creation → cleanup/recovery; never failed while active Run/executor may remain.
+- **Semantics:** natural P5 terminal maps completed only without recovery intent/marker; recovery-closed Run maps interrupted; pre-Run failures map failed; completed never implies passed; no cancellation enum/route.
 - **Storage/security:** atomic writes/fsync, corrupt record preservation, symlink/path traversal rejection, version conflicts, diagnostics redaction, graceful shutdown.
 - P5 integration: exact frozen revision/case/fingerprint linkage, JUnit reconciliation, artifacts, no executor fallback, legacy P5 compatibility.
 - Run targeted tests and complete `scripts/verification/run-tests.sh`, preflight and postflight; report opt-in Docker/RuoYi skips explicitly.
@@ -241,6 +311,8 @@ The UI must:
 - No new executor, report, result, artifact, or quality-gate framework.
 - No multi-process/multi-host/NFS guarantee; one service process per local data directory only.
 - No automatic retry or re-execution after crash.
+- When durable lifecycle is enabled, legacy synchronous RegressionPlanExecutionService.start() and all direct callers are disabled or routed through durable enqueue. Historical P5 Runs remain readable and count toward attempts; no parallel sync path creates Runs.
+- Operator revalidation is privileged quarantine resolution, not retry or arbitrary executor cleanup.
 - No cancellation states, endpoint, or UI in this release.
 - No arbitrary shell command, image, mount, environment, or executor configuration from browser input.
 - No claim that task completion means all test cases passed.
