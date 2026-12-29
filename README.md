@@ -82,11 +82,22 @@ qe-platform-web
 
 Open http://127.0.0.1:8765. Register only Git repository roots beneath the configured directories. Project records are stored in `.workspace/platform/projects.sqlite3` by default; `QE_PROJECT_DATABASE`, `QE_HOST`, and `QE_PORT` override the defaults. The server binds to localhost by default. Do not expose this initial single-user service to an untrusted network. Git inspection uses fixed read-only commands and never executes project code.
 
+
+## V2 quality asset workspace
+
+V2 adds a real browser workflow over the existing Java/Spring source discovery, DTO/schema relationship, immutable snapshot, and deterministic revision-diff capabilities:
+
+- Run read-only Tree-sitter discovery against the registered project's current clean Git revision.
+- Browse discovered Spring MVC APIs and Java DTO/schema assets.
+- Inspect field validation/Jackson metadata, source Evidence, API permissions, and API/schema relationships.
+- Persist project-scoped immutable quality snapshots and compare two revisions with structured changes and impact paths.
+- Reject dirty worktrees so source changes cannot be incorrectly attributed to a committed revision. Discovery never builds or executes the registered project.
+
+The quality asset workspace is available from each project's detail page. See [V2 Quality Asset Workspace](docs/product/V2_QUALITY_ASSET_WORKSPACE.md) for its workflow, API, storage, and safety contract.
+
 ## Next product delivery
 
-The repository currently has no standalone frontend application. The next stage is to establish the web application and deliver real user workflows incrementally, with frontend and backend work in the same independently accepted commit. Planned vertical slices cover:
-- V1 project workspace and application shell.
-- V2 quality asset explorer, Evidence, relationships, and change impact.
+The repository currently has no standalone frontend application. The next stage is to establish the web application and deliver real user workflows incrementally, with frontend and backend work in the same independently accepted commit. V1 project workspace and V2 quality asset explorer are implemented as complete frontend-plus-backend slices. Remaining planned vertical slices cover:
 - V3 AI risk analysis and human-reviewed proposals.
 - V4 test asset management.
 - V5 verification execution and results.
