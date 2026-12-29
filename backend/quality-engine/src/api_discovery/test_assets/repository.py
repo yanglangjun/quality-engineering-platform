@@ -27,7 +27,7 @@ def _scenario(data: dict[str, Any]) -> TestScenario:
     values = dict(data)
     values["created_at"] = _datetime(values["created_at"])
     values["updated_at"] = _datetime(values["updated_at"])
-    for key in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags"):
+    for key in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags", "evidence_refs"):
         values[key] = tuple(values.get(key, ()))
     return TestScenario(**values)
 
@@ -38,7 +38,7 @@ def _case(data: dict[str, Any]) -> TestCase:
     values["updated_at"] = _datetime(values["updated_at"])
     values["steps"] = tuple(TestStep(**item) for item in values.get("steps", ()))
     values["assertions"] = tuple(TestAssertion(**item) for item in values.get("assertions", ()))
-    for key in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags", "preconditions"):
+    for key in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags", "evidence_refs", "preconditions"):
         values[key] = tuple(values.get(key, ()))
     return TestCase(**values)
 
