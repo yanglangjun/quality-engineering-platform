@@ -676,8 +676,8 @@ def test_operator_non_ascii_token_input_is_permission_denied(tmp_path):
 
 
 @pytest.mark.parametrize("field,value", [
-    ("operator", "alice\\nforged"),
-    ("reason", "line one\\nline two"),
+    ("operator", "alice\nforged"),
+    ("reason", "line one\nline two"),
 ])
 def test_operator_resolution_rejects_control_characters(tmp_path, field, value):
     service, task = _quarantined_service(
@@ -699,7 +699,7 @@ def test_execution_task_model_rejects_malformed_operator_audit_fields():
         _task(operator_resolution_id="resolution-only")
     with pytest.raises(ExecutionTaskError, match="operator_resolved_by"):
         _task(
-            operator_resolution_id="resolution-1", operator_resolved_by="alice\\nadmin",
+            operator_resolution_id="resolution-1", operator_resolved_by="alice\nadmin",
             operator_resolution_reason="review",
             operator_resolved_at=datetime.now(timezone.utc).isoformat(),
         )
@@ -721,3 +721,49 @@ def test_operator_resolution_audit_survives_fresh_repository_reload(tmp_path):
     )
     assert fresh == resolved
     assert fresh.operator_resolution_id == "resolution-persisted"
+
+@pytest.mark.parametrize("changes", [
+    {"status": "claimed"},
+    {"status": "running"},
+    {"status": "completed"},
+    {"status": "failed"},
+    {"status": "interrupted"},
+    {"status": "needs_attention"},
+    {"worker_id": "worker-1"},
+    {"lease_epoch": 1},
+    {"task_version": 2},
+])
+def test_commit_task_rejects_non_initial_task_state(tmp_path, changes):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "abc"})
+    candidate = replace(_task(snapshot_digest=digest), **changes)
+
+    with pytest.raises(ExecutionTaskConflict, match="must start queued"):
+        repo.commit_task(candidate)
+
+    assert repo.list_tasks("project-1", "plan-1") == ()
+
+
+@pytest.mark.parametrize("timestamp", [
+    "2026-01-01",
+    "2026-01-01T00:00:00",
+    "2026-01-01T00:00:00+08:00",
+])
+def test_execution_task_requires_timezone_aware_utc_resolution_timestamp(timestamp):
+    with pytest.raises(ExecutionTaskError, match="timezone-aware UTC"):
+        _task(
+            operator_resolution_id="resolution-1",
+            operator_resolved_by="alice",
+            operator_resolution_reason="review",
+            operator_resolved_at=timestamp,
+        )
+
+
+def test_execution_task_accepts_utc_resolution_timestamp():
+    task = _task(
+        operator_resolution_id="resolution-1",
+        operator_resolved_by="alice",
+        operator_resolution_reason="review",
+        operator_resolved_at="2026-01-01T00:00:00+00:00",
+    )
+    assert task.operator_resolved_at == "2026-01-01T00:00:00+00:00"

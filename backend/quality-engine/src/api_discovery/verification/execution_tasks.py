@@ -132,9 +132,16 @@ class ExecutionTask:
             if not isinstance(self.operator_resolved_at, str):
                 raise ExecutionTaskError("operator_resolved_at is invalid")
             try:
-                datetime.fromisoformat(self.operator_resolved_at.replace("Z", "+00:00"))
+                parsed_at = datetime.fromisoformat(
+                    self.operator_resolved_at[:-1] + "+00:00"
+                    if self.operator_resolved_at.endswith("Z")
+                    else self.operator_resolved_at
+                )
             except ValueError as exc:
                 raise ExecutionTaskError("operator_resolved_at must be an ISO timestamp") from exc
+            if ("T" not in self.operator_resolved_at or parsed_at.tzinfo is None
+                    or parsed_at.utcoffset() != timezone.utc.utcoffset(parsed_at)):
+                raise ExecutionTaskError("operator_resolved_at must be timezone-aware UTC")
         object.__setattr__(self, "diagnostics", tuple(self.diagnostics))
 
 
@@ -244,6 +251,11 @@ class JsonExecutionTaskRepository:
         return value
 
     def commit_task(self, task: ExecutionTask) -> ExecutionTask:
+        if (task.status != "queued" or task.worker_id is not None
+                or task.lease_epoch != 0 or task.task_version != 1):
+            raise ExecutionTaskConflict(
+                "new execution tasks must start queued with no worker, lease epoch 0, and task version 1"
+            )
         if any(getattr(task, name) is not None for name in (
             "operator_resolution_id", "operator_resolved_by",
             "operator_resolution_reason", "operator_resolved_at",
