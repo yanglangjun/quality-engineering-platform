@@ -82,7 +82,7 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
                             raise TestAssetConflictError("Conflicting legacy and project-scoped test asset: " + source.stem)
                     marker_dir.mkdir(parents=True, exist_ok=True)
                     marker_tmp = marker.with_suffix(".tmp")
-                    marker_tmp.write_text(source_digest + "\\n", encoding="ascii")
+                    marker_tmp.write_text(source_digest + "\n", encoding="ascii")
                     os.replace(marker_tmp, marker)
                     continue
                 fd, temporary = tempfile.mkstemp(prefix="." + source.stem + "-", suffix=".tmp", dir=target_dir)
