@@ -60,6 +60,8 @@ class VerificationRunService:
         case_ids: tuple[str, ...],
         policy: HttpWorkloadPolicy,
         cancel_event: Event | None = None,
+        plan_id: str | None = None, diff_id: str | None = None,
+        attempt_number: int | None = None, triggered_by: str | None = None,
     ) -> VerificationRunBundle:
         """Create, execute, reconcile, and return a complete persisted run."""
         dispatched: DispatchResult = self._dispatch.dispatch(
@@ -69,6 +71,8 @@ class VerificationRunService:
             case_ids=case_ids,
             policy=policy,
             cancel_event=cancel_event,
+            plan_id=plan_id, diff_id=diff_id,
+            attempt_number=attempt_number, triggered_by=triggered_by,
         )
         if dispatched.run.status != "running":
             raise RuntimeError(
