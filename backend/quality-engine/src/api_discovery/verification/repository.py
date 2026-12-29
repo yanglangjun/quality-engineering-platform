@@ -324,6 +324,91 @@ class JsonVerificationRepository:
                 raise ValueError("artifact execution belongs to a different run")
         return self._save("artifacts", record)
 
+    def recover_active_run(self, run_id: str, *, actor: str, reason: str,
+                           expected_updated_at: datetime, recovery_event_id: str,
+                           recovery_operation_id: str, task_id: str) -> VerificationRun:
+        """Close an active Run through the auditable recovery-only transition."""
+        from dataclasses import replace
+        from datetime import timezone
+        if not all(isinstance(v, str) and v.strip() for v in
+                   (actor, reason, recovery_event_id, recovery_operation_id, task_id)):
+            raise ValueError("recovery actor, reason, IDs must be non-empty")
+        if len(reason) > 1000:
+            raise ValueError("recovery reason is too long")
+        run = self.load_run(run_id)
+        event = {
+            "schema_version": 1, "event_id": recovery_event_id,
+            "run_id": run_id, "task_id": task_id,
+            "recovery_operation_id": recovery_operation_id,
+            "actor": actor, "reason": reason,
+            "prior_status": run.status, "new_status": "error",
+            "expected_updated_at": expected_updated_at.isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "prepared",
+        }
+        event_path = self.root / "recovery-events" / (recovery_event_id + ".json")
+        event_path.parent.mkdir(parents=True, exist_ok=True)
+        if event_path.is_symlink():
+            raise ValueError("recovery event path must not be a symlink")
+        if event_path.exists():
+            existing = json.loads(event_path.read_text(encoding="utf-8"))
+            if existing.get("run_id") != run_id or existing.get("recovery_operation_id") != recovery_operation_id:
+                raise VerificationRecordConflictError("recovery event ID belongs to another operation")
+            if run.recovery_event_id == recovery_event_id and run.recovery_operation_id == recovery_operation_id:
+                if existing.get("status") != "committed":
+                    existing["status"] = "committed"
+                    self._write_recovery_event(event_path, existing)
+                return run
+            if run.status not in {"queued", "running"}:
+                raise VerificationRecordConflictError("prepared recovery event conflicts with terminal Run")
+        else:
+            self._write_recovery_event(event_path, event)
+
+        if run.status not in {"queued", "running"}:
+            raise VerificationRecordConflictError("only queued or running Runs may be recovery-closed")
+        if run.updated_at != expected_updated_at:
+            raise VerificationRecordConflictError("Run updated_at does not match recovery expectation")
+        now = datetime.now(timezone.utc)
+        closed = replace(
+            run, status="error", finished_at=now, updated_at=now,
+            diagnostics=run.diagnostics + (f"Recovered by {actor}: {reason}",),
+            recovery_event_id=recovery_event_id,
+            recovery_operation_id=recovery_operation_id,
+        )
+        self.save_run(closed, expected_updated_at=run.updated_at)
+        committed = dict(event, resulting_updated_at=closed.updated_at.isoformat(), status="committed")
+        self._write_recovery_event(event_path, committed)
+        return closed
+
+    def load_recovery_event(self, recovery_event_id: str) -> dict:
+        if (not isinstance(recovery_event_id, str) or not _ID.fullmatch(recovery_event_id)
+                or recovery_event_id in {".", ".."}):
+            raise ValueError("invalid recovery event ID")
+        path = self.root / "recovery-events" / (recovery_event_id + ".json")
+        if path.is_symlink() or not path.is_file():
+            raise VerificationRecordNotFoundError("recovery event was not found")
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if value.get("event_id") != recovery_event_id:
+            raise ValueError("recovery event identity mismatch")
+        return value
+
+    @staticmethod
+    def _write_recovery_event(path: Path, value: dict) -> None:
+        fd, temporary = tempfile.mkstemp(prefix=".recovery-", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(value, stream, ensure_ascii=False, sort_keys=True, indent=2)
+                stream.write("\\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+
     def load_run(self, record_id: str) -> VerificationRun:
         return self._load("runs", record_id)
 
