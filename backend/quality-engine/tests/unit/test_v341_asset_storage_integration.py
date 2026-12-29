@@ -208,13 +208,13 @@ def test_non_ascii_corrupt_migration_marker_is_rebuilt(tmp_path):
     service = TestAssetService(Projects(), test_root, tmp_path / "analyses")
     service.list("project-1")
     marker = test_root / "project-1" / ".legacy-migrations" / "cases" / "damaged-marker.sha256"
-    marker.write_bytes(b"\\xff\\xfe\\x00")
+    marker.write_bytes(b"\xff\xfe\x00")
 
     assert service.get("project-1", "cases", "damaged-marker")["status"] == "draft"
     expected = __import__("hashlib").sha256(
         (test_root / "cases" / "damaged-marker.json").read_bytes()
     ).hexdigest()
-    assert marker.read_text(encoding="ascii") == expected + "\\n"
+    assert marker.read_text(encoding="ascii") == expected + "\n"
 
 
 def test_legacy_migration_marker_directory_symlink_is_rejected(tmp_path):
