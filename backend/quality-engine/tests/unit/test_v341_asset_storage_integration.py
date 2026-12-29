@@ -188,3 +188,83 @@ def test_conflicting_preexisting_canonical_asset_is_not_overwritten(tmp_path):
     with pytest.raises(TestAssetConflictError, match="Conflicting legacy"):
         migrate_legacy_project_assets(test_root, "project-1")
     assert canonical.load_case("conflict-case").name == "Different independently-created asset"
+
+
+
+def test_non_ascii_corrupt_migration_marker_is_rebuilt(tmp_path):
+    from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
+
+    test_root = tmp_path / "test-assets"
+    legacy = JsonTestAssetRepository(test_root)
+    now = datetime.now(timezone.utc)
+    case = TestCase(
+        case_id="damaged-marker", project_id="project-1", scenario_id="scenario-1",
+        name="Legacy", objective="Recover damaged marker",
+        steps=(TestStep(step_id="step-1", kind="custom", name="Check", order=1),),
+        assertions=(TestAssertion(assertion_id="assert-1", actual="status", operator="exists"),),
+        created_at=now, updated_at=now,
+    )
+    legacy.save_case(case)
+    service = TestAssetService(Projects(), test_root, tmp_path / "analyses")
+    service.list("project-1")
+    marker = test_root / "project-1" / ".legacy-migrations" / "cases" / "damaged-marker.sha256"
+    marker.write_bytes(b"\\xff\\xfe\\x00")
+
+    assert service.get("project-1", "cases", "damaged-marker")["status"] == "draft"
+    expected = __import__("hashlib").sha256(
+        (test_root / "cases" / "damaged-marker.json").read_bytes()
+    ).hexdigest()
+    assert marker.read_text(encoding="ascii") == expected + "\\n"
+
+
+def test_legacy_migration_marker_directory_symlink_is_rejected(tmp_path):
+    from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
+    from api_discovery.test_assets.repository import TestAssetConflictError, migrate_legacy_project_assets
+
+    test_root = tmp_path / "test-assets"
+    legacy = JsonTestAssetRepository(test_root)
+    now = datetime.now(timezone.utc)
+    case = TestCase(
+        case_id="symlink-marker", project_id="project-1", scenario_id="scenario-1",
+        name="Legacy", objective="Do not write outside project storage",
+        steps=(TestStep(step_id="step-1", kind="custom", name="Check", order=1),),
+        assertions=(TestAssertion(assertion_id="assert-1", actual="status", operator="exists"),),
+        created_at=now, updated_at=now,
+    )
+    legacy.save_case(case)
+    target_root = test_root / "project-1"
+    target_root.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (target_root / ".legacy-migrations").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(TestAssetConflictError, match="must not be a symlink"):
+        migrate_legacy_project_assets(test_root, "project-1")
+    assert not list(outside.rglob("*.sha256"))
+    assert (test_root / "cases" / "symlink-marker.json").is_file()
+
+
+def test_legacy_migration_marker_file_symlink_is_rejected(tmp_path):
+    from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
+    from api_discovery.test_assets.repository import TestAssetConflictError, migrate_legacy_project_assets
+
+    test_root = tmp_path / "test-assets"
+    legacy = JsonTestAssetRepository(test_root)
+    now = datetime.now(timezone.utc)
+    case = TestCase(
+        case_id="symlink-marker-file", project_id="project-1", scenario_id="scenario-1",
+        name="Legacy", objective="Do not follow marker symlinks",
+        steps=(TestStep(step_id="step-1", kind="custom", name="Check", order=1),),
+        assertions=(TestAssertion(assertion_id="assert-1", actual="status", operator="exists"),),
+        created_at=now, updated_at=now,
+    )
+    legacy.save_case(case)
+    marker_dir = test_root / "project-1" / ".legacy-migrations" / "cases"
+    marker_dir.mkdir(parents=True)
+    outside = tmp_path / "outside-marker"
+    outside.write_text("do-not-overwrite", encoding="ascii")
+    (marker_dir / "symlink-marker-file.sha256").symlink_to(outside)
+
+    with pytest.raises(TestAssetConflictError, match="must not be a symlink"):
+        migrate_legacy_project_assets(test_root, "project-1")
+    assert outside.read_text(encoding="ascii") == "do-not-overwrite"
