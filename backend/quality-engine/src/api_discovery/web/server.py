@@ -5,15 +5,26 @@ import mimetypes
 import os
 from pathlib import Path
 import re
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
+
 from api_discovery.projects import ProjectError, ProjectNotFoundError, ProjectRegistry
+from api_discovery.quality_assets import (
+    QualityAssetError,
+    QualityAssetNotFoundError,
+    QualityAssetService,
+)
 
 STATIC = Path(__file__).with_name("static")
 ID_PATTERN = re.compile(r"^[0-9a-f-]{36}$")
 
-def create_handler(registry):
+
+def create_handler(registry, quality_assets=None):
+    assets = quality_assets or QualityAssetService(
+        registry, Path(os.environ.get("QE_QUALITY_ASSET_ROOT", registry.database.parent / "quality-assets"))
+    )
+
     class Handler(BaseHTTPRequestHandler):
-        server_version = "QEWorkspace/1.0"
+        server_version = "QEWorkspace/2.0"
 
         def send_json(self, status, payload):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -42,9 +53,55 @@ def create_handler(registry):
                 raise ProjectError("Request body must be a JSON object")
             return value
 
+        def handle_quality_assets(self, method):
+            parsed = urlparse(self.path)
+            parts = [unquote(item) for item in parsed.path.strip("/").split("/")]
+            if len(parts) < 4 or parts[:2] != ["api", "projects"] or parts[2] == "" or parts[3] != "quality-assets":
+                return False
+            project_id = parts[2]
+            if not ID_PATTERN.fullmatch(project_id):
+                self.error(404, "not_found", "Project was not found")
+                return True
+            tail = parts[4:]
+            try:
+                if method == "POST" and tail == ["discover"]:
+                    self.send_json(201, {"snapshot": assets.discover(project_id)})
+                elif method == "GET" and tail == ["summary"]:
+                    self.send_json(200, assets.summary(project_id))
+                elif method == "GET" and tail == ["snapshots"]:
+                    self.send_json(200, assets.snapshots(project_id))
+                elif method == "GET" and tail == ["relationships"]:
+                    self.send_json(200, assets.relationships(project_id))
+                elif method == "GET" and len(tail) == 1 and tail[0] in {"apis", "schemas"}:
+                    query = parse_qs(parsed.query).get("q", [""])[0]
+                    self.send_json(200, assets.list_assets(project_id, tail[0], query))
+                elif method == "GET" and len(tail) == 2 and tail[0] in {"apis", "schemas"}:
+                    self.send_json(200, assets.get_asset(project_id, tail[0], tail[1]))
+                elif method == "POST" and tail == ["diffs"]:
+                    data = self.read_body()
+                    base = str(data.get("base_snapshot_id", "")).strip()
+                    head = str(data.get("head_snapshot_id", "")).strip()
+                    if not base or not head:
+                        raise QualityAssetError("base_snapshot_id and head_snapshot_id are required")
+                    self.send_json(201, assets.compare(project_id, base, head))
+                elif method == "GET" and len(tail) == 2 and tail[0] == "diffs":
+                    self.send_json(200, assets.get_diff(project_id, tail[1]))
+                else:
+                    self.error(404, "not_found", "Resource was not found")
+                return True
+            except QualityAssetNotFoundError as exc:
+                self.error(404, "asset_not_found", str(exc))
+            except (QualityAssetError, ProjectNotFoundError) as exc:
+                self.error(400, "invalid_request", str(exc))
+            except Exception:
+                self.error(500, "internal_error", "The quality asset request could not be completed")
+            return True
+
         def do_GET(self):
             path = urlparse(self.path).path
             try:
+                if self.handle_quality_assets("GET"):
+                    return
                 if path == "/api/health":
                     self.send_json(200, {"status": "ok"})
                     return
@@ -80,6 +137,8 @@ def create_handler(registry):
                 self.error(500, "internal_error", "The server could not complete the request")
 
         def do_POST(self):
+            if self.handle_quality_assets("POST"):
+                return
             if urlparse(self.path).path != "/api/projects":
                 self.error(404, "not_found", "Resource was not found")
                 return
@@ -111,16 +170,21 @@ def create_handler(registry):
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'")
             self.end_headers()
             self.wfile.write(body)
+
     return Handler
+
 
 def main():
     roots = tuple(Path(p).expanduser() for p in os.environ.get("QE_ALLOWED_PROJECT_ROOTS", "").split(os.pathsep) if p.strip())
     if not roots:
         raise SystemExit("Set QE_ALLOWED_PROJECT_ROOTS to trusted absolute project directories.")
-    registry = ProjectRegistry(os.environ.get("QE_PROJECT_DATABASE", ".workspace/platform/projects.sqlite3"), roots)
+    database = os.environ.get("QE_PROJECT_DATABASE", ".workspace/platform/projects.sqlite3")
+    registry = ProjectRegistry(database, roots)
+    asset_root = os.environ.get("QE_QUALITY_ASSET_ROOT", str(Path(database).expanduser().parent / "quality-assets"))
+    quality_assets = QualityAssetService(registry, asset_root)
     host = os.environ.get("QE_HOST", "127.0.0.1")
     port = int(os.environ.get("QE_PORT", "8765"))
-    server = ThreadingHTTPServer((host, port), create_handler(registry))
+    server = ThreadingHTTPServer((host, port), create_handler(registry, quality_assets))
     print("Quality Engineering Workspace: http://{}:{}".format(host, port))
     try:
         server.serve_forever()
@@ -128,6 +192,7 @@ def main():
         pass
     finally:
         server.server_close()
+
 
 if __name__ == "__main__":
     main()
