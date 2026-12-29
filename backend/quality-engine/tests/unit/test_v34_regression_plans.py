@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from api_discovery.test_assets.models import TestCase
+from api_discovery.test_assets.models import TestAssertion, TestCase, TestStep
 from api_discovery.test_assets.repository import JsonTestAssetRepository
 from api_discovery.test_assets.regression_plans import (
     JsonRegressionPlanRepository, RegressionPlan, RegressionPlanError, RegressionPlanService,
@@ -33,7 +33,7 @@ def _case(status="approved", updated_at=None):
     now = updated_at or datetime.now(timezone.utc)
     return TestCase(
         case_id="case-1", project_id="p1", scenario_id="scenario-1",
-        name="Smoke", objective="Verify API", steps=(), status=status,
+        name="Smoke", objective="Verify API",\n        steps=(TestStep(step_id="step-1", kind="custom", name="Check response", order=1),),\n        assertions=(TestAssertion(assertion_id="assert-1", actual="response.status", operator="exists"),),\n        status=status,
         created_at=now, updated_at=now,
     )
 
