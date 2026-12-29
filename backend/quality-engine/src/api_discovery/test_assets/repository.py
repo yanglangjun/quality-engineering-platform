@@ -43,7 +43,7 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
                 ) != source.stem:
                     continue
                 validate_asset_id(source.stem)
-            except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
                 continue
             target_root.mkdir(parents=True, exist_ok=True)
             if target_root.is_symlink() or target_dir.is_symlink():
