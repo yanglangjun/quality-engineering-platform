@@ -373,6 +373,8 @@ class VerificationResultReconciliationService:
             execution_id=run.execution_id, report_id=report.report_id if report else None,
             diagnostics=tuple(d[:MAX_DIAGNOSTIC_CHARS] for d in diagnostics),
             updated_at=finished,
+            plan_id=run.plan_id, diff_id=run.diff_id,
+            attempt_number=run.attempt_number, triggered_by=run.triggered_by,
         )
         self._records.save_run(terminal, expected_updated_at=run.updated_at)
         return terminal
