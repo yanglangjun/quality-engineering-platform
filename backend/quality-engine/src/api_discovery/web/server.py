@@ -11,7 +11,7 @@ from api_discovery.ai_analysis import AnalysisError, AnalysisNotFoundError, Risk
 from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
 )
-from api_discovery.test_assets import TestAssetConflictError, TestAssetNotFoundError, TestAssetService, TestAssetServiceError
+from api_discovery.test_assets import (TestAssetConflictError, TestAssetNotFoundError, TestAssetService, TestAssetServiceError, RegressionSelectionError, RegressionSelectionService)
 from api_discovery.quality_assets import (
     QualityAssetError,
     QualityAssetNotFoundError,
@@ -28,10 +28,9 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     )
     analysis_root = Path(os.environ.get("QE_AI_ANALYSIS_ROOT", registry.database.parent / "ai-analyses"))
     analyses = risk_analysis or RiskAnalysisService(registry, assets.storage_root, analysis_root)
-    test_assets = TestAssetService(
-        registry, Path(os.environ.get("QE_TEST_ASSET_ROOT", registry.database.parent / "test-assets")),
-        analysis_root
-    )
+    test_asset_root = Path(os.environ.get("QE_TEST_ASSET_ROOT", registry.database.parent / "test-assets"))
+    test_assets = TestAssetService(registry, test_asset_root, analysis_root)
+    regression = RegressionSelectionService(registry, assets.storage_root, test_asset_root, analysis_root)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "QEWorkspace/2.0"
@@ -161,7 +160,13 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 return True
             tail = parts[5:]
             try:
-                if method == "GET" and not tail:
+                if method == "POST" and tail == ["regression-selection"]:
+                    data = self.read_body()
+                    selected = data.get("selected_case_ids", [])
+                    if not isinstance(selected, list):
+                        raise RegressionSelectionError("selected_case_ids must be an array")
+                    self.send_json(200, regression.build(project_id, str(data.get("diff_id", "")), selected))
+                elif method == "GET" and not tail:
                     self.send_json(200, test_assets.list(project_id))
                 elif method == "GET" and len(tail) == 2 and tail[0] in {"scenarios", "cases"}:
                     self.send_json(200, {"asset": test_assets.get(project_id, tail[0], tail[1])})
@@ -180,7 +185,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 self.error(404, "test_asset_not_found", str(exc))
             except TestAssetConflictError as exc:
                 self.error(409, "test_asset_conflict", str(exc))
-            except TestAssetServiceError as exc:
+            except (TestAssetServiceError, RegressionSelectionError) as exc:
                 self.error(400, "invalid_test_asset_request", str(exc))
             except Exception:
                 self.error(500, "internal_error", "The test asset request could not be completed")
