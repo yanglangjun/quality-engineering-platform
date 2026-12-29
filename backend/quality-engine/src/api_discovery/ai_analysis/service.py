@@ -98,7 +98,11 @@ class OpenAICompatibleProvider:
         self.base_url = env.get("QE_AI_BASE_URL", "").strip().rstrip("/")
         self.api_key = env.get("QE_AI_API_KEY", "").strip()
         self.model = env.get("QE_AI_MODEL", "").strip()
-        self.timeout = min(max(int(env.get("QE_AI_TIMEOUT_SECONDS", "60")), 5), 180)
+        try:
+            configured_timeout = int(env.get("QE_AI_TIMEOUT_SECONDS", "60"))
+        except (TypeError, ValueError):
+            configured_timeout = 60
+        self.timeout = min(max(configured_timeout, 5), 180)
 
     @property
     def available(self) -> bool:
