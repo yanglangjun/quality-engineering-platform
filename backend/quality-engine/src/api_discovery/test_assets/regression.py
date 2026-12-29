@@ -20,10 +20,14 @@ class RegressionSelectionService:
         self.test_root = test_root
         self.analyses = JsonAnalysisRepository(analysis_root)
 
-    def build(self, project_id: str, diff_id: str, selected_case_ids=()):
+    def build(self, project_id: str, diff_id: str, selected_case_ids=None):
         self.projects.get(project_id)
         if not isinstance(diff_id, str) or len(diff_id) != 64 or any(c not in "0123456789abcdef" for c in diff_id):
             raise RegressionSelectionError("Invalid diff identifier")
+        if selected_case_ids is None:
+            selected_case_ids = []
+        if not isinstance(selected_case_ids, list) or any(not isinstance(value, str) for value in selected_case_ids):
+            raise RegressionSelectionError("selected_case_ids must be an array of strings")
         quality = JsonQualityAssetRepository(self.quality_root / project_id)
         try:
             diff = quality.load_diff(diff_id)
@@ -37,26 +41,40 @@ class RegressionSelectionService:
         changed_keys = {item.asset_key for item in diff.changes}
         impacted_keys = {item.asset_key for item in diff.impacts}
         changed_api_keys = {key for key in changed_keys if key.startswith("api:")}
-        schema_names = set()
-        for key in changed_keys | impacted_keys:
-            if key.startswith("schema:"):
-                schema_names.add(key.split(":", 2)[-1])
-            elif key.startswith(("field:", "effective-field:")):
-                parts = key.split(":")
-                if len(parts) >= 4:
-                    schema_names.add(parts[2])
-            elif key.startswith("effective:"):
-                schema_names.add(key.split(":", 2)[-1])
+        impacted_api_keys = {key for key in impacted_keys if key.startswith("api:")}
 
-        api_refs = set()
-        for snapshot in (base, head):
-            for api in snapshot.apis:
-                methods = ",".join(sorted(api.endpoint.http_methods))
-                key = f"api:{project_id}:{methods}:{normalize_api_path(api.endpoint.path)}"
-                if key in changed_api_keys or key in impacted_keys:
-                    api_refs.add(api.api_id)
-        schema_refs = schema_names
-        changed_refs = api_refs | schema_refs
+        def schema_names(keys):
+            names = set()
+            for key in keys:
+                if key.startswith("schema:"):
+                    names.add(key.split(":", 2)[-1])
+                elif key.startswith(("field:", "effective-field:")):
+                    parts = key.split(":")
+                    if len(parts) >= 4:
+                        names.add(parts[2])
+                elif key.startswith("effective:"):
+                    names.add(key.split(":", 2)[-1])
+            return names
+
+        direct_schema_refs = schema_names(changed_keys)
+        impacted_schema_refs = schema_names(impacted_keys) - direct_schema_refs
+
+        def resolve_api_refs(keys):
+            refs = set()
+            for snapshot in (base, head):
+                for api in snapshot.apis:
+                    methods = ",".join(sorted(api.endpoint.http_methods))
+                    key = f"api:{project_id}:{methods}:{normalize_api_path(api.endpoint.path)}"
+                    if key in keys:
+                        refs.add(api.api_id)
+            return refs
+
+        direct_api_refs = resolve_api_refs(changed_api_keys)
+        impacted_api_refs = resolve_api_refs(impacted_api_keys) - direct_api_refs
+        direct_refs = direct_api_refs | direct_schema_refs
+        all_api_refs = direct_api_refs | impacted_api_refs
+        all_schema_refs = direct_schema_refs | impacted_schema_refs
+        all_refs = all_api_refs | all_schema_refs
 
         risks = []
         for record in self.analyses.list(project_id):
@@ -75,8 +93,12 @@ class RegressionSelectionService:
         candidates, covered_approved = [], set()
         for case in cases:
             scenario = scenario_by_id.get(case.scenario_id)
-            matched_api = sorted(set(case.api_refs) & api_refs)
-            matched_schema = sorted(set(case.schema_refs) & schema_refs)
+            matched_api = sorted(set(case.api_refs) & all_api_refs)
+            matched_schema = sorted(set(case.schema_refs) & all_schema_refs)
+            direct_case_api = sorted(set(case.api_refs) & direct_api_refs)
+            direct_case_schema = sorted(set(case.schema_refs) & direct_schema_refs)
+            impacted_case_api = sorted(set(case.api_refs) & impacted_api_refs)
+            impacted_case_schema = sorted(set(case.schema_refs) & impacted_schema_refs)
             affected_risk_ids = {
                 value
                 for ref in matched_api + matched_schema
@@ -87,19 +109,23 @@ class RegressionSelectionService:
             if not (matched_api or matched_schema or matched_risks):
                 continue
             reasons = []
-            if matched_api:
-                reasons.append("关联变更 API")
-            if matched_schema:
-                reasons.append("关联变更 Schema/字段")
+            if direct_case_api:
+                reasons.append("关联直接变更 API")
+            if direct_case_schema:
+                reasons.append("关联直接变更 Schema/字段")
+            if impacted_case_api or impacted_case_schema:
+                reasons.append("关联间接影响资产")
             if matched_risks:
                 reasons.append("关联当前 Diff 风险")
             if case.status == "approved":
-                covered_approved.update(matched_api + matched_schema)
+                covered_approved.update(direct_case_api + direct_case_schema)
             candidates.append({
                 "case_id": case.case_id, "scenario_id": case.scenario_id,
                 "scenario_name": scenario.name if scenario else None,
                 "name": case.name, "status": case.status, "priority": case.priority,
                 "matched_api_refs": matched_api, "matched_schema_refs": matched_schema,
+                "direct_api_refs": direct_case_api, "direct_schema_refs": direct_case_schema,
+                "impacted_api_refs": impacted_case_api, "impacted_schema_refs": impacted_case_schema,
                 "matched_risk_refs": matched_risks, "reasons": reasons,
                 "recommended": case.status == "approved",
                 "selected": case.case_id in selected_case_ids,
@@ -114,7 +140,7 @@ class RegressionSelectionService:
             raise RegressionSelectionError("Selected case IDs must belong to the returned candidate set")
 
         gaps = [{
-            "target_type": "api" if ref in api_refs else "schema",
+            "target_type": "api" if ref in direct_api_refs else "schema",
             "target_ref": ref,
             "reason": "没有已批准的测试用例覆盖该变更资产",
         } for ref in sorted(changed_refs - covered_approved)]
@@ -122,7 +148,8 @@ class RegressionSelectionService:
             "project_id": project_id, "diff_id": diff_id,
             "base_snapshot_id": diff.base_snapshot_id, "head_snapshot_id": diff.head_snapshot_id,
             "base_revision": base.revision.revision, "head_revision": head.revision.revision,
-            "changed_assets": {"api_refs": sorted(api_refs), "schema_refs": sorted(schema_refs)},
+            "changed_assets": {"api_refs": sorted(direct_api_refs), "schema_refs": sorted(direct_schema_refs)},
+            "impacted_assets": {"api_refs": sorted(impacted_api_refs), "schema_refs": sorted(impacted_schema_refs)},
             "impacted_asset_keys": sorted(impacted_keys),
             "candidates": candidates, "coverage_gaps": gaps,
             "selection": {"status": "human_review_required",
