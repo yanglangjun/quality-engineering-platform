@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import uuid
 
-from api_discovery.versioning.fingerprint import to_primitive
+from api_discovery.versioning.fingerprint import normalize_api_path, to_primitive
 from api_discovery.versioning.json_repository import JsonQualityAssetRepository
 
 
@@ -213,21 +213,28 @@ class RiskAnalysisService:
 
         refs: dict[str, dict[str, Any]] = {}
         evidence: dict[str, dict[str, Any]] = {}
+        selected_keys = {item.asset_key for item in diff.changes}
+        selected_keys.update(item.asset_key for item in diff.impacts)
         for snapshot in (base, head):
             for api in snapshot.apis:
-                ref = api.api_id
-                refs[ref] = {"type": "api", "path": api.endpoint.path, "methods": list(api.endpoint.http_methods),
-                             "operation": api.operation.name, "controller": api.operation.controller}
-                for item in api.evidence:
-                    evidence[_evidence_ref(item)] = to_primitive(item)
+                methods = ",".join(sorted(api.endpoint.http_methods))
+                change_key = f"api:{project_id}:{methods}:{normalize_api_path(api.endpoint.path)}"
+                if change_key not in selected_keys:
+                    continue
+                refs[api.api_id] = {"type": "api", "path": api.endpoint.path,
+                                    "methods": list(api.endpoint.http_methods),
+                                    "operation": api.operation.name, "controller": api.operation.controller}
             for schema in snapshot.schemas:
+                schema_key = f"schema:{project_id}:{schema.name}"
+                selected_fields = {key.rsplit(":", 1)[-1] for key in selected_keys
+                                   if key.startswith(f"field:{project_id}:{schema.name}:")}
+                if schema_key not in selected_keys and not selected_fields:
+                    continue
                 refs[schema.name] = {"type": "schema", "name": schema.name,
                                      "fields": [field.name for field in schema.fields]}
-                for item in schema.evidence:
-                    evidence[item.evidence_id] = to_primitive(item)
-                for field in schema.fields:
-                    for item in field.evidence:
-                        evidence[item.evidence_id] = to_primitive(item)
+        for change in diff.changes:
+            for item in (*change.before_evidence, *change.after_evidence):
+                evidence[_evidence_ref(item)] = to_primitive(item)
         changes = []
         valid_change_ids = set()
         for change in diff.changes:
