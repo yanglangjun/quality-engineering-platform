@@ -527,3 +527,27 @@ def test_expected_fingerprints_must_match_selected_case_ids(tmp_path):
     assert records.list_runs("project-1") == ()
     assert executor.request is None
 
+def test_matching_plan_fingerprint_allows_dispatch(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, _ = _service(tmp_path, executor)
+    case = _case(assets)
+    expected = {
+        case.case_id: {
+            "updated_at": case.updated_at.isoformat(),
+            "sha256": _case_fingerprint(case),
+        }
+    }
+
+    result = service.dispatch(
+        run_id="run-current-plan", project_id="project-1", revision="abc123",
+        case_ids=("case-1",), policy=_policy(),
+        plan_id="plan-1", diff_id="diff-1", attempt_number=1,
+        triggered_by="release-owner", expected_case_fingerprints=expected,
+    )
+
+    assert result.run.status == "running"
+    assert result.run.plan_id == "plan-1"
+    assert result.run.attempt_number == 1
+    assert executor.request is not None
+    assert records.load_run("run-current-plan").diff_id == "diff-1"
+
