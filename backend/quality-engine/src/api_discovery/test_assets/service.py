@@ -7,7 +7,7 @@ from typing import Any
 
 from api_discovery.ai_analysis import AnalysisNotFoundError, JsonAnalysisRepository
 from .models import TestAssertion, TestCase, TestScenario, TestStep
-from .repository import JsonTestAssetRepository, TestAssetConflictError, TestAssetNotFoundError
+from .repository import (JsonTestAssetRepository, TestAssetConflictError, TestAssetNotFoundError, migrate_legacy_project_assets)
 
 
 class TestAssetServiceError(ValueError):
@@ -44,13 +44,18 @@ class TestAssetService:
 
     def __init__(self, projects, storage_root: Path | str, analysis_root: Path | str):
         self.projects = projects
-        self.repository = JsonTestAssetRepository(storage_root)
+        self.storage_root = Path(storage_root)
         self.analyses = JsonAnalysisRepository(analysis_root)
+
+    def _repository(self, project_id: str) -> JsonTestAssetRepository:
+        migrate_legacy_project_assets(self.storage_root, project_id)
+        return JsonTestAssetRepository(self.storage_root / project_id)
 
     def list(self, project_id: str) -> dict[str, Any]:
         self.projects.get(project_id)
-        scenarios = self.repository.list_scenarios(project_id)
-        cases = self.repository.list_cases(project_id)
+        repository = self._repository(project_id)
+        scenarios = repository.list_scenarios(project_id)
+        cases = repository.list_cases(project_id)
         return {"scenarios": [_json_asset(item) for item in scenarios],
                 "cases": [_json_asset(item) for item in cases],
                 "total": len(scenarios) + len(cases)}
@@ -59,8 +64,9 @@ class TestAssetService:
         self.projects.get(project_id)
         if kind not in {"scenarios", "cases"}:
             raise TestAssetNotFoundError("Test asset was not found")
+        repository = self._repository(project_id)
         try:
-            item = self.repository.load_scenario(asset_id) if kind == "scenarios" else self.repository.load_case(asset_id)
+            item = repository.load_scenario(asset_id) if kind == "scenarios" else repository.load_case(asset_id)
         except TestAssetNotFoundError as exc:
             raise TestAssetNotFoundError("Test asset was not found") from exc
         if item.project_id != project_id:
@@ -94,15 +100,16 @@ class TestAssetService:
         )
         # Deterministic IDs make retries safe and allow a retry to repair a partial conversion.
         try:
-            persisted_scenario = self.repository.load_scenario(scenario_id)
+            repository = self._repository(project_id)
+            persisted_scenario = repository.load_scenario(scenario_id)
             if (persisted_scenario.source_analysis_id, persisted_scenario.source_proposal_id) != (analysis_id, proposal_id):
                 raise TestAssetConflictError("deterministic scenario ID belongs to another source")
         except TestAssetNotFoundError:
             try:
-                self.repository.save_scenario(scenario)
+                repository.save_scenario(scenario)
                 persisted_scenario = scenario
             except TestAssetConflictError:
-                persisted_scenario = self.repository.load_scenario(scenario_id)
+                persisted_scenario = repository.load_scenario(scenario_id)
                 if (persisted_scenario.source_analysis_id, persisted_scenario.source_proposal_id) != (analysis_id, proposal_id):
                     raise
         steps = tuple(TestStep(
@@ -123,15 +130,16 @@ class TestAssetService:
             created_at=now, updated_at=now, **source
         )
         try:
-            persisted_case = self.repository.load_case(case_id)
+            repository = self._repository(project_id)
+            persisted_case = repository.load_case(case_id)
             if (persisted_case.source_analysis_id, persisted_case.source_proposal_id) != (analysis_id, proposal_id):
                 raise TestAssetConflictError("deterministic case ID belongs to another source")
         except TestAssetNotFoundError:
             try:
-                self.repository.save_case(case)
+                repository.save_case(case)
                 persisted_case = case
             except TestAssetConflictError:
-                persisted_case = self.repository.load_case(case_id)
+                persisted_case = repository.load_case(case_id)
                 if (persisted_case.source_analysis_id, persisted_case.source_proposal_id) != (analysis_id, proposal_id):
                     raise
         return {"scenario": _json_asset(persisted_scenario), "case": _json_asset(persisted_case),
@@ -148,7 +156,8 @@ class TestAssetService:
             raise TestAssetServiceError("expected_updated_at is required")
         try:
             expected = datetime.fromisoformat(expected_updated_at)
-            item = self.repository.load_scenario(asset_id) if kind == "scenarios" else self.repository.load_case(asset_id)
+            repository = self._repository(project_id)
+            item = repository.load_scenario(asset_id) if kind == "scenarios" else repository.load_case(asset_id)
         except (ValueError, TestAssetNotFoundError) as exc:
             raise TestAssetNotFoundError("Test asset was not found or timestamp is invalid") from exc
         if item.project_id != project_id:
@@ -161,7 +170,7 @@ class TestAssetService:
             updated_at = item.updated_at + timedelta(microseconds=1)
         updated = replace(item, status=status, updated_at=updated_at)
         if kind == "scenarios":
-            self.repository.save_scenario(updated, expected_updated_at=expected)
+            repository.save_scenario(updated, expected_updated_at=expected)
         else:
-            self.repository.save_case(updated, expected_updated_at=expected)
+            repository.save_case(updated, expected_updated_at=expected)
         return _json_asset(updated)
