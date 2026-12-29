@@ -454,7 +454,7 @@ def test_docker_executor_recovery_adapter_requires_record_and_confirms_absence(t
     )
     assert not adapter.verify_absent(run_id="run-owned", snapshot={"run_id": "run-owned"})
     adapter_process.removed.add("qe-owned-container")
-    assert adapter.verify_absent(run_id="run-owned", snapshot={})
+    assert adapter.verify_absent(run_id="run-owned", snapshot={"run_id": "run-owned"})
 
 
 def test_docker_executor_recovery_adapter_fails_closed_on_daemon_errors(tmp_path):

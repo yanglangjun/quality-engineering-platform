@@ -180,7 +180,7 @@ def test_local_process_recovery_adapter_fails_closed_for_active_or_missing_resou
         except ProcessLookupError:
             pass
         process.wait(timeout=3)
-    assert adapter.verify_absent(run_id="run-active", snapshot={})
+    assert adapter.verify_absent(run_id="run-active", snapshot={"run_id": "run-active"})
 
 
 def test_run_scoped_local_process_requires_resource_registry(tmp_path):
