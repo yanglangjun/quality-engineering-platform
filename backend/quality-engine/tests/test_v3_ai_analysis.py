@@ -96,3 +96,42 @@ def test_v31_provider_reports_missing_configuration_without_network_access():
     assert provider.available is False
     with pytest.raises(AnalysisError, match="not configured"):
         provider.generate({})
+
+
+def test_v31_proposal_review_is_explicit_and_one_way():
+    class Projects:
+        def get(self, project_id):
+            return {"id": project_id}
+
+    class Repository:
+        def __init__(self):
+            self.record = {
+                "analysis_id": "analysis-1",
+                "project_id": "project-1",
+                "proposals": [{
+                    "proposal_id": "proposal-1",
+                    "status": "pending_review",
+                    "review_history": [],
+                }],
+            }
+
+        def load(self, project_id, analysis_id):
+            assert project_id == "project-1"
+            assert analysis_id == "analysis-1"
+            return self.record
+
+        def save(self, project_id, record):
+            self.record = record
+
+    service = RiskAnalysisService.__new__(RiskAnalysisService)
+    service.projects = Projects()
+    service.repository = Repository()
+
+    approved = service.review("project-1", "analysis-1", "proposal-1", "approved", "Looks good")
+    proposal = approved["proposals"][0]
+    assert proposal["status"] == "approved"
+    assert proposal["review_history"][0]["reviewer"] == "local-user"
+    assert proposal["review_history"][0]["note"] == "Looks good"
+
+    with pytest.raises(AnalysisError, match="Only pending"):
+        service.review("project-1", "analysis-1", "proposal-1", "rejected")
