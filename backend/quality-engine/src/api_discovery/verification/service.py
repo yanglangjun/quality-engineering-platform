@@ -62,6 +62,7 @@ class VerificationRunService:
         cancel_event: Event | None = None,
         plan_id: str | None = None, diff_id: str | None = None,
         attempt_number: int | None = None, triggered_by: str | None = None,
+        expected_case_fingerprints: dict[str, dict[str, str]] | None = None,
     ) -> VerificationRunBundle:
         """Create, execute, reconcile, and return a complete persisted run."""
         dispatched: DispatchResult = self._dispatch.dispatch(
@@ -73,6 +74,7 @@ class VerificationRunService:
             cancel_event=cancel_event,
             plan_id=plan_id, diff_id=diff_id,
             attempt_number=attempt_number, triggered_by=triggered_by,
+            expected_case_fingerprints=expected_case_fingerprints,
         )
         if dispatched.run.status != "running":
             raise RuntimeError(
