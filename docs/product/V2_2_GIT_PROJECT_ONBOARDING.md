@@ -15,8 +15,8 @@
 2. The platform lists remote branches and identifies the remote default branch.
 3. User selects the branch to be used for quality analysis and subsequent tests. The default branch is preselected for convenience, but a selection is required.
 4. The platform clones only that branch into a managed directory beneath the first configured allowed root.
-5. The platform detects likely language/framework from repository manifests.
-6. User can confirm or correct the detected language/framework before the project record is saved.
+5. The platform detects likely language/framework from repository manifests. Values explicitly selected in the registration form override detection; otherwise detected values are stored.
+6. The project detail page exposes an Edit action so the user can correct detection or registration mistakes without re-registering.
 7. The project is bound to the selected test branch.
 
 The browser's primary registration workflow is Clone-based. The legacy local-path registration API remains for compatibility and internal bootstrap, not as the primary user-facing create flow.
