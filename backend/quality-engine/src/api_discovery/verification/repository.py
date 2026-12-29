@@ -54,10 +54,12 @@ class JsonVerificationRepository:
         for directory in _TYPES:
             setattr(self, directory.replace("-", "_"), self.root / directory)
 
-    def save_run(self, record: VerificationRun, *, expected_updated_at: datetime | None = None,
-                 _recovery_authorized: bool = False) -> Path:
+    def save_run(self, record: VerificationRun, *, expected_updated_at: datetime | None = None) -> Path:
+        return self._save("runs", record, expected_updated_at=expected_updated_at, mutable=True)
+
+    def _save_recovered_run(self, record: VerificationRun, *, expected_updated_at: datetime) -> Path:
         return self._save("runs", record, expected_updated_at=expected_updated_at,
-                          mutable=True, recovery_authorized=_recovery_authorized)
+                          mutable=True, recovery_authorized=True)
 
     def save_execution(self, record: ExecutionRecord) -> Path:
         self.load_run(record.run_id)
@@ -408,7 +410,7 @@ class JsonVerificationRepository:
                 recovery_event_id=recovery_event_id,
                 recovery_operation_id=recovery_operation_id,
             )
-            self.save_run(closed, expected_updated_at=run.updated_at, _recovery_authorized=True)
+            self._save_recovered_run(closed, expected_updated_at=run.updated_at)
             committed = dict(event, resulting_updated_at=closed.updated_at.isoformat(), status="committed")
             self._write_recovery_event(event_path, committed)
             return closed
