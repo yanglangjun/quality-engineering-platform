@@ -241,6 +241,15 @@ Provide a privileged operator-only action, e.g. revalidate_quarantined_task(task
 
 Stop accepting new task starts, stop workers from claiming queued tasks, and wait a bounded configured grace period. Workers that finish persist P5 terminal + task terminal. Workers still executing at deadline are not marked cancelled; process exits and the next owner performs the same orphan cleanup/recovery algorithm. Never release host owner lock while worker threads or child executors are still running; if forced termination is unavoidable, process exit releases the OS lock and startup recovery must quarantine any executor whose termination cannot be verified.
 
+### 8.6 Worker exception after P5 Run creation
+
+An exception from VerificationRunService.execute is not automatically a task failure. The worker inspects the frozen run_id and executor binding:
+- If no P5 Run was persisted and no executor was launched, mark task failed with a bounded diagnostic.
+- If a Run exists in queued/running, use the same cleanup + recovery-intent + P5 recovery protocol in §8.3; task becomes interrupted only after safe reconciliation.
+- If executor termination or Run/event consistency cannot be proven, mark needs_attention and quarantine.
+- If Run is naturally terminal, reconcile task completed from P5 state and evidence.
+- Never mark task failed while a linked P5 Run remains active or an executor may still be running.
+
 ## 9. HTTP API contract
 
 Use one consistent namespace:
