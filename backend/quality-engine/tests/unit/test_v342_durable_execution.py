@@ -378,3 +378,27 @@ def test_startup_rollback_worker_fatal_path_does_not_deadlock_lifecycle_lock(tmp
     assert service._owner_fd is None
     assert service._fatal is True
     assert service._threads == []
+
+
+
+def test_startup_rollback_reaper_start_failure_joins_outside_lock(tmp_path, monkeypatch):
+    real_start = threading.Thread.start
+
+    def fail_worker_and_reaper(thread):
+        if thread.name in {"qe-task-worker-2", "qe-task-worker-startup-reaper"}:
+            raise RuntimeError(f"simulated start failure: {thread.name}")
+        return real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_worker_and_reaper)
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification", worker_count=2,
+    )
+
+    with pytest.raises(RuntimeError, match="qe-task-worker-2"):
+        service.start()
+
+    assert service._owner_fd is None
+    assert service._threads == []
+    assert not any(thread.is_alive() for thread in service._threads)
