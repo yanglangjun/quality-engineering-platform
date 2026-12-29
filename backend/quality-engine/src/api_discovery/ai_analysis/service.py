@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -205,9 +206,13 @@ class RiskAnalysisService:
 
     def _context(self, project_id: str, diff_id: str) -> dict[str, Any]:
         self.projects.get(project_id)
+        if not isinstance(diff_id, str) or not re.fullmatch(r"[0-9a-f]{64}", diff_id):
+            raise AnalysisError("Invalid diff identifier")
         assets = JsonQualityAssetRepository(self.asset_root / project_id)
         try:
             diff = assets.load_diff(diff_id)
+            if not re.fullmatch(r"[0-9a-f]{64}", diff.base_snapshot_id) or not re.fullmatch(r"[0-9a-f]{64}", diff.head_snapshot_id):
+                raise AnalysisError("Diff contains an invalid snapshot identifier")
             base = assets.load_snapshot(diff.base_snapshot_id)
             head = assets.load_snapshot(diff.head_snapshot_id)
         except (FileNotFoundError, KeyError, ValueError) as exc:
