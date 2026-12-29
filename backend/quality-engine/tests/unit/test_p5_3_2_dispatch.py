@@ -402,3 +402,25 @@ def test_dispatch_rejects_preexisting_runner_symlink_before_execution(tmp_path):
     assert records.list_runs("project-1") == ()
     assert external.read_text() == "raise RuntimeError('must not be used')"
 
+
+
+def test_dispatch_rejects_partial_plan_linkage_before_workspace_setup(tmp_path):
+    executor = FakeExecutor()
+    service, assets, records, workspace = _service(tmp_path, executor)
+    _case(assets)
+
+    try:
+        service.dispatch(
+            run_id="run-partial-linkage", project_id="project-1", revision="abc123",
+            case_ids=("case-1",), policy=_policy(), diff_id="diff-1",
+        )
+    except ValueError as exc:
+        assert "must be provided together" in str(exc)
+    else:
+        raise AssertionError("expected incomplete plan linkage to be rejected")
+
+    workload_root = workspace / ".workspace" / "verification-workloads"
+    assert not workload_root.exists()
+    assert records.list_runs("project-1") == ()
+    assert records.list_artifacts("run-partial-linkage") == ()
+    assert executor.request is None
