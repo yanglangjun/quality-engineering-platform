@@ -402,3 +402,76 @@ def test_startup_rollback_reaper_start_failure_joins_outside_lock(tmp_path, monk
     assert service._owner_fd is None
     assert service._threads == []
     assert not any(thread.is_alive() for thread in service._threads)
+
+
+@pytest.mark.parametrize("lookup_error", [OSError("storage unavailable"), ValueError("corrupt run record")])
+def test_p5_run_lookup_failure_quarantines_instead_of_marking_failed(tmp_path, lookup_error):
+    class FailingRuns:
+        def execute(self, **kwargs):
+            raise RuntimeError("dispatch outcome unknown")
+
+    class UnreadableRecords:
+        def load_run(self, run_id):
+            raise lookup_error
+
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=FailingRuns(), verification_records=UnreadableRecords(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    snapshot = {
+        "run_id": "run-1", "project_id": "project-1", "plan_id": "plan-1",
+        "head_revision": "head", "selected_case_ids": ["case-1"],
+        "attempt_number": 1, "actor": "operator", "diff_id": "diff-1",
+        "case_fingerprints": {"case-1": {"sha256": "x"}},
+    }
+    digest = service.repository.save_snapshot("project-1", "plan-1", "task-1", snapshot)
+    queued = _task(snapshot_digest=digest)
+    service.repository.commit_task(queued)
+    claimed = replace(queued, status="claimed", worker_id="worker-1",
+                      lease_epoch=1, task_version=2)
+    service.repository.update_task(claimed, expected_version=1)
+
+    service._execute(claimed)
+
+    result = service.get_task("project-1", "plan-1", "task-1")
+    assert result.status == "needs_attention"
+    assert result.quarantine_reason
+    assert any("P5 Run state could not be verified" in item for item in result.diagnostics)
+
+
+def test_explicit_missing_p5_run_marks_pre_run_failure_failed(tmp_path):
+    from api_discovery.verification.repository import VerificationRecordNotFoundError
+
+    class FailingRuns:
+        def execute(self, **kwargs):
+            raise RuntimeError("failed before P5 Run creation")
+
+    class MissingRecords:
+        def load_run(self, run_id):
+            raise VerificationRecordNotFoundError("not found")
+
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=FailingRuns(), verification_records=MissingRecords(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    snapshot = {
+        "run_id": "run-1", "project_id": "project-1", "plan_id": "plan-1",
+        "head_revision": "head", "selected_case_ids": ["case-1"],
+        "attempt_number": 1, "actor": "operator", "diff_id": "diff-1",
+        "case_fingerprints": {"case-1": {"sha256": "x"}},
+    }
+    digest = service.repository.save_snapshot("project-1", "plan-1", "task-1", snapshot)
+    queued = _task(snapshot_digest=digest)
+    service.repository.commit_task(queued)
+    claimed = replace(queued, status="claimed", worker_id="worker-1",
+                      lease_epoch=1, task_version=2)
+    service.repository.update_task(claimed, expected_version=1)
+
+    service._execute(claimed)
+
+    result = service.get_task("project-1", "plan-1", "task-1")
+    assert result.status == "failed"
+    assert result.quarantine_reason is None
+    assert any("P5 Run was not found" in item for item in result.diagnostics)
