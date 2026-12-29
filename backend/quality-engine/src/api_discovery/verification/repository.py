@@ -54,8 +54,10 @@ class JsonVerificationRepository:
         for directory in _TYPES:
             setattr(self, directory.replace("-", "_"), self.root / directory)
 
-    def save_run(self, record: VerificationRun, *, expected_updated_at: datetime | None = None) -> Path:
-        return self._save("runs", record, expected_updated_at=expected_updated_at, mutable=True)
+    def save_run(self, record: VerificationRun, *, expected_updated_at: datetime | None = None,
+                 _recovery_authorized: bool = False) -> Path:
+        return self._save("runs", record, expected_updated_at=expected_updated_at,
+                          mutable=True, recovery_authorized=_recovery_authorized)
 
     def save_execution(self, record: ExecutionRecord) -> Path:
         self.load_run(record.run_id)
@@ -327,73 +329,129 @@ class JsonVerificationRepository:
     def recover_active_run(self, run_id: str, *, actor: str, reason: str,
                            expected_updated_at: datetime, recovery_event_id: str,
                            recovery_operation_id: str, task_id: str) -> VerificationRun:
-        """Close an active Run through the auditable recovery-only transition."""
+        """Close an active Run through a locked, auditable recovery-only transition."""
         from dataclasses import replace
         from datetime import timezone
-        if not all(isinstance(v, str) and v.strip() for v in
-                   (actor, reason, recovery_event_id, recovery_operation_id, task_id)):
-            raise ValueError("recovery actor, reason, IDs must be non-empty")
+
+        for value, name in ((run_id, "run_id"), (recovery_event_id, "recovery_event_id"),
+                            (recovery_operation_id, "recovery_operation_id"), (task_id, "task_id")):
+            if not isinstance(value, str) or not _ID.fullmatch(value) or value in {".", ".."}:
+                raise ValueError(f"{name} must be a safe identifier")
+        if not isinstance(actor, str) or not actor.strip() or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("recovery actor and reason must be non-empty")
         if len(reason) > 1000:
             raise ValueError("recovery reason is too long")
-        run = self.load_run(run_id)
-        event = {
-            "schema_version": 1, "event_id": recovery_event_id,
-            "run_id": run_id, "task_id": task_id,
-            "recovery_operation_id": recovery_operation_id,
-            "actor": actor, "reason": reason,
-            "prior_status": run.status, "new_status": "error",
-            "expected_updated_at": expected_updated_at.isoformat(),
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "status": "prepared",
-        }
-        event_path = self.root / "recovery-events" / (recovery_event_id + ".json")
-        event_path.parent.mkdir(parents=True, exist_ok=True)
-        if event_path.is_symlink():
-            raise ValueError("recovery event path must not be a symlink")
-        if event_path.exists():
-            existing = json.loads(event_path.read_text(encoding="utf-8"))
-            if existing.get("run_id") != run_id or existing.get("recovery_operation_id") != recovery_operation_id:
-                raise VerificationRecordConflictError("recovery event ID belongs to another operation")
+        if not isinstance(expected_updated_at, datetime) or expected_updated_at.tzinfo is None:
+            raise ValueError("expected_updated_at must be timezone-aware")
+
+        lock_dir = self.root / ".recovery-locks"
+        if lock_dir.is_symlink():
+            raise ValueError("recovery lock directory must not be a symlink")
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        if lock_dir.is_symlink():
+            raise ValueError("recovery lock directory must not be a symlink")
+        with self._lock(lock_dir / f"{run_id}.lock"):
+            run = self.load_run(run_id)
             if run.recovery_event_id == recovery_event_id and run.recovery_operation_id == recovery_operation_id:
-                if existing.get("status") != "committed":
-                    existing["status"] = "committed"
-                    self._write_recovery_event(event_path, existing)
+                event = self.load_recovery_event(recovery_event_id)
+                self._validate_recovery_event(
+                    event, run_id=run_id, task_id=task_id,
+                    recovery_operation_id=recovery_operation_id, actor=actor,
+                    reason=reason, expected_updated_at=expected_updated_at,
+                )
+                if event["status"] == "prepared":
+                    committed = dict(event, resulting_updated_at=run.updated_at.isoformat(), status="committed")
+                    self._write_recovery_event(self._recovery_event_path(recovery_event_id), committed)
+                elif event["status"] != "committed":
+                    raise VerificationRecordConflictError("recovery event has an unsupported state")
                 return run
+
             if run.status not in {"queued", "running"}:
-                raise VerificationRecordConflictError("prepared recovery event conflicts with terminal Run")
-        else:
-            self._write_recovery_event(event_path, event)
+                raise VerificationRecordConflictError("only queued or running Runs may be recovery-closed")
+            if run.updated_at != expected_updated_at:
+                raise VerificationRecordConflictError("Run updated_at does not match recovery expectation")
+            if run.recovery_event_id is not None or run.recovery_operation_id is not None:
+                raise VerificationRecordConflictError("Run already contains recovery markers")
 
-        if run.status not in {"queued", "running"}:
-            raise VerificationRecordConflictError("only queued or running Runs may be recovery-closed")
-        if run.updated_at != expected_updated_at:
-            raise VerificationRecordConflictError("Run updated_at does not match recovery expectation")
-        now = datetime.now(timezone.utc)
-        closed = replace(
-            run, status="error", finished_at=now, updated_at=now,
-            diagnostics=run.diagnostics + (f"Recovered by {actor}: {reason}",),
-            recovery_event_id=recovery_event_id,
-            recovery_operation_id=recovery_operation_id,
-        )
-        self.save_run(closed, expected_updated_at=run.updated_at)
-        committed = dict(event, resulting_updated_at=closed.updated_at.isoformat(), status="committed")
-        self._write_recovery_event(event_path, committed)
-        return closed
+            event_path = self._recovery_event_path(recovery_event_id)
+            event_path.parent.mkdir(parents=True, exist_ok=True)
+            if event_path.parent.is_symlink() or event_path.is_symlink():
+                raise ValueError("recovery event path must not contain symlinks")
+            event = {
+                "schema_version": 1, "event_id": recovery_event_id,
+                "run_id": run_id, "task_id": task_id,
+                "recovery_operation_id": recovery_operation_id,
+                "actor": actor, "reason": reason,
+                "prior_status": run.status, "new_status": "error",
+                "expected_updated_at": expected_updated_at.isoformat(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "status": "prepared",
+            }
+            if event_path.exists():
+                existing = json.loads(event_path.read_text(encoding="utf-8"))
+                self._validate_recovery_event(
+                    existing, run_id=run_id, task_id=task_id,
+                    recovery_operation_id=recovery_operation_id, actor=actor,
+                    reason=reason, expected_updated_at=expected_updated_at,
+                    prior_status=run.status,
+                )
+                if existing.get("status") != "prepared":
+                    raise VerificationRecordConflictError("recovery event already exists in a non-retryable state")
+                event = existing
+            else:
+                self._write_recovery_event(event_path, event)
 
-    def load_recovery_event(self, recovery_event_id: str) -> dict:
+            now = datetime.now(timezone.utc)
+            closed = replace(
+                run, status="error", finished_at=now, updated_at=now,
+                diagnostics=run.diagnostics + (f"Recovered by {actor}: {reason}",),
+                recovery_event_id=recovery_event_id,
+                recovery_operation_id=recovery_operation_id,
+            )
+            self.save_run(closed, expected_updated_at=run.updated_at, _recovery_authorized=True)
+            committed = dict(event, resulting_updated_at=closed.updated_at.isoformat(), status="committed")
+            self._write_recovery_event(event_path, committed)
+            return closed
+
+    def _recovery_event_path(self, recovery_event_id: str) -> Path:
         if (not isinstance(recovery_event_id, str) or not _ID.fullmatch(recovery_event_id)
                 or recovery_event_id in {".", ".."}):
             raise ValueError("invalid recovery event ID")
-        path = self.root / "recovery-events" / (recovery_event_id + ".json")
+        directory = self.root / "recovery-events"
+        if directory.is_symlink():
+            raise ValueError("recovery event directory must not be a symlink")
+        return directory / f"{recovery_event_id}.json"
+
+    @staticmethod
+    def _validate_recovery_event(event: dict, *, run_id: str, task_id: str,
+                                 recovery_operation_id: str, actor: str, reason: str,
+                                 expected_updated_at: datetime, prior_status: str | None = None) -> None:
+        expected = {
+            "schema_version": 1, "run_id": run_id, "task_id": task_id,
+            "recovery_operation_id": recovery_operation_id, "actor": actor,
+            "reason": reason, "new_status": "error",
+            "expected_updated_at": expected_updated_at.isoformat(),
+        }
+        if prior_status is not None:
+            expected["prior_status"] = prior_status
+        if any(event.get(key) != value for key, value in expected.items()):
+            raise VerificationRecordConflictError("recovery event does not match the requested operation")
+        if event.get("status") not in {"prepared", "committed"}:
+            raise VerificationRecordConflictError("recovery event state is invalid")
+
+    def load_recovery_event(self, recovery_event_id: str) -> dict:
+        path = self._recovery_event_path(recovery_event_id)
         if path.is_symlink() or not path.is_file():
             raise VerificationRecordNotFoundError("recovery event was not found")
         value = json.loads(path.read_text(encoding="utf-8"))
-        if value.get("event_id") != recovery_event_id:
+        if not isinstance(value, dict) or value.get("event_id") != recovery_event_id:
             raise ValueError("recovery event identity mismatch")
         return value
 
     @staticmethod
     def _write_recovery_event(path: Path, value: dict) -> None:
+        if path.parent.is_symlink() or path.is_symlink():
+            raise ValueError("recovery event path must not contain symlinks")
         fd, temporary = tempfile.mkstemp(prefix=".recovery-", suffix=".tmp", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -402,6 +460,12 @@ class JsonVerificationRepository:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
+            if os.name != "nt":
+                dir_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
         except Exception:
             try:
                 os.unlink(temporary)
@@ -488,12 +552,17 @@ class JsonVerificationRepository:
                     fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
 
-    def _save(self, collection: str, record, *, expected_updated_at=None, mutable=False) -> Path:
+    def _save(self, collection: str, record, *, expected_updated_at=None, mutable=False,
+              recovery_authorized: bool = False) -> Path:
         record_type, id_field = _TYPES[collection]
         if not isinstance(record, record_type):
             raise TypeError(f"{collection} requires {record_type.__name__}")
         record_id = getattr(record, id_field)
         path = self._path(collection, record_id)
+        if collection == "runs" and not recovery_authorized and (
+            record.recovery_event_id is not None or record.recovery_operation_id is not None
+        ):
+            raise VerificationRecordConflictError("recovery markers may only be written by recover_active_run")
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock(path):
             if path.exists():
@@ -524,6 +593,10 @@ class JsonVerificationRepository:
                     or current.diff_id != record.diff_id
                     or current.attempt_number != record.attempt_number
                     or current.triggered_by != record.triggered_by
+                    or current.recovery_event_id != record.recovery_event_id
+                    or current.recovery_operation_id != record.recovery_operation_id
+                    or current.execution_id != record.execution_id
+                    or current.report_id != record.report_id
                 ):
                     raise VerificationRecordConflictError(
                         "run identity, revision, selected cases, and plan linkage are immutable"
