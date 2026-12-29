@@ -143,7 +143,7 @@ class RegressionSelectionService:
             "target_type": "api" if ref in direct_api_refs else "schema",
             "target_ref": ref,
             "reason": "没有已批准的测试用例覆盖该变更资产",
-        } for ref in sorted(changed_refs - covered_approved)]
+        } for ref in sorted(direct_refs - covered_approved)]
         return {
             "project_id": project_id, "diff_id": diff_id,
             "base_snapshot_id": diff.base_snapshot_id, "head_snapshot_id": diff.head_snapshot_id,
