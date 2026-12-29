@@ -123,7 +123,9 @@ class JsonRegressionPlanRepository:
         except ValueError as exc:
             raise RegressionPlanNotFoundError("Regression plan was not found") from exc
         directory = self._project_dir(project_id)
-        directory.mkdir(parents=True, exist_ok=True)
+        plan_path = directory / (plan_id + ".json")
+        if (not directory.is_dir() or plan_path.is_symlink() or not plan_path.is_file()):
+            raise RegressionPlanNotFoundError("Regression plan was not found")
         lock_path = directory / f".{plan_id}.execution.lock"
         flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         fd = os.open(lock_path, flags, 0o600)
@@ -132,7 +134,7 @@ class JsonRegressionPlanRepository:
             if os.name == "nt":
                 import msvcrt
                 if os.fstat(fd).st_size == 0:
-                    os.write(fd, b"\\0")
+                    os.write(fd, b"\0")
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
             else:
@@ -387,5 +389,6 @@ class RegressionPlanExecutionService:
                 diff_id=plan["diff_id"],
                 attempt_number=attempt_number,
                 triggered_by=actor.strip(),
+                expected_case_fingerprints=plan["case_fingerprints"],
             )
 
