@@ -16,11 +16,12 @@
 <div class="warning">扫描只读取源码，不执行若依项目代码。为确保快照与 Git Revision 一致，扫描前要求工作区干净。比较不同版本时，请先在本地切换到目标 Revision、完成扫描，再选择两个快照进行比较。</div>
 <div class="metrics"><div class="metric"><span>API 接口</span><b id="api-count">0</b></div><div class="metric"><span>DTO / Schema</span><b id="schema-count">0</b></div><div class="metric"><span>关系 / 诊断</span><b id="relation-count">0 / 0</b></div></div>
 <div id="asset-status" class="statusline"></div>
-<div class="tabs"><button class="tab active" data-tab="apis">API 接口</button><button class="tab" data-tab="schemas">DTO / Schema</button><button class="tab" data-tab="relationships">资产关系</button><button class="tab" data-tab="compare">Revision 比较</button><button class="tab" data-tab="test-assets">测试资产库</button></div>
+<div class="tabs"><button class="tab active" data-tab="apis">API 接口</button><button class="tab" data-tab="schemas">DTO / Schema</button><button class="tab" data-tab="relationships">资产关系</button><button class="tab" data-tab="compare">Revision 比较</button><button class="tab" data-tab="test-assets">测试资产库</button><button class="tab" data-tab="execution">执行工作台</button></div>
 <div id="browse-pane"><div class="asset-toolbar"><input id="asset-search" placeholder="搜索路由、方法、Controller 或 Schema 名称"><span class="muted" id="asset-total"></span></div><div class="asset-layout"><div class="panel asset-list" id="asset-list"><div class="empty">请先执行资产发现</div></div><div class="panel" id="asset-detail"><div class="empty">选择左侧资产查看详情、关系和源码证据。</div></div></div></div>
 <div id="relationships-pane" class="panel hidden"><div class="panelhead"><b>资产关系</b><span class="muted" id="relationship-total"></span></div><div id="relationship-list"></div></div>
 <div id="compare-pane" class="panel hidden"><h3>Revision 快照比较</h3><p class="muted">选择两个已经保存的 Revision 快照，执行确定性资产差异与影响分析。</p><div class="asset-toolbar"><label class="muted">基准版本</label><select id="base-snapshot"></select><label class="muted">目标版本</label><select id="head-snapshot"></select><button class="btn" id="run-diff">比较版本</button></div><div id="diff-status" class="statusline"></div><div id="diff-result"></div><div class="panel" style="margin-top:16px"><div class="panelhead"><b>变更回归测试选择</b><button class="secondary" id="build-regression" disabled>生成回归建议</button></div><p class="muted">根据当前 Diff 关联已有测试资产。直接变更与间接影响分别展示；覆盖缺口仅按直接变更资产计算。勾选后可确认本次建议范围，但不会创建执行记录或运行测试。</p><div id="regression-selection"></div></div><div class="panel" style="margin-top:16px"><div class="panelhead"><b>AI 变更风险分析与测试设计</b><button class="btn" id="run-ai" disabled>基于当前 Diff 生成分析</button></div><p class="muted">仅向模型发送当前已保存 Diff 的结构化变化、影响路径和相关资产 Evidence。AI 结果必须经过人工审核，不代表测试执行结果。</p><div id="ai-status" class="statusline">请先完成一次 Revision 比较。</div><div id="analysis-history"></div><div id="ai-result"></div></div></div>
 <div id="test-assets-pane" class="panel hidden"><div class="panelhead"><b>正式测试资产库</b><button class="secondary" id="refresh-test-assets">刷新</button></div><p class="muted">由已批准的 AI 提案转化而来，初始状态为草稿。此处记录测试设计，不代表已执行或产生测试结果。</p><div id="test-assets-status" class="statusline"></div><div id="test-assets-list"></div></div>
+<div id="execution-pane" class="panel hidden"><div class="panelhead"><b>回归执行工作台</b><button class="secondary" id="refresh-execution">刷新任务</button></div><p class="muted">查看正式回归计划的持久化执行任务、尝试次数及关联 P5 Run。任务完成仅代表调度流程结束，不代表测试通过。</p><div id="execution-status" class="statusline"></div><div id="execution-list"></div><div id="execution-detail"></div></div>
 </section>
 </main>
 <dialog id="modal"><div class="modalhead"><h2 id="modal-title">新增 Git 项目</h2><p id="modal-description">选择仓库和测试分支，平台将克隆代码并识别技术栈。</p></div><form class="modalbody" id="form">
@@ -33,7 +34,7 @@
 <div class="field"><label>备注</label><textarea name="notes" id="notes-input" maxlength="2000"></textarea></div>
 <div class="error" id="error"></div><div class="actions"><button type="button" class="secondary" id="cancel">取消</button><button class="btn" id="submit">克隆并注册</button></div></form></dialog>
 <script>
-const el=id=>document.getElementById(id);let activeDiffId=null,projects=[],currentProjectId=null,currentProjectName="",currentProject=null,currentTab="apis",selectedAsset=null,snapshots=[],assetRequest=0,listRequest=0,technology=[];
+const el=id=>document.getElementById(id);let activeDiffId=null,projects=[],currentProjectId=null,currentProjectName="",currentProject=null,currentTab="apis",selectedAsset=null,snapshots=[],assetRequest=0,listRequest=0,technology=[],activeExecutionPlanId=null;
 async function api(url,options={}){const response=await fetch(url,{headers:{"Content-Type":"application/json"},...options});const data=await response.json();if(!response.ok)throw new Error(data.error?.message||"请求失败");return data}
 function node(tag,text,cls){const n=document.createElement(tag);n.textContent=text??"";if(cls)n.className=cls;return n}
 function kv(parent,label,value){const row=node("div","","kv");row.append(node("span",label),node("b",value||"—"));parent.append(row)}
@@ -46,7 +47,7 @@ async function loadAssetSummary(){try{const data=await api("/api/projects/"+curr
 async function openAssets(){showPage("assets");el("asset-title").textContent=currentProjectName+" · 质量资产";await loadAssetWorkspace()}
 async function loadAssetWorkspace(){try{const summary=await api("/api/projects/"+currentProjectId+"/quality-assets/summary");if(summary.available){el("api-count").textContent=summary.counts.apis;el("schema-count").textContent=summary.counts.schemas;el("relation-count").textContent=summary.counts.relationships+" / "+summary.counts.diagnostics}else{el("api-count").textContent="0";el("schema-count").textContent="0";el("relation-count").textContent="0 / 0"}await loadSnapshots();if(currentTab==="apis"||currentTab==="schemas")await loadAssetList();else if(currentTab==="relationships")await loadRelationships();setStatus("asset-status",summary.available?"当前快照："+short(summary.snapshot.revision.revision)+" · "+summary.snapshot.revision.branch:"尚无快照，请点击“扫描当前 Revision”。")}catch(e){setStatus("asset-status",e.message,true)}}
 async function discover(){const button=el("discover");button.disabled=true;button.textContent="正在扫描…";setStatus("asset-status","正在读取 Java 源码、提取 API/Schema 并建立关系，请稍候…");try{const data=await api("/api/projects/"+currentProjectId+"/quality-assets/discover",{method:"POST"});setStatus("asset-status","扫描完成 · Revision "+short(data.snapshot.revision.revision)+" · "+data.snapshot.counts.apis+" 个 API · "+data.snapshot.counts.schemas+" 个 Schema · "+data.snapshot.counts.relationships+" 条关系");await loadAssetWorkspace();await loadAssetSummary()}catch(e){setStatus("asset-status",e.message,true)}finally{button.disabled=false;button.textContent="扫描当前 Revision"}}
-function switchTab(tab){assetRequest++;listRequest++;currentTab=tab;document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));el("browse-pane").classList.toggle("hidden",tab!=="apis"&&tab!=="schemas");el("relationships-pane").classList.toggle("hidden",tab!=="relationships");el("compare-pane").classList.toggle("hidden",tab!=="compare");el("test-assets-pane").classList.toggle("hidden",tab!=="test-assets");el("asset-search").placeholder=tab==="apis"?"搜索路由、方法或 Controller":"搜索 Schema 名称";if(tab==="apis"||tab==="schemas")loadAssetList();if(tab==="relationships")loadRelationships();if(tab==="compare"){loadSnapshots();loadAnalysisHistory()}if(tab==="test-assets")loadTestAssets()}
+function switchTab(tab){assetRequest++;listRequest++;currentTab=tab;document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));el("browse-pane").classList.toggle("hidden",tab!=="apis"&&tab!=="schemas");el("relationships-pane").classList.toggle("hidden",tab!=="relationships");el("compare-pane").classList.toggle("hidden",tab!=="compare");el("test-assets-pane").classList.toggle("hidden",tab!=="test-assets");el("execution-pane").classList.toggle("hidden",tab!=="execution");el("asset-search").placeholder=tab==="apis"?"搜索路由、方法或 Controller":"搜索 Schema 名称";if(tab==="apis"||tab==="schemas")loadAssetList();if(tab==="relationships")loadRelationships();if(tab==="compare"){loadSnapshots();loadAnalysisHistory()}if(tab==="test-assets")loadTestAssets();if(tab==="execution")loadExecutionTasks()}
 async function loadAssetList(){const type=currentTab;const requestId=++listRequest;const projectId=currentProjectId;const host=el("asset-list");host.replaceChildren(node("div","加载中…","empty"));el("asset-detail").replaceChildren(node("div","选择左侧资产查看详情、关系和源码证据。","empty"));selectedAsset=null;try{const q=encodeURIComponent(el("asset-search").value.trim());const data=await api("/api/projects/"+projectId+"/quality-assets/"+type+"?q="+q);if(requestId!==listRequest||currentProjectId!==projectId||currentTab!==type)return;el("asset-total").textContent=data.total+" 项";host.replaceChildren();if(!data.items.length){host.append(node("div","没有匹配资产。","empty"));return}for(const item of data.items){const row=node("div","","assetrow");row.dataset.id=item.id;if(type==="apis"){for(const method of item.methods){const badge=node("span",method,"method "+method.toLowerCase());row.append(badge)}row.append(node("b",item.path),node("small",(item.controller||"")+(item.operation?" · "+item.operation:"")+" · "+item.evidence_count+" 条证据"))}else{row.append(node("b",item.name),node("small",item.field_count+" 个字段 · "+item.parent_schema_refs.length+" 个父类型 · "+item.evidence_count+" 条证据"))}row.addEventListener("click",()=>selectAsset(type,item.id,row));host.append(row)}}catch(e){if(requestId===listRequest&&currentProjectId===projectId&&currentTab===type)host.replaceChildren(node("div",e.message,"empty"))}}
 async function selectAsset(type,id,row){const requestId=++assetRequest;const projectId=currentProjectId;document.querySelectorAll(".assetrow").forEach(n=>n.classList.toggle("active",n===row));selectedAsset={type,id};const host=el("asset-detail");host.replaceChildren(node("div","读取资产详情…","muted"));try{const data=await api("/api/projects/"+projectId+"/quality-assets/"+type+"/"+encodeURIComponent(id));if(requestId!==assetRequest||currentProjectId!==projectId||currentTab!==type)return;renderAssetDetail(data)}catch(e){if(requestId===assetRequest&&currentProjectId===projectId)host.replaceChildren(node("div",e.message,"empty"))}}
 function addEvidence(parent,items){const section=node("div");section.append(node("h3","源码 Evidence"));if(!items||!items.length){section.append(node("div","当前资产没有记录源码 Evidence。","muted"));parent.append(section);return}for(const item of items){const card=node("div","","evidence");card.append(node("b",item.symbol||"源码位置"),node("small",(item.location||"")+" · "+(item.line_start??"?")+"–"+(item.line_end??"?")+" 行 · "+(item.extraction_method||"")));if(item.excerpt)card.append(node("pre",item.excerpt,"excerpt"));section.append(card)}parent.append(section)}
@@ -112,6 +113,7 @@ async function loadRegressionSelection(){
  finally{if(projectId===currentProjectId&&diffId===activeDiffId){button.disabled=false;button.textContent="重新生成回归建议"}}
 }
 function renderRegressionPlan(plan,host){
+ activeExecutionPlanId=plan.plan_id;
  const panel=node("div","","diffitem");
  panel.append(node("h3","正式回归计划 · "+plan.plan_id));
  kv(panel,"状态",plan.status);
@@ -128,8 +130,38 @@ function renderRegressionPlan(plan,host){
   const fp=plan.case_fingerprints[id]||{};
   panel.append(node("p",id+" · updated_at "+(fp.updated_at||"—")+" · SHA-256 "+(fp.sha256||"—"),"muted"));
  }
- panel.append(node("p","此计划尚未触发测试执行。","muted"));
+ panel.append(node("p","计划与执行任务分离；只有显式启动任务才会进入执行队列。","muted"));
+ const viewTasks=node("button","查看执行任务","secondary");viewTasks.onclick=()=>switchTab("execution");panel.append(viewTasks);
  host.append(panel);
+}
+async function loadExecutionTasks(){
+ const host=el("execution-list"),detail=el("execution-detail");host.replaceChildren();detail.replaceChildren();
+ if(!activeExecutionPlanId){setStatus("execution-status","请先在 Revision 比较中打开一个正式回归计划。");return}
+ setStatus("execution-status","正在读取执行任务…");
+ try{
+  const data=await api("/api/projects/"+currentProjectId+"/quality-assets/test-assets/regression-plans/"+encodeURIComponent(activeExecutionPlanId)+"/execution-tasks");
+  setStatus("execution-status","计划："+activeExecutionPlanId+" · "+data.tasks.length+" 条执行任务 · "+(data.execution.available?"执行服务可用":"执行环境未配置"));
+  const unavailable=node("div","当前无法启动真实执行："+(data.execution.reason||"执行服务未就绪"),"warning");host.append(unavailable);
+  const start=node("button","启动回归执行","secondary");start.disabled=true;start.title="执行服务和 Docker 环境配置完成后开放";host.append(start);
+  if(!data.tasks.length){host.append(node("div","该计划尚无执行任务。当前不会自动创建任务或运行测试。","empty"));return}
+  for(const task of data.tasks){
+   const card=node("div","","diffitem");card.append(node("b","尝试 #"+task.attempt_number+" · "+task.status),node("small","任务："+task.task_id+" · Run："+task.run_id),node("small","创建："+new Date(task.created_at).toLocaleString()+" · 更新："+new Date(task.updated_at).toLocaleString()));
+   if(task.quarantine_reason)card.append(node("p","需人工处理："+task.quarantine_reason,"warning"));
+   if(task.diagnostics?.length)for(const diagnostic of task.diagnostics)card.append(node("p",diagnostic,"muted"));
+   const open=node("button","查看任务详情","secondary");open.onclick=()=>loadExecutionTaskDetail(task.task_id);card.append(open);host.append(card);
+  }
+ }catch(e){setStatus("execution-status",e.message,true);host.append(node("div",e.message,"error"))}
+}
+async function loadExecutionTaskDetail(taskId){
+ const host=el("execution-detail");host.replaceChildren(node("div","正在读取任务详情…","muted"));
+ try{
+  const data=await api("/api/projects/"+currentProjectId+"/quality-assets/test-assets/regression-plans/"+encodeURIComponent(activeExecutionPlanId)+"/execution-tasks/"+encodeURIComponent(taskId));
+  const task=data.task,card=node("div","","diffitem");card.append(node("h3","执行任务详情"));
+  kv(card,"任务 ID",task.task_id);kv(card,"状态",task.status);kv(card,"尝试次数",String(task.attempt_number));kv(card,"关联 P5 Run",task.run_id);kv(card,"执行人",task.actor);kv(card,"创建时间",task.created_at);kv(card,"更新时间",task.updated_at);kv(card,"Worker",task.worker_id||"—");kv(card,"Lease Epoch",String(task.lease_epoch));
+  if(task.quarantine_reason)card.append(node("p","隔离原因："+task.quarantine_reason,"warning"));
+  card.append(node("h4","诊断信息"));if(task.diagnostics?.length)for(const item of task.diagnostics)card.append(node("p",item,"muted"));else card.append(node("p","暂无诊断信息。","muted"));
+  card.append(node("p","任务状态与测试用例结果分开记录；请通过关联 P5 Run 查看真实测试结果。","muted"));host.replaceChildren(card);
+ }catch(e){host.replaceChildren(node("div",e.message,"error"))}
 }
 function renderAnalysis(record){
  const host=el("ai-result");host.replaceChildren();
@@ -200,7 +232,7 @@ async function runAiAnalysis(){
  try{const data=await api("/api/projects/"+currentProjectId+"/quality-assets/diffs/"+activeDiffId+"/analyses",{method:"POST",body:"{}"});renderAnalysis(data.analysis);loadAnalysisHistory();setStatus("ai-status",data.analysis.status==="completed"?"分析完成。所有测试提案均处于待审核状态。":"分析未完成："+(data.analysis.failure_message||data.analysis.failure_code||"请检查 AI 配置。"),data.analysis.status!=="completed")}
  catch(e){setStatus("ai-status",e.message,true)}finally{button.disabled=!activeDiffId;button.textContent="基于当前 Diff 生成分析"}
 }
-el("create-open").onclick=()=>openCreateModal();el("edit-project").onclick=()=>openEditModal();el("cancel").onclick=()=>el("modal").close();el("back-list").onclick=()=>{showPage("overview");load()};el("back-detail").onclick=()=>openProject(currentProjectId);el("open-assets").onclick=openAssets;el("discover").onclick=discover;el("run-diff").onclick=runDiff;el("build-regression").onclick=loadRegressionSelection;el("run-ai").onclick=runAiAnalysis;el("refresh-test-assets").onclick=loadTestAssets;document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));el("asset-search").oninput=()=>{if(currentTab==="apis"||currentTab==="schemas")loadAssetList()};async function loadTechnology(){technology=(await api("/api/technology-stacks")).languages;const language=el("language-select");language.replaceChildren(new Option("自动识别",""));for(const item of technology)language.add(new Option(item.label,item.value));}
+el("create-open").onclick=()=>openCreateModal();el("edit-project").onclick=()=>openEditModal();el("cancel").onclick=()=>el("modal").close();el("back-list").onclick=()=>{showPage("overview");load()};el("back-detail").onclick=()=>openProject(currentProjectId);el("open-assets").onclick=openAssets;el("discover").onclick=discover;el("run-diff").onclick=runDiff;el("build-regression").onclick=loadRegressionSelection;el("run-ai").onclick=runAiAnalysis;el("refresh-test-assets").onclick=loadTestAssets;el("refresh-execution").onclick=loadExecutionTasks;document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));el("asset-search").oninput=()=>{if(currentTab==="apis"||currentTab==="schemas")loadAssetList()};async function loadTechnology(){technology=(await api("/api/technology-stacks")).languages;const language=el("language-select");language.replaceChildren(new Option("自动识别",""));for(const item of technology)language.add(new Option(item.label,item.value));}
 function setFrameworkOptions(language,selected=""){const entry=technology.find(item=>item.value===language);const select=el("framework-select");select.replaceChildren(new Option(entry?"请选择框架":"先选择语言",""));select.disabled=!entry;if(entry){for(const item of entry.frameworks)select.add(new Option(item.label,item.label));if(selected)select.value=selected}}
 function deriveName(url){const value=url.trim().replace(/\.git$/i,"").replace(/\/$/,"");return value.split("/").pop().replace(/[:]/g,"")||""}
 let modalMode="clone";

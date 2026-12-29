@@ -12,6 +12,8 @@ from .junit import (
     JUnitParser, JUnitReportError, VerificationResultReconciliationService,
 )
 from .service import VerificationRunBundle, VerificationRunService
+from .execution_tasks import ExecutionTask, ExecutionTaskConflict, ExecutionTaskError, ExecutionTaskNotFound, JsonExecutionTaskRepository
+from .durable_execution import DurableExecutionServiceError, DurableRegressionExecutionService
 from .quality_gate import QualityGatePolicy, QualityGateService
 from .quality_history import QualityHistoryEntry, QualityHistoryService, RevisionQualityComparison
 from .findings import FindingService
@@ -32,4 +34,6 @@ __all__ = [
     "RepairOperationsService", "RepairOperationsSummary", "RepairTaskOperationalEntry",
     "QualityFeedbackService", "QualityFeedbackTimeline", "RevisionQualityFeedback",
     "CIQualityGateStatus", "QualityGateStatusService",
+    "ExecutionTask", "ExecutionTaskConflict", "ExecutionTaskError", "ExecutionTaskNotFound",
+    "JsonExecutionTaskRepository", "DurableExecutionServiceError", "DurableRegressionExecutionService",
 ]

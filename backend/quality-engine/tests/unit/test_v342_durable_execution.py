@@ -1,0 +1,404 @@
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+import time
+import shutil
+import threading
+
+import pytest
+
+from api_discovery.verification.execution_tasks import (
+    ExecutionTask, ExecutionTaskConflict, ExecutionTaskError,
+    JsonExecutionTaskRepository,
+)
+import api_discovery.verification.durable_execution as durable_execution_module
+from api_discovery.verification.durable_execution import DurableRegressionExecutionService
+
+
+def _task(**overrides):
+    values = dict(
+        task_id="task-1", project_id="project-1", plan_id="plan-1",
+        run_id="run-1", attempt_number=1, status="queued",
+        snapshot_digest="a" * 64, idempotency_key="key-1",
+        operation="start", request_fingerprint="b" * 64,
+        actor="operator", created_at=datetime.now(timezone.utc).isoformat(),
+        updated_at=datetime.now(timezone.utc).isoformat(),
+    )
+    values.update(overrides)
+    return ExecutionTask(**values)
+
+
+def test_task_snapshot_then_authoritative_task_commit(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    snapshot = {"head_revision": "abc", "selected_case_ids": ["case-1"]}
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", snapshot)
+    assert repo.load_snapshot("project-1", "plan-1", "task-1", digest) == snapshot
+    task = _task(snapshot_digest=digest)
+    repo.commit_task(task)
+    assert repo.load_task("project-1", "plan-1", "task-1") == task
+
+
+def test_orphan_snapshot_does_not_allocate_task_or_attempt(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    repo.save_snapshot("project-1", "plan-1", "orphan-task", {"revision": "abc"})
+    assert repo.list_tasks("project-1", "plan-1") == ()
+
+
+def test_snapshot_digest_mismatch_fails_closed(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "abc"})
+    with pytest.raises(ExecutionTaskError, match="digest"):
+        repo.load_snapshot("project-1", "plan-1", "task-1", "0" * 64)
+
+
+def test_task_update_uses_optimistic_version(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "abc"})
+    task = _task(snapshot_digest=digest)
+    repo.commit_task(task)
+    changed = replace(task, status="claimed", worker_id="worker-1", lease_epoch=1, task_version=2)
+    repo.update_task(changed, expected_version=1)
+    with pytest.raises(ExecutionTaskConflict, match="version"):
+        repo.update_task(replace(changed, status="running", task_version=2), expected_version=1)
+
+
+class _Plans:
+    def get(self, project_id, plan_id):
+        return {
+            "status": "ready", "plan_id": plan_id, "project_id": project_id,
+            "diff_id": "diff-1", "base_revision": "base", "head_revision": "head",
+            "selected_case_ids": ["case-1"], "case_fingerprints": {"case-1": {"updated_at": "x", "sha256": "y"}},
+            "selection_fingerprint": "f" * 64,
+        }
+
+
+class _Runs:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(run=SimpleNamespace(status="completed"))
+
+
+class _Records:
+    def list_plan_runs(self, project_id, plan_id):
+        return ()
+
+
+def test_enqueue_is_idempotent_and_worker_uses_frozen_revision(tmp_path):
+    runs = _Runs()
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=runs, verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    service.start()
+    try:
+        first = service.enqueue("project-1", "plan-1", "operator", "start-key")
+        duplicate = service.enqueue("project-1", "plan-1", "operator", "start-key")
+        assert duplicate.task_id == first.task_id
+        deadline = time.monotonic() + 5
+        current = service.get_task("project-1", "plan-1", first.task_id)
+        while current.status not in {"completed", "failed", "needs_attention"} and time.monotonic() < deadline:
+            time.sleep(0.02)
+            current = service.get_task("project-1", "plan-1", first.task_id)
+        assert current.status == "completed"
+        assert len(runs.calls) == 1
+        assert runs.calls[0]["revision"] == "head"
+        assert runs.calls[0]["case_ids"] == ("case-1",)
+    finally:
+        service.stop()
+
+
+def test_owner_lock_rejects_second_service_for_same_data_root(tmp_path):
+    kwargs = dict(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    first = DurableRegressionExecutionService(**kwargs)
+    second = DurableRegressionExecutionService(**kwargs)
+    first.start()
+    try:
+        with pytest.raises(Exception, match="another service owns"):
+            second.start()
+    finally:
+        first.stop()
+
+
+def test_task_paths_reject_traversal_and_windows_separators(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    with pytest.raises(ExecutionTaskError):
+        repo.save_snapshot("project-1", "plan-1", "../../escape", {"revision": "x"})
+    with pytest.raises(ExecutionTaskError):
+        repo.save_snapshot("project-1", "plan-1", r"..\\escape", {"revision": "x"})
+    with pytest.raises(ExecutionTaskError):
+        _task(project_id=r"project\\escape")
+
+
+def test_task_and_snapshot_directories_reject_symlinks(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    plan_dir = repo._plan_dir("project-1", "plan-1")
+    plan_dir.mkdir(parents=True)
+    (plan_dir / "tasks").symlink_to(outside, target_is_directory=True)
+    digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "x"})
+    with pytest.raises(ExecutionTaskError, match="task directory"):
+        repo.commit_task(_task(snapshot_digest=digest))
+    (plan_dir / "tasks").unlink()
+    shutil.rmtree(plan_dir / "snapshots")
+    (plan_dir / "snapshots").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ExecutionTaskError, match="snapshot directory"):
+        repo.load_snapshot("project-1", "plan-1", "task-1", digest)
+
+
+def test_commit_task_requires_matching_persisted_snapshot(tmp_path):
+    repo = JsonExecutionTaskRepository(tmp_path / "tasks")
+    with pytest.raises(ExecutionTaskError, match="snapshot"):
+        repo.commit_task(_task())
+
+
+def test_stop_timeout_rejects_enqueue_and_releases_owner_after_worker_exit(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingRuns(_Runs):
+        def execute(self, **kwargs):
+            entered.set()
+            release.wait(5)
+            return SimpleNamespace(run=SimpleNamespace(status="completed"))
+
+    kwargs = dict(
+        plans=_Plans(), verification_runs=BlockingRuns(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    service = DurableRegressionExecutionService(**kwargs)
+    service.start()
+    service.enqueue("project-1", "plan-1", "operator", "slow-key")
+    assert entered.wait(2)
+    service.stop(grace_seconds=0.01)
+    with pytest.raises(Exception, match="not accepting work"):
+        service.enqueue("project-1", "plan-1", "operator", "late-key")
+    assert service._owner_fd is not None
+    release.set()
+    deadline = time.monotonic() + 3
+    while service._owner_fd is not None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert service._owner_fd is None
+    replacement = DurableRegressionExecutionService(**kwargs)
+    replacement.start()
+    replacement.stop()
+
+
+def test_stop_waits_for_inflight_enqueue_commit_before_releasing_owner(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+    enqueue_done = threading.Event()
+    stop_done = threading.Event()
+    errors = []
+
+    class BlockingPlans(_Plans):
+        def get(self, project_id, plan_id):
+            entered.set()
+            assert release.wait(3)
+            return super().get(project_id, plan_id)
+
+    service = DurableRegressionExecutionService(
+        plans=BlockingPlans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    service.start()
+
+    def enqueue():
+        try:
+            service.enqueue("project-1", "plan-1", "operator", "race-key")
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            enqueue_done.set()
+
+    def stop():
+        service.stop(grace_seconds=2)
+        stop_done.set()
+
+    enqueue_thread = threading.Thread(target=enqueue)
+    enqueue_thread.start()
+    assert entered.wait(2)
+    stop_thread = threading.Thread(target=stop)
+    stop_thread.start()
+    time.sleep(0.05)
+    assert not stop_done.is_set()
+    assert service._owner_fd is not None
+    release.set()
+    enqueue_thread.join(3)
+    stop_thread.join(3)
+    assert enqueue_done.is_set() and stop_done.is_set()
+    assert not errors
+    assert service._owner_fd is None
+
+
+
+def test_stop_waits_for_inflight_start_before_returning(tmp_path, monkeypatch):
+    entered_open = threading.Event()
+    release_open = threading.Event()
+    start_done = threading.Event()
+    stop_done = threading.Event()
+    errors = []
+    real_open = durable_execution_module.os.open
+
+    def blocking_open(path, *args, **kwargs):
+        if Path(path).name == ".qe-service-owner.lock":
+            entered_open.set()
+            assert release_open.wait(3)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(durable_execution_module.os, "open", blocking_open)
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+
+    def start():
+        try:
+            service.start()
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            start_done.set()
+
+    def stop():
+        service.stop(grace_seconds=2)
+        stop_done.set()
+
+    start_thread = threading.Thread(target=start)
+    start_thread.start()
+    assert entered_open.wait(2)
+    stop_thread = threading.Thread(target=stop)
+    stop_thread.start()
+    time.sleep(0.05)
+    assert not stop_done.is_set()
+    release_open.set()
+    start_thread.join(3)
+    stop_thread.join(3)
+
+    assert start_done.is_set() and stop_done.is_set()
+    assert not errors
+    assert service._owner_fd is None
+    assert service._stopping is True
+    assert not any(thread.is_alive() for thread in service._threads)
+
+
+
+def test_worker_thread_start_failure_rolls_back_owner_and_partial_pool(tmp_path, monkeypatch):
+    real_start = threading.Thread.start
+
+    def fail_second_worker(thread):
+        if thread.name == "qe-task-worker-2":
+            raise RuntimeError("simulated thread start failure")
+        return real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_second_worker)
+    kwargs = dict(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification", worker_count=2,
+    )
+    service = DurableRegressionExecutionService(**kwargs)
+    snapshot = {"head_revision": "head", "selected_case_ids": ["case-1"]}
+    digest = service.repository.save_snapshot("project-1", "plan-1", "task-queued", snapshot)
+    service.repository.commit_task(_task(
+        task_id="task-queued", snapshot_digest=digest,
+    ))
+
+    with pytest.raises(RuntimeError, match="simulated thread start failure"):
+        service.start()
+
+    deadline = time.monotonic() + 3
+    while service._owner_fd is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert service._owner_fd is None
+    assert service._stopping is True
+    assert service._threads == []
+    assert not any(thread.is_alive() for thread in service._threads)
+    assert service.list_tasks("project-1", "plan-1")[0].status == "queued"
+    assert service.verification_runs.calls == []
+
+    monkeypatch.setattr(threading.Thread, "start", real_start)
+    replacement = DurableRegressionExecutionService(**kwargs)
+    replacement.start()
+    try:
+        assert replacement._owner_fd is not None
+        assert len(replacement._threads) == 2
+    finally:
+        replacement.stop()
+
+
+
+def test_startup_rollback_worker_fatal_path_does_not_deadlock_lifecycle_lock(tmp_path, monkeypatch):
+    real_start = threading.Thread.start
+    fatal_lock_acquired = threading.Event()
+
+    def fail_second_worker(thread):
+        if thread.name == "qe-task-worker-2":
+            raise RuntimeError("simulated thread start failure")
+        return real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_second_worker)
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification", worker_count=2,
+    )
+
+    def fatal_worker():
+        service._worker_start_gate.wait()
+        try:
+            raise ValueError("simulated worker fatal")
+        except Exception:
+            with service._lifecycle_lock:
+                service._fatal = True
+                service._stopping = True
+                service._stop.set()
+                fatal_lock_acquired.set()
+
+    service._worker = fatal_worker
+    with pytest.raises(RuntimeError, match="simulated thread start failure"):
+        service.start()
+
+    assert fatal_lock_acquired.wait(2), "worker fatal path was blocked by startup join"
+    deadline = time.monotonic() + 3
+    while service._owner_fd is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert service._owner_fd is None
+    assert service._fatal is True
+    assert service._threads == []
+
+
+
+def test_startup_rollback_reaper_start_failure_joins_outside_lock(tmp_path, monkeypatch):
+    real_start = threading.Thread.start
+
+    def fail_worker_and_reaper(thread):
+        if thread.name in {"qe-task-worker-2", "qe-task-worker-startup-reaper"}:
+            raise RuntimeError(f"simulated start failure: {thread.name}")
+        return real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_worker_and_reaper)
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification", worker_count=2,
+    )
+
+    with pytest.raises(RuntimeError, match="qe-task-worker-2"):
+        service.start()
+
+    assert service._owner_fd is None
+    assert service._threads == []
+    assert not any(thread.is_alive() for thread in service._threads)

@@ -58,6 +58,8 @@ class VerificationRun:
     diff_id: str | None = None
     attempt_number: int | None = None
     triggered_by: str | None = None
+    recovery_event_id: str | None = None
+    recovery_operation_id: str | None = None
 
     def __post_init__(self):
         _id(self.run_id, "run_id")
@@ -81,17 +83,26 @@ class VerificationRun:
             _time(self.started_at, "started_at")
             if self.started_at < self.created_at:
                 raise ValueError("started_at cannot precede created_at")
+        recovery_queued_close = (
+            self.status == "error" and self.started_at is None
+            and self.recovery_event_id is not None
+            and self.recovery_operation_id is not None
+        )
         if self.finished_at is not None:
             _time(self.finished_at, "finished_at")
-            if self.started_at is None or self.finished_at < self.started_at:
-                raise ValueError("finished_at requires started_at and cannot precede it")
+            if self.started_at is None and not recovery_queued_close:
+                raise ValueError("finished_at requires started_at unless closed by queued-run recovery")
+            if self.started_at is not None and self.finished_at < self.started_at:
+                raise ValueError("finished_at cannot precede started_at")
         if self.status == "queued" and (self.started_at is not None or self.finished_at is not None):
             raise ValueError("queued run cannot have started_at or finished_at")
         if self.status == "running" and (self.started_at is None or self.finished_at is not None):
             raise ValueError("running run requires started_at and no finished_at")
-        if self.status in _TERMINAL and (self.started_at is None or self.finished_at is None):
-            raise ValueError("terminal run requires started_at and finished_at")
-        for name in ("execution_id", "report_id", "plan_id", "diff_id"):
+        if self.status in _TERMINAL and self.finished_at is None:
+            raise ValueError("terminal run requires finished_at")
+        if self.status in _TERMINAL and self.started_at is None and not recovery_queued_close:
+            raise ValueError("terminal run requires started_at unless closed by queued-run recovery")
+        for name in ("execution_id", "report_id", "plan_id", "diff_id", "recovery_event_id", "recovery_operation_id"):
             value = getattr(self, name)
             if value is not None:
                 _id(value, name)
