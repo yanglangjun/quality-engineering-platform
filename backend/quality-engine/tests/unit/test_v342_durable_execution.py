@@ -310,14 +310,24 @@ def test_worker_thread_start_failure_rolls_back_owner_and_partial_pool(tmp_path,
         verification_root=tmp_path / "verification", worker_count=2,
     )
     service = DurableRegressionExecutionService(**kwargs)
+    snapshot = {"head_revision": "head", "selected_case_ids": ["case-1"]}
+    digest = service.repository.save_snapshot("project-1", "plan-1", "task-queued", snapshot)
+    service.repository.commit_task(_task(
+        task_id="task-queued", snapshot_digest=digest,
+    ))
 
     with pytest.raises(RuntimeError, match="simulated thread start failure"):
         service.start()
 
+    deadline = time.monotonic() + 3
+    while service._owner_fd is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert service._owner_fd is None
     assert service._stopping is True
     assert service._threads == []
     assert not any(thread.is_alive() for thread in service._threads)
+    assert service.list_tasks("project-1", "plan-1")[0].status == "queued"
+    assert service.verification_runs.calls == []
 
     monkeypatch.setattr(threading.Thread, "start", real_start)
     replacement = DurableRegressionExecutionService(**kwargs)
@@ -327,3 +337,44 @@ def test_worker_thread_start_failure_rolls_back_owner_and_partial_pool(tmp_path,
         assert len(replacement._threads) == 2
     finally:
         replacement.stop()
+
+
+
+def test_startup_rollback_worker_fatal_path_does_not_deadlock_lifecycle_lock(tmp_path, monkeypatch):
+    real_start = threading.Thread.start
+    fatal_lock_acquired = threading.Event()
+
+    def fail_second_worker(thread):
+        if thread.name == "qe-task-worker-2":
+            raise RuntimeError("simulated thread start failure")
+        return real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_second_worker)
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification", worker_count=2,
+    )
+
+    def fatal_worker():
+        service._worker_start_gate.wait()
+        try:
+            raise ValueError("simulated worker fatal")
+        except Exception:
+            with service._lifecycle_lock:
+                service._fatal = True
+                service._stopping = True
+                service._stop.set()
+                fatal_lock_acquired.set()
+
+    service._worker = fatal_worker
+    with pytest.raises(RuntimeError, match="simulated thread start failure"):
+        service.start()
+
+    assert fatal_lock_acquired.wait(2), "worker fatal path was blocked by startup join"
+    deadline = time.monotonic() + 3
+    while service._owner_fd is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert service._owner_fd is None
+    assert service._fatal is True
+    assert service._threads == []
