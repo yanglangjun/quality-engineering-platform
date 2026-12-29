@@ -204,3 +204,56 @@ def test_run_service_rejects_artifact_tampering_on_retrieval(tmp_path):
     path.write_bytes(path.read_bytes() + b"tampered")
     with pytest.raises(ValueError, match="size|SHA-256"):
         service.read_artifact(artifact.artifact_id)
+
+
+
+def test_run_service_preserves_plan_linkage_through_terminal_reconciliation(tmp_path):
+    service, records = _run_service(tmp_path, ReportExecutor())
+    bundle = service.execute(
+        run_id="run-plan-linked",
+        project_id="ruoyi-smoke",
+        revision="ruoyi-revision-1",
+        case_ids=("case-health",),
+        policy=HttpWorkloadPolicy(
+            base_url="http://ruoyi.test",
+            allowed_hosts=("ruoyi.test",),
+        ),
+        plan_id="plan-regression-1",
+        diff_id="diff-current",
+        attempt_number=1,
+        triggered_by="release-owner",
+    )
+
+    assert bundle.run.status == "completed"
+    assert bundle.run.plan_id == "plan-regression-1"
+    assert bundle.run.diff_id == "diff-current"
+    assert bundle.run.attempt_number == 1
+    assert bundle.run.triggered_by == "release-owner"
+    assert records.list_plan_runs("ruoyi-smoke", "plan-regression-1") == (bundle.run,)
+
+
+@pytest.mark.parametrize(
+    "linkage",
+    [
+        {"diff_id": "diff-current"},
+        {"plan_id": "plan-regression-1", "attempt_number": 1,
+         "triggered_by": "release-owner"},
+        {"plan_id": "plan-regression-1", "diff_id": "diff-current",
+         "attempt_number": 1},
+    ],
+)
+def test_run_service_rejects_partial_plan_linkage(tmp_path, linkage):
+    service, records = _run_service(tmp_path, ReportExecutor())
+    with pytest.raises(ValueError, match="must be provided together"):
+        service.execute(
+            run_id="run-partial-linkage",
+            project_id="ruoyi-smoke",
+            revision="ruoyi-revision-1",
+            case_ids=("case-health",),
+            policy=HttpWorkloadPolicy(
+                base_url="http://ruoyi.test",
+                allowed_hosts=("ruoyi.test",),
+            ),
+            **linkage,
+        )
+    assert records.list_runs("ruoyi-smoke") == ()
