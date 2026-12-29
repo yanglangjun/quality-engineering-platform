@@ -27,6 +27,12 @@ def _validate_id(value: str, name: str) -> None:
         raise ExecutionTaskError(f"invalid {name}")
 
 
+def _validate_audit_text(value: Any, name: str, maximum: int) -> None:
+    if (not isinstance(value, str) or not value.strip() or len(value) > maximum
+            or any(not char.isprintable() for char in value)):
+        raise ExecutionTaskError(f"{name} is invalid")
+
+
 TASK_STATES = {
     "queued", "claimed", "running", "completed", "failed",
     "interrupted", "needs_attention",
@@ -112,6 +118,23 @@ class ExecutionTask:
             raise ExecutionTaskError("lease_epoch must be non-negative")
         if not isinstance(self.task_version, int) or self.task_version < 1:
             raise ExecutionTaskError("task_version must be positive")
+        audit_fields = (
+            self.operator_resolution_id, self.operator_resolved_by,
+            self.operator_resolution_reason, self.operator_resolved_at,
+        )
+        if any(value is not None for value in audit_fields):
+            if any(value is None for value in audit_fields):
+                raise ExecutionTaskError("operator resolution audit fields must be complete")
+            if not isinstance(self.operator_resolution_id, str) or not _SAFE_ID.fullmatch(self.operator_resolution_id):
+                raise ExecutionTaskError("operator_resolution_id is invalid")
+            _validate_audit_text(self.operator_resolved_by, "operator_resolved_by", 200)
+            _validate_audit_text(self.operator_resolution_reason, "operator_resolution_reason", 1000)
+            if not isinstance(self.operator_resolved_at, str):
+                raise ExecutionTaskError("operator_resolved_at is invalid")
+            try:
+                datetime.fromisoformat(self.operator_resolved_at.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ExecutionTaskError("operator_resolved_at must be an ISO timestamp") from exc
         object.__setattr__(self, "diagnostics", tuple(self.diagnostics))
 
 
@@ -120,6 +143,8 @@ class JsonExecutionTaskRepository:
 
     def __init__(self, root: Path | str):
         self.root = Path(root)
+        # In-process capability for the owning service; not a Python sandbox.
+        self._quarantine_release_capability = object()
 
     def _project_dir(self, project_id: str) -> Path:
         _validate_id(project_id, "project identifier")
@@ -219,6 +244,11 @@ class JsonExecutionTaskRepository:
         return value
 
     def commit_task(self, task: ExecutionTask) -> ExecutionTask:
+        if any(getattr(task, name) is not None for name in (
+            "operator_resolution_id", "operator_resolved_by",
+            "operator_resolution_reason", "operator_resolved_at",
+        )):
+            raise ExecutionTaskConflict("new tasks cannot pre-populate operator resolution audit fields")
         _validate_id(task.task_id, "task identifier")
         plan_dir = self._plan_dir(task.project_id, task.plan_id)
         snapshot_dir = plan_dir / "snapshots"
@@ -242,7 +272,8 @@ class JsonExecutionTaskRepository:
             self._atomic_json(path, payload)
         return task
 
-    def update_task(self, task: ExecutionTask, *, expected_version: int) -> ExecutionTask:
+    def update_task(self, task: ExecutionTask, *, expected_version: int,
+                    _quarantine_release_capability=None) -> ExecutionTask:
         path = self._task_path(task.project_id, task.plan_id, task.task_id)
         with self._record_lock(path):
             current = self._read_task(path)
@@ -266,8 +297,14 @@ class JsonExecutionTaskRepository:
             if task.status not in allowed.get(current.status, set()):
                 raise ExecutionTaskConflict("invalid or terminal execution task state transition")
             if current.status == "needs_attention":
-                if not (task.operator_resolution_id and task.operator_resolved_by
-                        and task.operator_resolution_reason and task.operator_resolved_at):
+                if _quarantine_release_capability is not self._quarantine_release_capability:
+                    raise ExecutionTaskConflict("quarantine release requires the owning service capability")
+                if task.status not in {"completed", "interrupted"}:
+                    raise ExecutionTaskConflict("quarantine release target state is invalid")
+                if not all(getattr(task, name) for name in (
+                    "operator_resolution_id", "operator_resolved_by",
+                    "operator_resolution_reason", "operator_resolved_at",
+                )):
                     raise ExecutionTaskConflict("quarantine release requires a durable operator resolution")
                 if task.operator_resolution_id == current.operator_resolution_id:
                     raise ExecutionTaskConflict("operator resolution was already applied")
