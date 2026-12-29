@@ -1,12 +1,26 @@
-# V3.4.2 — Durable Execution Task Lifecycle (Architecture Revision 2)
+# V3.4.2 — Durable Execution Task Lifecycle (Architecture Revision 3)
 
 ## 1. Purpose and decision
 
 Complete the reliability boundary between durable regression plans and the existing P5 verification pipeline. The start action returns promptly; orchestration state survives process restart; interrupted work is never presented as passed and is never silently re-executed.
 
-**Implementation is not authorized until this revision receives an independent architecture PASS.** This document supersedes the initial lifecycle design.
+**Architecture gate: PASS WITH RISKS (third independent review).** Implementation is authorized subject to the implementation gates and tests below. This revision incorporates the third-round review.
 
 This remains a single-host, single-service-process feature. It is not a distributed job system and does not introduce a second test execution or evidence model.
+
+## 1.1 Third-review implementation decisions
+
+The following review risks are resolved as explicit implementation constraints:
+
+- **Local operator authorization:** this release is single-user/local. Operator-only quarantine resolution is not exposed as an unauthenticated HTTP capability. The initial implementation accepts a server-configured high-entropy operator token from `QE_OPERATOR_TOKEN`, compares it in constant time, and requires the service to bind to loopback unless an explicit trusted deployment proxy is configured. The token is never returned, logged, or stored in task records. Missing token means operator resolution is disabled (403); ordinary task status/history remains readable. CLI-only resolution may be added later without weakening the service boundary.
+- **Operator-resolution crash protocol:** write a durable `operator_resolution_intent` event first; atomically commit task state + quarantine release + matching `operator_resolution_committed` event envelope; on startup, a prepared intent without commit never releases quarantine and is revalidated/replayed only with the same operator_resolution_id and matching task version. A committed event with stale task state is reconciled idempotently; any mismatch remains quarantined.
+- **Idempotency namespaces:** keys are scoped by `project_id + plan_id + actor + operation` where operation is `start`, `retry`, or `revalidate`; request fingerprint mismatch within that namespace returns 409. Keys may be reused across distinct operation namespaces without collision.
+- **Prepared P5 recovery event + natural terminal Run without marker:** fail closed to needs_attention/quarantine; never invent a marker/event and never map that Run to completed while a recovery intent is unresolved.
+- **202 contract:** acceptance is returned only after authoritative task-state record (including idempotency mapping) is durable. Derived indexes are rebuildable and are not part of the commit prerequisite.
+- **Post-Run worker exception:** use cleanup + recovery protocol; active Run or unverified executor can never be reduced to task failed.
+- **Attempt accounting after operator release:** every committed task attempt remains in the max-attempt baseline even after interrupted/failed resolution; subsequent retry allocates a strictly larger attempt.
+
+These constraints are implementation requirements, not evidence that code currently supports them.
 
 ## 2. Accepted baseline
 
