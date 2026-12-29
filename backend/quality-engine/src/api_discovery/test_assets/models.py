@@ -75,6 +75,11 @@ class TestScenario:
     tags: tuple[str, ...] = ()
     status: str = "draft"
     description: str | None = None
+    source_analysis_id: str | None = None
+    source_proposal_id: str | None = None
+    source_diff_id: str | None = None
+    source_context_fingerprint: str | None = None
+    evidence_refs: tuple[str, ...] = ()
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -86,7 +91,7 @@ class TestScenario:
             raise ValueError("scenario name and objective must not be empty")
         if self.status not in _SCENARIO_STATUSES:
             raise ValueError(f"unsupported scenario status: {self.status}")
-        for name in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags"):
+        for name in ("api_refs", "schema_refs", "risk_refs", "requirement_refs", "revision_refs", "tags", "evidence_refs"):
             values = tuple(getattr(self, name))
             if any(not value.strip() for value in values):
                 raise ValueError(f"{name} must not contain empty values")
