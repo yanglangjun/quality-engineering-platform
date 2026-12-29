@@ -106,3 +106,70 @@ def test_recovery_operation_is_idempotent_after_run_marker_commit(tmp_path):
     )
     assert second == first
     assert repository.load_recovery_event("recovery-event-2")["status"] == "committed"
+
+
+def test_recovery_event_is_valid_json_and_has_real_newline(tmp_path):
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    repository.save_run(queued)
+    repository.recover_active_run(
+        "run-v342", actor="system-recovery", reason="owner process lost",
+        expected_updated_at=queued.updated_at, recovery_event_id="recovery-event-3",
+        recovery_operation_id="recovery-operation-3", task_id="task-3",
+    )
+    path = tmp_path / "records" / "recovery-events" / "recovery-event-3.json"
+    raw = path.read_bytes()
+    assert raw.endswith(b"\\n")
+    import json
+    assert json.loads(raw)["status"] == "committed"
+
+
+@pytest.mark.parametrize("event_id", ["../escape", "../../escape", r"..\\escape"])
+def test_recovery_event_id_rejects_path_traversal_before_side_effects(tmp_path, event_id):
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    repository.save_run(queued)
+    with pytest.raises(ValueError, match="safe identifier|invalid recovery event"):
+        repository.recover_active_run(
+            "run-v342", actor="system-recovery", reason="owner process lost",
+            expected_updated_at=queued.updated_at, recovery_event_id=event_id,
+            recovery_operation_id="recovery-operation-4", task_id="task-4",
+        )
+    assert not (tmp_path / "records" / "recovery-events").exists()
+    assert not (tmp_path / "escape.json").exists()
+
+
+def test_invalid_recovery_attempt_leaves_no_prepared_event(tmp_path):
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    repository.save_run(queued)
+    running = replace(queued, status="running", started_at=queued.created_at + timedelta(seconds=1),
+                      updated_at=queued.created_at + timedelta(seconds=1))
+    repository.save_run(running, expected_updated_at=queued.updated_at)
+    with pytest.raises(VerificationRecordConflictError, match="updated_at"):
+        repository.recover_active_run(
+            "run-v342", actor="system-recovery", reason="stale request",
+            expected_updated_at=queued.updated_at, recovery_event_id="recovery-event-stale",
+            recovery_operation_id="recovery-operation-stale", task_id="task-stale",
+        )
+    assert not (tmp_path / "records" / "recovery-events" / "recovery-event-stale.json").exists()
+
+
+def test_save_run_cannot_forge_or_mutate_recovery_markers(tmp_path):
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    forged = replace(queued, recovery_event_id="forged-event",
+                     recovery_operation_id="forged-operation")
+    with pytest.raises(VerificationRecordConflictError, match="recover_active_run"):
+        repository.save_run(forged)
+    repository.save_run(queued)
+    running_at = queued.created_at + timedelta(seconds=1)
+    running = replace(queued, status="running", started_at=running_at, updated_at=running_at)
+    repository.save_run(running, expected_updated_at=queued.updated_at)
+    forged_terminal = replace(
+        running, status="error", finished_at=running_at + timedelta(seconds=1),
+        updated_at=running_at + timedelta(seconds=1), recovery_event_id="forged-event",
+        recovery_operation_id="forged-operation",
+    )
+    with pytest.raises(VerificationRecordConflictError, match="recover_active_run"):
+        repository.save_run(forged_terminal, expected_updated_at=running.updated_at)
