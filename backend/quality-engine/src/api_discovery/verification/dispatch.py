@@ -218,6 +218,13 @@ class VerificationDispatchService:
             "plan_id": plan_id, "diff_id": diff_id,
             "attempt_number": attempt_number, "triggered_by": triggered_by,
         }
+        # Validate the complete run model before loading assets or creating any
+        # workspace files. This also validates every optional plan-linkage value.
+        now = datetime.now(timezone.utc)
+        run = VerificationRun(
+            run_id=run_id, project_id=project_id, revision=revision,
+            case_ids=tuple(case_ids), status="queued", created_at=now, **linkage,
+        )
         cases = tuple(self._assets.load_case(case_id) for case_id in case_ids)
         manifest = self._builder.build(
             run_id=run_id, project_id=project_id, revision=revision,
@@ -259,10 +266,6 @@ class VerificationDispatchService:
         # on a repository path that is not present in the isolated container.
         runner_path = self._prepare_runner(run_directory)
 
-        run = VerificationRun(
-            run_id=run_id, project_id=project_id, revision=revision,
-            case_ids=tuple(case_ids), status="queued", created_at=now, **linkage,
-        )
         self._records.save_run(run)
         started = max(datetime.now(timezone.utc), now + timedelta(microseconds=1))
         running = VerificationRun(
