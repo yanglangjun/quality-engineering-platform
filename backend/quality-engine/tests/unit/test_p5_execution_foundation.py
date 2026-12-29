@@ -189,3 +189,10 @@ def test_run_scoped_local_process_requires_resource_registry(tmp_path):
     )
     with pytest.raises(ValueError, match="durable resource registry"):
         LocalProcessExecutor().execute(request)
+
+
+def test_execution_request_rejects_unsafe_run_scoped_identifiers(tmp_path):
+    with pytest.raises(ValueError, match="run-scoped execution identifiers"):
+        ExecutionRequest(
+            "exec:unsafe", (sys.executable, "-V"), str(tmp_path), run_id="run-safe"
+        )

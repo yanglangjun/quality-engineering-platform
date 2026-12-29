@@ -87,6 +87,7 @@ def test_dispatch_uses_fixed_runner_and_persists_execution_and_artifacts(tmp_pat
     assert executor.request.command[:3] == (
         "python", "-m", "pytest",
     )
+    assert executor.request.run_id == "run-1"
     assert executor.request.command[3] == (
         "/workspace/.workspace/verification-workloads/run-1/http_runner.py"
     )

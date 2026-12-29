@@ -203,6 +203,17 @@ class ExecutionResourceRegistry:
             latest[record["execution_id"]] = record
         return tuple(latest[key] for key in sorted(latest))
 
+
+    @staticmethod
+    def _fsync_dir(directory: Path) -> None:
+        if os.name == "nt":
+            return
+        fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
 class LocalProcessExecutorRecoveryAdapter:
     """Read-only recovery check for persisted POSIX process-group ownership."""
 
@@ -234,14 +245,3 @@ class LocalProcessExecutorRecoveryAdapter:
             if process_group_exists(group_id):
                 return False
         return True
-
-
-    @staticmethod
-    def _fsync_dir(directory: Path) -> None:
-        if os.name == "nt":
-            return
-        fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
