@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -135,3 +136,104 @@ def test_v31_proposal_review_is_explicit_and_one_way():
 
     with pytest.raises(AnalysisError, match="Only pending"):
         service.review("project-1", "analysis-1", "proposal-1", "rejected")
+
+
+
+def test_v31_context_uses_stable_refs_for_persisted_evidence(tmp_path: Path, monkeypatch):
+    from api_discovery.ai_analysis import service as analysis_service
+    from api_discovery.diff.models import AssetChange, QualityDiff
+    from api_discovery.models.evidence import Evidence
+
+    project_id = "project-1"
+    diff_id = "d" * 64
+    base_id = "a" * 64
+    head_id = "b" * 64
+    evidence = Evidence(
+        source_type="java",
+        location="SysUserController.java",
+        extraction_method="annotation",
+        line_start=12,
+        line_end=14,
+        symbol="list",
+        excerpt="@GetMapping(\"/list\")",
+    )
+    change = AssetChange(
+        change_id="change-1",
+        asset_type="api",
+        asset_key=f"api:{project_id}:GET:/system/user/list",
+        change_type="modified",
+        before_evidence=(evidence,),
+        after_evidence=(evidence,),
+    )
+    diff = QualityDiff(
+        diff_id=diff_id,
+        project_id=project_id,
+        base_snapshot_id=base_id,
+        head_snapshot_id=head_id,
+        changes=(change,),
+        impacts=(),
+    )
+
+    class Projects:
+        def get(self, requested_project_id):
+            assert requested_project_id == project_id
+
+    class Assets:
+        def __init__(self, root):
+            pass
+
+        def load_diff(self, requested_diff_id):
+            assert requested_diff_id == diff_id
+            return diff
+
+        def load_snapshot(self, snapshot_id):
+            assert snapshot_id in {base_id, head_id}
+            return SimpleNamespace(
+                project_id=project_id,
+                revision=SimpleNamespace(revision="1" * 40 if snapshot_id == base_id else "2" * 40),
+                apis=(),
+                schemas=(),
+            )
+
+    monkeypatch.setattr(analysis_service, "JsonQualityAssetRepository", Assets)
+    service = RiskAnalysisService(Projects(), tmp_path, tmp_path / "analyses", provider=object())
+
+    context = service._context(project_id, diff_id)
+
+    evidence_refs = context["changes"][0]["before_evidence_refs"]
+    assert len(evidence_refs) == 1
+    assert evidence_refs[0].startswith("ev-")
+    assert evidence_refs[0] in context["evidence"]
+    assert context["changes"][0]["after_evidence_refs"] == evidence_refs
+
+
+def test_v31_invalid_proposal_output_has_consistent_failure_code(tmp_path: Path):
+    class Projects:
+        def get(self, project_id):
+            return {"id": project_id}
+
+    class Provider:
+        provider_id = "stub"
+        model = "stub-model"
+
+        def generate(self, context):
+            output = _output()
+            output["proposals"][0]["assertions"][0]["operator"] = "execute-shell"
+            return output
+
+    service = RiskAnalysisService(Projects(), tmp_path, tmp_path / "analyses", provider=Provider())
+    service._context = lambda project_id, diff_id: {
+        **_context(),
+        "project_id": project_id,
+        "diff_id": diff_id,
+        "base_snapshot_id": "a" * 64,
+        "head_snapshot_id": "b" * 64,
+        "base_revision": "1" * 40,
+        "head_revision": "2" * 40,
+    }
+
+    record = service.create("project-1", "d" * 64)
+
+    assert record["status"] == "failed"
+    assert record["failure_code"] == "invalid_provider_output"
+    assert record["proposals"] == []
