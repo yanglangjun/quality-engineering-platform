@@ -134,7 +134,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     data = self.read_body()
                     self.send_json(200, {"analysis": analyses.review(
                         project_id, tail[1], tail[3], str(data.get("decision", "")),
-                        str(data.get("note", "")), str(data.get("reviewer", "local-user"))
+                        str(data.get("note", "")), "local-user"
                     )})
                 else:
                     self.error(404, "not_found", "Resource was not found")
