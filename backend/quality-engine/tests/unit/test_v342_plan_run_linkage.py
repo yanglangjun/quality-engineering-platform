@@ -119,7 +119,7 @@ def test_recovery_event_is_valid_json_and_has_real_newline(tmp_path):
     )
     path = tmp_path / "records" / "recovery-events" / "recovery-event-3.json"
     raw = path.read_bytes()
-    assert raw.endswith(b"\\n")
+    assert raw.endswith(b"\n")
     import json
     assert json.loads(raw)["status"] == "committed"
 
