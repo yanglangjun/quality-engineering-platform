@@ -278,6 +278,17 @@ class RegressionPlanService:
             return plan
         assets = JsonTestAssetRepository(self.assets_root / plan.project_id)
         reasons = []
+        try:
+            current_selection = self.regression.build(plan.project_id, plan.diff_id)
+            if (current_selection["base_snapshot_id"], current_selection["head_snapshot_id"]) != (
+                plan.base_snapshot_id, plan.head_snapshot_id
+            ):
+                reasons.append("Diff 快照引用已变化")
+            current_candidates = {item["case_id"] for item in current_selection["candidates"]}
+            if not set(plan.selected_case_ids) <= current_candidates:
+                reasons.append("所选用例已不属于当前 Diff 候选集")
+        except (RegressionSelectionError, KeyError, ValueError):
+            reasons.append("原始 Diff 或快照已不可用")
         for case_id in plan.selected_case_ids:
             try:
                 case = assets.load_case(case_id)
