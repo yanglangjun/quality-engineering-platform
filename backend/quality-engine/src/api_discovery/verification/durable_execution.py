@@ -145,10 +145,20 @@ class DurableRegressionExecutionService:
                         daemon=True,
                     ).start()
                 except Exception:
-                    # Do not join while holding the lifecycle lock. If the
-                    # reaper itself cannot start, leave ownership held rather
-                    # than releasing it while a partially-started worker lives.
+                    # Last-resort synchronous rollback: temporarily release
+                    # the lifecycle lock before joining, then reacquire it so
+                    # the surrounding startup transaction exits consistently.
+                    # stop() may race here, but both paths join the same
+                    # workers and _release_owner() is idempotent.
                     self._reaper_started = False
+                    self._lifecycle_lock.release()
+                    try:
+                        for started in started_threads:
+                            started.join()
+                    finally:
+                        self._lifecycle_lock.acquire()
+                    self._threads.clear()
+                    self._release_owner()
                 raise
             self._worker_start_gate.set()
             self._wake.set()
