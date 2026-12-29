@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 import time
+import shutil
 import threading
 
 import pytest
@@ -147,6 +148,7 @@ def test_task_and_snapshot_directories_reject_symlinks(tmp_path):
     with pytest.raises(ExecutionTaskError, match="task directory"):
         repo.commit_task(_task(snapshot_digest=digest))
     (plan_dir / "tasks").unlink()
+    shutil.rmtree(plan_dir / "snapshots")
     (plan_dir / "snapshots").symlink_to(outside, target_is_directory=True)
     with pytest.raises(ExecutionTaskError, match="snapshot directory"):
         repo.load_snapshot("project-1", "plan-1", "task-1", digest)
