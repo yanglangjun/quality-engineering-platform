@@ -247,10 +247,17 @@ class VerificationDispatchService:
         runner_path = self._prepare_runner(run_directory)
 
         now = datetime.now(timezone.utc)
+        linkage_values = (plan_id, diff_id, attempt_number, triggered_by)
+        if any(value is not None for value in linkage_values) and not all(
+            value is not None for value in linkage_values
+        ):
+            raise ValueError(
+                "plan_id, diff_id, attempt_number, and triggered_by must be provided together"
+            )
         linkage = {
             "plan_id": plan_id, "diff_id": diff_id,
             "attempt_number": attempt_number, "triggered_by": triggered_by,
-        } if plan_id is not None else {}
+        }
         run = VerificationRun(
             run_id=run_id, project_id=project_id, revision=revision,
             case_ids=tuple(case_ids), status="queued", created_at=now, **linkage,
