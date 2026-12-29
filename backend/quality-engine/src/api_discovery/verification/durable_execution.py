@@ -166,6 +166,18 @@ class DurableRegressionExecutionService:
 
     def enqueue(self, project_id: str, plan_id: str, actor: str, idempotency_key: str,
                 *, operation: str = "start") -> ExecutionTask:
+        # Serialize admission and the durable task commit against stop(). Holding
+        # this lock through commit ensures stop cannot release ownership while an
+        # already-admitted enqueue is still capable of publishing a task.
+        with self._lifecycle_lock:
+            if self._owner_fd is None or self._fatal or self._stopping or self._stop.is_set():
+                raise DurableExecutionServiceError("durable execution service is not accepting work")
+            return self._enqueue_locked(
+                project_id, plan_id, actor, idempotency_key, operation=operation
+            )
+
+    def _enqueue_locked(self, project_id: str, plan_id: str, actor: str, idempotency_key: str,
+                        *, operation: str = "start") -> ExecutionTask:
         if self._owner_fd is None or self._fatal or self._stopping or self._stop.is_set():
             raise DurableExecutionServiceError("durable execution service is not accepting work")
         if operation not in {"start", "retry"}:
