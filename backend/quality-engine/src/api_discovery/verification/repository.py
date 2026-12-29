@@ -389,31 +389,32 @@ class JsonVerificationRepository:
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "status": "prepared",
             }
-            if event_path.exists():
-                existing = json.loads(event_path.read_text(encoding="utf-8"))
-                self._validate_recovery_event(
-                    existing, run_id=run_id, task_id=task_id,
-                    recovery_operation_id=recovery_operation_id, actor=actor,
-                    reason=reason, expected_updated_at=expected_updated_at,
-                    prior_status=run.status,
+            with self._lock(event_path):
+                if event_path.exists():
+                    existing = json.loads(event_path.read_text(encoding="utf-8"))
+                    self._validate_recovery_event(
+                        existing, run_id=run_id, task_id=task_id,
+                        recovery_operation_id=recovery_operation_id, actor=actor,
+                        reason=reason, expected_updated_at=expected_updated_at,
+                        prior_status=run.status,
+                    )
+                    if existing.get("status") != "prepared":
+                        raise VerificationRecordConflictError("recovery event already exists in a non-retryable state")
+                    event = existing
+                else:
+                    self._write_recovery_event(event_path, event)
+    
+                now = datetime.now(timezone.utc)
+                closed = replace(
+                    run, status="error", finished_at=now, updated_at=now,
+                    diagnostics=run.diagnostics + (f"Recovered by {actor}: {reason}",),
+                    recovery_event_id=recovery_event_id,
+                    recovery_operation_id=recovery_operation_id,
                 )
-                if existing.get("status") != "prepared":
-                    raise VerificationRecordConflictError("recovery event already exists in a non-retryable state")
-                event = existing
-            else:
-                self._write_recovery_event(event_path, event)
-
-            now = datetime.now(timezone.utc)
-            closed = replace(
-                run, status="error", finished_at=now, updated_at=now,
-                diagnostics=run.diagnostics + (f"Recovered by {actor}: {reason}",),
-                recovery_event_id=recovery_event_id,
-                recovery_operation_id=recovery_operation_id,
-            )
-            self._save_recovered_run(closed, expected_updated_at=run.updated_at)
-            committed = dict(event, resulting_updated_at=closed.updated_at.isoformat(), status="committed")
-            self._write_recovery_event(event_path, committed)
-            return closed
+                self._save_recovered_run(closed, expected_updated_at=run.updated_at)
+                committed = dict(event, resulting_updated_at=closed.updated_at.isoformat(), status="committed")
+                self._write_recovery_event(event_path, committed)
+                return closed
 
     def _recovery_event_path(self, recovery_event_id: str) -> Path:
         if (not isinstance(recovery_event_id, str) or not _ID.fullmatch(recovery_event_id)
