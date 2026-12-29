@@ -64,7 +64,8 @@ Environment dependence alone does not make a test non-deterministic. If a real-e
 
 ## 5. Required reading
 
-Before changing or verifying the project, read the applicable repository instructions:
+Before changing or verifying the project, read:
+- `PROJECT_CONTEXT.md` for durable project intent, architecture map, current work, decisions, and collaboration conventions.
 - `CLAUDE.md` for Claude Code's role and safety boundary.
 - `.claude/rules/testing.md` for detailed verification rules.
 - `.claude/skills/testing-strategy/SKILL.md` for test classification and execution policy.
