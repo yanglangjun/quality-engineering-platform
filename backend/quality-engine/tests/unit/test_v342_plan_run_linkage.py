@@ -37,7 +37,8 @@ def test_plan_linkage_round_trips_and_is_immutable(tmp_path):
     assert repository.load_run("run-v342").plan_id == "plan-1"
 
     tampered = replace(
-        running, diff_id="diff-other",
+        running, status="failed", diff_id="diff-other",
+        finished_at=started_at + timedelta(seconds=1),
         updated_at=started_at + timedelta(seconds=1),
     )
     with pytest.raises(VerificationRecordConflictError, match="plan linkage"):
