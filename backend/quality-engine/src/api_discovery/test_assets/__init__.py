@@ -2,7 +2,8 @@
 from .models import TestAssertion, TestCase, TestScenario, TestStep
 from .repository import JsonTestAssetRepository, TestAssetConflictError, TestAssetNotFoundError
 from .coverage import CoverageGap, CoverageReport, TestAssetCoverageAnalyzer
+from .service import TestAssetService, TestAssetServiceError
 
 __all__ = ["TestAssertion", "TestCase", "TestScenario", "TestStep", "JsonTestAssetRepository",
            "TestAssetConflictError", "TestAssetNotFoundError", "CoverageGap", "CoverageReport",
-           "TestAssetCoverageAnalyzer"]
+           "TestAssetCoverageAnalyzer", "TestAssetService", "TestAssetServiceError"]
