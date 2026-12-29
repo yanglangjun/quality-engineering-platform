@@ -72,7 +72,7 @@ async function loadRegressionSelection(){
   if(!data.candidates.length)host.append(node("p","没有找到关联的测试用例。","muted"));
   for(const item of data.candidates){
    const row=node("label","","relation");
-   const input=document.createElement("input");input.type="checkbox";input.value=item.case_id;input.checked=false;input.disabled=item.status==="retired";
+   const input=document.createElement("input");input.type="checkbox";input.value=item.case_id;input.checked=false;input.disabled=item.status!=="approved";
    row.append(input,node("span",item.name+" · "+item.priority+" · "+item.status+(item.recommended?" · 推荐":"")));
    row.append(node("small",item.reasons.join("；")+" · 直接 API："+item.direct_api_refs.join(", ")+" · 直接 Schema："+item.direct_schema_refs.join(", ")+" · 间接 API："+item.impacted_api_refs.join(", ")+" · 间接 Schema："+item.impacted_schema_refs.join(", "),"muted"));
    host.append(row);
