@@ -69,3 +69,40 @@ def test_legacy_run_without_plan_fields_remains_readable(tmp_path):
 def test_plan_linkage_requires_complete_valid_metadata(overrides):
     with pytest.raises(ValueError):
         _run(**overrides)
+
+
+def test_queued_run_can_only_be_closed_by_recovery_with_marker(tmp_path):
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    repository.save_run(queued)
+    recovered = repository.recover_active_run(
+        "run-v342", actor="system-recovery", reason="owner process lost",
+        expected_updated_at=queued.updated_at, recovery_event_id="recovery-event-1",
+        recovery_operation_id="recovery-operation-1", task_id="task-1",
+    )
+    assert recovered.status == "error"
+    assert recovered.started_at is None
+    assert recovered.finished_at is not None
+    assert recovered.recovery_event_id == "recovery-event-1"
+    assert recovered.recovery_operation_id == "recovery-operation-1"
+    event = repository.load_recovery_event("recovery-event-1")
+    assert event["status"] == "committed"
+    assert event["task_id"] == "task-1"
+
+
+def test_recovery_operation_is_idempotent_after_run_marker_commit(tmp_path):
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    repository.save_run(queued)
+    first = repository.recover_active_run(
+        "run-v342", actor="system-recovery", reason="owner process lost",
+        expected_updated_at=queued.updated_at, recovery_event_id="recovery-event-2",
+        recovery_operation_id="recovery-operation-2", task_id="task-2",
+    )
+    second = repository.recover_active_run(
+        "run-v342", actor="system-recovery", reason="owner process lost",
+        expected_updated_at=queued.updated_at, recovery_event_id="recovery-event-2",
+        recovery_operation_id="recovery-operation-2", task_id="task-2",
+    )
+    assert second == first
+    assert repository.load_recovery_event("recovery-event-2")["status"] == "committed"
