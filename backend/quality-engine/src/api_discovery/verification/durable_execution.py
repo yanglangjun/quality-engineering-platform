@@ -45,6 +45,7 @@ class DurableRegressionExecutionService:
         self.operator_token = operator_token
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._worker_start_gate = threading.Event()
         self._threads: list[threading.Thread] = []
         self._owner_fd: int | None = None
         self._fatal = False
@@ -117,10 +118,30 @@ class DurableRegressionExecutionService:
             self._stop.clear()
             self._stopping = False
             self._reaper_started = False
-            for index in range(self.worker_count):
-                thread = threading.Thread(target=self._worker, name=f"qe-task-worker-{index+1}", daemon=True)
-                thread.start()
-                self._threads.append(thread)
+            self._worker_start_gate.clear()
+            started_threads: list[threading.Thread] = []
+            try:
+                for index in range(self.worker_count):
+                    thread = threading.Thread(
+                        target=self._worker, name=f"qe-task-worker-{index+1}", daemon=True
+                    )
+                    thread.start()
+                    started_threads.append(thread)
+                    self._threads.append(thread)
+            except Exception:
+                # Workers wait behind the gate until the entire pool has started.
+                # On partial startup failure, close the gate only after setting
+                # stop so no worker can claim queued work during rollback.
+                self._stopping = True
+                self._stop.set()
+                self._wake.set()
+                self._worker_start_gate.set()
+                for started in started_threads:
+                    started.join()
+                self._threads.clear()
+                self._release_owner()
+                raise
+            self._worker_start_gate.set()
             self._wake.set()
 
     def stop(self, grace_seconds: float = 10.0) -> None:
