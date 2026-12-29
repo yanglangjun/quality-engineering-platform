@@ -342,6 +342,14 @@ class JsonVerificationRepository:
     def list_runs(self, project_id: str) -> tuple[VerificationRun, ...]:
         return tuple(item for item in self._list("runs") if item.project_id == project_id)
 
+    def list_plan_runs(self, project_id: str, plan_id: str) -> tuple[VerificationRun, ...]:
+        """Return attempts linked to one plan, scoped to the owning project."""
+        return tuple(sorted(
+            (item for item in self._list("runs")
+             if item.project_id == project_id and item.plan_id == plan_id),
+            key=lambda item: (item.attempt_number or 0, item.created_at, item.run_id),
+        ))
+
     def list_executions(self, run_id: str) -> tuple[ExecutionRecord, ...]:
         return tuple(item for item in self._list("executions") if item.run_id == run_id)
 
@@ -417,8 +425,18 @@ class JsonVerificationRepository:
                 allowed = {"queued": {"running"}, "running": {"completed", "failed", "timed_out", "cancelled", "error"}}
                 if record.status not in allowed.get(current.status, set()):
                     raise VerificationRecordConflictError("invalid verification run state transition")
-                if current.project_id != record.project_id or current.revision != record.revision or current.case_ids != record.case_ids:
-                    raise VerificationRecordConflictError("run identity, revision, and selected cases are immutable")
+                if (
+                    current.project_id != record.project_id
+                    or current.revision != record.revision
+                    or current.case_ids != record.case_ids
+                    or current.plan_id != record.plan_id
+                    or current.diff_id != record.diff_id
+                    or current.attempt_number != record.attempt_number
+                    or current.triggered_by != record.triggered_by
+                ):
+                    raise VerificationRecordConflictError(
+                        "run identity, revision, selected cases, and plan linkage are immutable"
+                    )
             elif expected_updated_at is not None:
                 raise VerificationRecordConflictError("cannot update a missing record")
             payload = {"format_version": VERIFICATION_FORMAT_VERSION, "record": record_to_dict(record)}
