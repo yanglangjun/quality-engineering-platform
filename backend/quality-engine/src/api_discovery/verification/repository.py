@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -379,6 +379,18 @@ class JsonVerificationRepository:
             event_path.parent.mkdir(parents=True, exist_ok=True)
             if event_path.parent.is_symlink() or event_path.is_symlink():
                 raise ValueError("recovery event path must not contain symlinks")
+            # Validate every timestamp/model invariant before publishing a prepared
+            # event. A wall-clock rollback must not strand an unusable event.
+            now = datetime.now(timezone.utc)
+            if run.started_at is not None:
+                now = max(now, run.started_at + timedelta(microseconds=1))
+            now = max(now, run.updated_at + timedelta(microseconds=1))
+            closed = replace(
+                run, status="error", finished_at=now, updated_at=now,
+                diagnostics=run.diagnostics + (f"Recovered by {actor}: {reason}",),
+                recovery_event_id=recovery_event_id,
+                recovery_operation_id=recovery_operation_id,
+            )
             event = {
                 "schema_version": 1, "event_id": recovery_event_id,
                 "run_id": run_id, "task_id": task_id,
@@ -404,13 +416,6 @@ class JsonVerificationRepository:
                 else:
                     self._write_recovery_event(event_path, event)
     
-                now = datetime.now(timezone.utc)
-                closed = replace(
-                    run, status="error", finished_at=now, updated_at=now,
-                    diagnostics=run.diagnostics + (f"Recovered by {actor}: {reason}",),
-                    recovery_event_id=recovery_event_id,
-                    recovery_operation_id=recovery_operation_id,
-                )
                 self._save_recovered_run(closed, expected_updated_at=run.updated_at)
                 committed = dict(event, resulting_updated_at=closed.updated_at.isoformat(), status="committed")
                 self._write_recovery_event(event_path, committed)
@@ -439,6 +444,8 @@ class JsonVerificationRepository:
             expected["prior_status"] = prior_status
         if any(event.get(key) != value for key, value in expected.items()):
             raise VerificationRecordConflictError("recovery event does not match the requested operation")
+        if event.get("event_id") is None or not isinstance(event.get("event_id"), str):
+            raise VerificationRecordConflictError("recovery event identity is missing")
         if event.get("status") not in {"prepared", "committed"}:
             raise VerificationRecordConflictError("recovery event state is invalid")
 
