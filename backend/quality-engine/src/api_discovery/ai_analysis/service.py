@@ -293,6 +293,10 @@ class RiskAnalysisService:
             affected = item.get("affected_asset_refs", [])
             evrefs = item.get("evidence_refs", [])
             crefs = item.get("change_refs", [])
+            if not all(isinstance(values, list) for values in (affected, evrefs, crefs)):
+                raise AnalysisError("AI output references must be arrays")
+            if any(len(values) > 100 for values in (affected, evrefs, crefs)):
+                raise AnalysisError("AI output contains too many references")
             if not all(isinstance(v, str) for v in affected + evrefs + crefs):
                 raise AnalysisError("AI output references must be strings")
             if not set(affected) <= asset_refs or not set(evrefs) <= evidence_refs or not set(crefs) <= change_refs:
@@ -325,7 +329,7 @@ class RiskAnalysisService:
                 raise AnalysisError("Proposal references an unknown risk or Evidence item")
             preconditions = item.get("preconditions", [])
             steps, assertions = item.get("steps", []), item.get("assertions", [])
-            if not all(isinstance(v, str) and len(v) <= 500 for v in preconditions) or len(preconditions) > 20:
+            if not isinstance(preconditions, list) or not all(isinstance(v, str) and len(v) <= 500 for v in preconditions) or len(preconditions) > 20:
                 raise AnalysisError("Proposal preconditions are invalid")
             if not isinstance(steps, list) or not 1 <= len(steps) <= 30:
                 raise AnalysisError("Each proposal must contain 1-30 steps")
