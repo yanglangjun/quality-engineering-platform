@@ -114,6 +114,42 @@ class JsonRegressionPlanRepository:
                     fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
 
+    @contextmanager
+    def execution_lock(self, project_id: str, plan_id: str):
+        """Serialize explicit starts for one plan across processes on this host."""
+        try:
+            validate_asset_id(plan_id, "plan_id")
+        except ValueError as exc:
+            raise RegressionPlanNotFoundError("Regression plan was not found") from exc
+        directory = self._project_dir(project_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        lock_path = directory / f".{plan_id}.execution.lock"
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(lock_path, flags, 0o600)
+        locked = False
+        try:
+            if os.name == "nt":
+                import msvcrt
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            locked = True
+            yield
+        finally:
+            if locked:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
     def save_idempotent(self, plan: RegressionPlan) -> RegressionPlan:
         directory = self._project_dir(plan.project_id)
         with self._lock(directory):
@@ -310,3 +346,46 @@ class RegressionPlanService:
     @staticmethod
     def _serialize(plan: RegressionPlan) -> dict[str, Any]:
         return plan.to_dict()
+
+class RegressionPlanExecutionService:
+    """Explicitly start immutable plan attempts through the existing P5 run service.
+
+    The per-plan OS lock is held through synchronous dispatch and reconciliation.
+    This guarantees single-host mutual exclusion; it is not distributed locking.
+    """
+
+    def __init__(self, plans: RegressionPlanService, verification_runs,
+                 verification_records, policy):
+        self.plans = plans
+        self.verification_runs = verification_runs
+        self.verification_records = verification_records
+        self.policy = policy
+
+    def start(self, project_id: str, plan_id: str, actor: str):
+        if not isinstance(actor, str) or not actor.strip():
+            raise RegressionPlanError("actor must not be empty")
+        with self.plans.repository.execution_lock(project_id, plan_id):
+            plan = self.plans.get(project_id, plan_id)
+            if plan["status"] != "ready":
+                reasons = "; ".join(plan.get("stale_reasons", ()))
+                raise RegressionPlanError(
+                    "Only a ready regression plan can execute" + (f": {reasons}" if reasons else "")
+                )
+            previous = self.verification_records.list_plan_runs(project_id, plan_id)
+            if any(run.status in {"queued", "running"} for run in previous):
+                raise RegressionPlanError("A regression plan already has an active execution attempt")
+            attempt_number = max((run.attempt_number or 0 for run in previous), default=0) + 1
+            from uuid import uuid4
+            run_id = "run-" + uuid4().hex
+            return self.verification_runs.execute(
+                run_id=run_id,
+                project_id=project_id,
+                revision=plan["head_revision"],
+                case_ids=tuple(plan["selected_case_ids"]),
+                policy=self.policy,
+                plan_id=plan_id,
+                diff_id=plan["diff_id"],
+                attempt_number=attempt_number,
+                triggered_by=actor.strip(),
+            )
+
