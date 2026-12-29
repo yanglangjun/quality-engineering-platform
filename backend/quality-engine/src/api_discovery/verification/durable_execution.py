@@ -16,6 +16,7 @@ from .execution_tasks import (
     ExecutionTask, ExecutionTaskConflict, ExecutionTaskError,
     JsonExecutionTaskRepository, _digest, _utcnow,
 )
+from .repository import VerificationRecordNotFoundError
 
 
 class DurableExecutionServiceError(RuntimeError):
@@ -362,17 +363,36 @@ class DurableRegressionExecutionService:
             final_status = "completed"  # Completion is orchestration state, not a passed test result.
             diagnostic = ()
         except Exception as exc:
+            # A missing P5 Run is materially different from an unreadable Run
+            # record. Only the repository's explicit not-found signal proves
+            # that dispatch never committed a Run. Corruption, permission and
+            # I/O failures leave execution state unknown and must quarantine.
             try:
                 run = self.verification_records.load_run(snapshot["run_id"])
-            except Exception:
-                run = None
-            if run is None:
+            except VerificationRecordNotFoundError:
                 final_status = "failed"
-            elif run.status in {"completed", "failed", "timed_out", "cancelled", "error"}:
-                final_status = "completed"
-            else:
+                diagnostic = (f"execution orchestration error: {type(exc).__name__}",
+                              "P5 Run was not found; no persisted Run is available")
+            except Exception as lookup_exc:
                 final_status = "needs_attention"
-            diagnostic = (f"execution orchestration error: {type(exc).__name__}",)
+                diagnostic = (
+                    f"execution orchestration error: {type(exc).__name__}",
+                    f"P5 Run state could not be verified: {type(lookup_exc).__name__}",
+                )
+            else:
+                if run is None:
+                    final_status = "needs_attention"
+                    diagnostic = (
+                        f"execution orchestration error: {type(exc).__name__}",
+                        "P5 Run lookup returned no record without an explicit not-found result",
+                    )
+                elif run.status in {"completed", "failed", "timed_out", "cancelled", "error"}:
+                    final_status = "completed"
+                    diagnostic = (f"execution orchestration error: {type(exc).__name__}",)
+                else:
+                    final_status = "needs_attention"
+                    diagnostic = (f"execution orchestration error: {type(exc).__name__}",
+                                  "P5 Run is not in a verified terminal state")
         latest = self.repository.load_task(task.project_id, task.plan_id, task.task_id)
         final = replace(latest, status=final_status,
                         quarantine_reason=("executor cleanup/recovery adapter not yet verified" if final_status == "needs_attention" else None),
