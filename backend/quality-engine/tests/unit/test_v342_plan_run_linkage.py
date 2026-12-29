@@ -173,3 +173,43 @@ def test_save_run_cannot_forge_or_mutate_recovery_markers(tmp_path):
     )
     with pytest.raises(VerificationRecordConflictError, match="recover_active_run"):
         repository.save_run(forged_terminal, expected_updated_at=running.updated_at)
+
+
+def test_recovery_clock_rollback_does_not_leave_prepared_event(tmp_path):
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    future = queued.created_at + timedelta(days=2)
+    running = replace(
+        queued, status="running", started_at=future, updated_at=future,
+    )
+    repository.save_run(queued)
+    repository.save_run(running, expected_updated_at=queued.updated_at)
+    recovered = repository.recover_active_run(
+        "run-v342", actor="system-recovery", reason="clock rollback",
+        expected_updated_at=running.updated_at, recovery_event_id="recovery-clock",
+        recovery_operation_id="recovery-clock-op", task_id="task-clock",
+    )
+    assert recovered.finished_at > future
+    assert repository.load_recovery_event("recovery-clock")["status"] == "committed"
+
+
+def test_recovery_event_internal_id_tampering_fails_closed(tmp_path):
+    import json
+    repository = JsonVerificationRepository(tmp_path / "records")
+    queued = _run()
+    repository.save_run(queued)
+    repository.recover_active_run(
+        "run-v342", actor="system-recovery", reason="marker integrity",
+        expected_updated_at=queued.updated_at, recovery_event_id="recovery-integrity",
+        recovery_operation_id="recovery-integrity-op", task_id="task-integrity",
+    )
+    path = tmp_path / "records" / "recovery-events" / "recovery-integrity.json"
+    event = json.loads(path.read_text(encoding="utf-8"))
+    event["event_id"] = "another-event"
+    path.write_text(json.dumps(event), encoding="utf-8")
+    with pytest.raises(ValueError, match="identity mismatch"):
+        repository.recover_active_run(
+            "run-v342", actor="system-recovery", reason="marker integrity",
+            expected_updated_at=queued.updated_at, recovery_event_id="recovery-integrity",
+            recovery_operation_id="recovery-integrity-op", task_id="task-integrity",
+        )
