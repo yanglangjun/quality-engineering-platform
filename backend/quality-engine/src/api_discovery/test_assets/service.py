@@ -156,10 +156,16 @@ class TestAssetService:
             raise TestAssetServiceError("expected_updated_at is required")
         try:
             expected = datetime.fromisoformat(expected_updated_at)
-            repository = self._repository(project_id)
+        except ValueError as exc:
+            raise TestAssetNotFoundError("Test asset was not found or timestamp is invalid") from exc
+        # Migration conflicts are integrity errors (HTTP 409), not missing assets.
+        # Keep migration outside the lookup exception handler so ValueError subclasses
+        # such as TestAssetConflictError retain their original meaning.
+        repository = self._repository(project_id)
+        try:
             item = repository.load_scenario(asset_id) if kind == "scenarios" else repository.load_case(asset_id)
         except (ValueError, TestAssetNotFoundError) as exc:
-            raise TestAssetNotFoundError("Test asset was not found or timestamp is invalid") from exc
+            raise TestAssetNotFoundError("Test asset was not found") from exc
         if item.project_id != project_id:
             raise TestAssetNotFoundError("Test asset was not found")
         allowed = {"draft": {"in_review"}, "in_review": {"draft", "approved"}, "approved": {"retired"}, "retired": set()}
