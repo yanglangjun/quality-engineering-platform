@@ -86,6 +86,10 @@ class ExecutionTask:
     recovery_operation_id: str | None = None
     quarantine_reason: str | None = None
     diagnostics: tuple[str, ...] = ()
+    operator_resolution_id: str | None = None
+    operator_resolved_by: str | None = None
+    operator_resolution_reason: str | None = None
+    operator_resolved_at: str | None = None
 
     def __post_init__(self):
         for name in ("task_id", "project_id", "plan_id", "run_id"):
@@ -257,9 +261,21 @@ class JsonExecutionTaskRepository:
                 "queued": {"claimed"},
                 "claimed": {"running", "failed", "interrupted", "needs_attention"},
                 "running": {"completed", "failed", "interrupted", "needs_attention"},
+                "needs_attention": {"completed", "interrupted"},
             }
             if task.status not in allowed.get(current.status, set()):
                 raise ExecutionTaskConflict("invalid or terminal execution task state transition")
+            if current.status == "needs_attention":
+                if not (task.operator_resolution_id and task.operator_resolved_by
+                        and task.operator_resolution_reason and task.operator_resolved_at):
+                    raise ExecutionTaskConflict("quarantine release requires a durable operator resolution")
+                if task.operator_resolution_id == current.operator_resolution_id:
+                    raise ExecutionTaskConflict("operator resolution was already applied")
+            elif any(getattr(task, name) != getattr(current, name) for name in (
+                "operator_resolution_id", "operator_resolved_by",
+                "operator_resolution_reason", "operator_resolved_at"
+            )):
+                raise ExecutionTaskConflict("operator resolution fields are immutable outside quarantine release")
             if current.status == "queued":
                 if not task.worker_id or task.lease_epoch != current.lease_epoch + 1:
                     raise ExecutionTaskConflict("claim requires a worker identity and incremented lease epoch")
