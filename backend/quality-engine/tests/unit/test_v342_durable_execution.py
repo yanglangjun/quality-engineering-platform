@@ -55,7 +55,7 @@ def test_task_update_uses_optimistic_version(tmp_path):
     digest = repo.save_snapshot("project-1", "plan-1", "task-1", {"revision": "abc"})
     task = _task(snapshot_digest=digest)
     repo.commit_task(task)
-    changed = replace(task, status="claimed", task_version=2)
+    changed = replace(task, status="claimed", worker_id="worker-1", lease_epoch=1, task_version=2)
     repo.update_task(changed, expected_version=1)
     with pytest.raises(ExecutionTaskConflict, match="version"):
         repo.update_task(replace(changed, status="running", task_version=2), expected_version=1)
