@@ -11,7 +11,7 @@ from api_discovery.ai_analysis import AnalysisError, AnalysisNotFoundError, Risk
 from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
 )
-from api_discovery.test_assets import (TestAssetConflictError, TestAssetNotFoundError, TestAssetService, TestAssetServiceError, RegressionSelectionError, RegressionSelectionService)
+from api_discovery.test_assets import (TestAssetConflictError, TestAssetNotFoundError, TestAssetService, TestAssetServiceError, RegressionSelectionError, RegressionSelectionService, RegressionPlanError, RegressionPlanNotFoundError, RegressionPlanService)
 from api_discovery.quality_assets import (
     QualityAssetError,
     QualityAssetNotFoundError,
@@ -31,6 +31,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     test_asset_root = Path(os.environ.get("QE_TEST_ASSET_ROOT", registry.database.parent / "test-assets"))
     test_assets = TestAssetService(registry, test_asset_root, analysis_root)
     regression = RegressionSelectionService(registry, assets.storage_root, test_asset_root, analysis_root)
+    plan_root = Path(os.environ.get("QE_REGRESSION_PLAN_ROOT", registry.database.parent / "regression-plans"))
+    regression_plans = RegressionPlanService(registry, regression, test_asset_root, plan_root)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "QEWorkspace/2.0"
@@ -160,7 +162,18 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 return True
             tail = parts[5:]
             try:
-                if method == "POST" and tail == ["regression-selection"]:
+                if method == "GET" and tail == ["regression-plans"]:
+                    self.send_json(200, regression_plans.list(project_id))
+                elif method == "GET" and len(tail) == 2 and tail[0] == "regression-plans":
+                    self.send_json(200, {"plan": regression_plans.get(project_id, tail[1])})
+                elif method == "POST" and tail == ["regression-plans"]:
+                    data = self.read_body()
+                    selected = data.get("selected_case_ids", [])
+                    self.send_json(201, {"plan": regression_plans.create(
+                        project_id, str(data.get("diff_id", "")), selected,
+                        data.get("note", ""), "local-user"
+                    )})
+                elif method == "POST" and tail == ["regression-selection"]:
                     data = self.read_body()
                     selected = data.get("selected_case_ids", [])
                     if not isinstance(selected, list):
@@ -181,11 +194,11 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 else:
                     self.error(404, "not_found", "Resource was not found")
                 return True
-            except (TestAssetNotFoundError, AnalysisNotFoundError) as exc:
+            except (TestAssetNotFoundError, AnalysisNotFoundError, RegressionPlanNotFoundError) as exc:
                 self.error(404, "test_asset_not_found", str(exc))
             except TestAssetConflictError as exc:
                 self.error(409, "test_asset_conflict", str(exc))
-            except (TestAssetServiceError, RegressionSelectionError) as exc:
+            except (TestAssetServiceError, RegressionSelectionError, RegressionPlanError) as exc:
                 self.error(400, "invalid_test_asset_request", str(exc))
             except Exception:
                 self.error(500, "internal_error", "The test asset request could not be completed")
