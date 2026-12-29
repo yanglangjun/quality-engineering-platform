@@ -50,6 +50,8 @@ The order below follows the end-user workflow. Slice boundaries can be adjusted 
 
 ### V2 — Quality asset explorer and change impact
 
+**Status:** Implemented in the V2 quality asset workspace slice; pending independent acceptance.
+
 **User outcome:** a user can inspect discovered APIs and schemas, understand their relationships/evidence, and see what changed between revisions.
 
 - API and DTO/schema lists, search/filter, detail panels, field constraints, source Evidence, and relationship navigation.
@@ -136,13 +138,15 @@ The order below follows the end-user workflow. Slice boundaries can be adjusted 
 
 | Area | Backend capability | Frontend product experience |
 |---|---|---|
-| P0–P2 discovery, relationships, revisions, impact | Implemented and verified | Not yet implemented |
+| P0–P2 discovery, relationships, revisions, impact | Implemented and verified | Exposed through the V2 quality asset workspace; independent acceptance pending |
 | P3 AI quality engineering | Planned | Not yet implemented |
 | P4 test asset management | Implemented, verified, frozen | Not yet implemented |
 | P5 verification execution | Implemented, verified, frozen | Not yet implemented |
 | P6.1–P6.10 governance and CI contract | Implemented, verified, frozen | Not yet implemented |
 | P6.11 status CLI | Implemented at baseline; prior pass reported | No UI/provider management experience yet |
-| V1–V8 vertical product slices | Planned | Planned |
+| V1 application shell and project workspace | Implemented and independently accepted | Implemented and independently accepted |
+| V2 quality asset explorer and change impact | Implemented; pending independent acceptance | Implemented; pending independent acceptance |
+| V3–V8 vertical product slices | Planned | Planned |
 
 The V1–V8 list is an initial delivery decomposition, not a promise that every slice will require exactly one commit regardless of scope. The governing rule is that each accepted slice is one complete frontend-plus-backend commit and one independent verification unit. If a slice proves too large, split it along a user-visible workflow boundary before implementation rather than shipping a backend-only half.
 
