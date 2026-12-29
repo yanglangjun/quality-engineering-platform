@@ -1,6 +1,6 @@
 """Approved AI proposal conversion and project-scoped test asset management."""
 from dataclasses import asdict, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 from typing import Any
@@ -143,7 +143,10 @@ class TestAssetService:
         allowed = {"draft": {"in_review"}, "in_review": {"draft", "approved"}, "approved": {"retired"}, "retired": set()}
         if status != item.status and status not in allowed[item.status]:
             raise TestAssetServiceError(f"Invalid lifecycle transition: {item.status} -> {status}")
-        updated = replace(item, status=status, updated_at=datetime.now(timezone.utc))
+        updated_at = datetime.now(timezone.utc)
+        if updated_at <= item.updated_at:
+            updated_at = item.updated_at + timedelta(microseconds=1)
+        updated = replace(item, status=status, updated_at=updated_at)
         if kind == "scenarios":
             self.repository.save_scenario(updated, expected_updated_at=expected)
         else:
