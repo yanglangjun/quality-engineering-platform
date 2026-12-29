@@ -357,7 +357,7 @@ class JsonVerificationRepository:
             if run.recovery_event_id == recovery_event_id and run.recovery_operation_id == recovery_operation_id:
                 event = self.load_recovery_event(recovery_event_id)
                 self._validate_recovery_event(
-                    event, run_id=run_id, task_id=task_id,
+                    event, event_id=recovery_event_id, run_id=run_id, task_id=task_id,
                     recovery_operation_id=recovery_operation_id, actor=actor,
                     reason=reason, expected_updated_at=expected_updated_at,
                 )
@@ -405,7 +405,7 @@ class JsonVerificationRepository:
                 if event_path.exists():
                     existing = json.loads(event_path.read_text(encoding="utf-8"))
                     self._validate_recovery_event(
-                        existing, run_id=run_id, task_id=task_id,
+                        existing, event_id=recovery_event_id, run_id=run_id, task_id=task_id,
                         recovery_operation_id=recovery_operation_id, actor=actor,
                         reason=reason, expected_updated_at=expected_updated_at,
                         prior_status=run.status,
@@ -431,11 +431,11 @@ class JsonVerificationRepository:
         return directory / f"{recovery_event_id}.json"
 
     @staticmethod
-    def _validate_recovery_event(event: dict, *, run_id: str, task_id: str,
+    def _validate_recovery_event(event: dict, *, event_id: str, run_id: str, task_id: str,
                                  recovery_operation_id: str, actor: str, reason: str,
                                  expected_updated_at: datetime, prior_status: str | None = None) -> None:
         expected = {
-            "schema_version": 1, "run_id": run_id, "task_id": task_id,
+            "schema_version": 1, "event_id": event_id, "run_id": run_id, "task_id": task_id,
             "recovery_operation_id": recovery_operation_id, "actor": actor,
             "reason": reason, "new_status": "error",
             "expected_updated_at": expected_updated_at.isoformat(),
