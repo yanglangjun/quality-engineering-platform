@@ -11,6 +11,65 @@ from typing import Any
 from .models import TestAssertion, TestCase, TestScenario, TestStep, TEST_ASSET_FORMAT_VERSION, validate_asset_id
 
 
+def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
+    """Copy legacy flat-root assets for one project into its canonical project directory.
+
+    The old V3.2 layout stored assets under <root>/{cases,scenarios}; the
+    canonical layout is <root>/<project_id>/{cases,scenarios}. Copies are
+    atomic, scoped by the embedded project_id, and never overwrite a
+    conflicting canonical asset. Legacy files remain as a recovery source.
+    """
+    if (not isinstance(project_id, str) or not project_id.strip()
+            or project_id in {".", ".."} or "/" in project_id or "\\" in project_id):
+        raise ValueError("Invalid project identifier")
+    base = Path(root)
+    target_root = base / project_id
+    target_repo = JsonTestAssetRepository(target_root)
+    for kind in ("scenarios", "cases"):
+        legacy_dir = base / kind
+        if not legacy_dir.is_dir() or legacy_dir.is_symlink():
+            continue
+        target_dir = target_root / kind
+        for source in sorted(legacy_dir.glob("*.json")):
+            if source.is_symlink() or not source.is_file():
+                continue
+            try:
+                payload = json.loads(source.read_text(encoding="utf-8"))
+                asset = payload["asset"]
+                if payload.get("format_version") != TEST_ASSET_FORMAT_VERSION:
+                    continue
+                if asset.get("project_id") != project_id or asset.get(
+                    "scenario_id" if kind == "scenarios" else "case_id"
+                ) != source.stem:
+                    continue
+                validate_asset_id(source.stem)
+            except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+                continue
+            destination = target_dir / source.name
+            if destination.exists():
+                try:
+                    current = json.loads(destination.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                    raise TestAssetConflictError("Canonical test asset is unreadable: " + source.stem) from exc
+                if current != payload:
+                    raise TestAssetConflictError("Conflicting legacy and project-scoped test asset: " + source.stem)
+                continue
+            target_dir.mkdir(parents=True, exist_ok=True)
+            fd, temporary = tempfile.mkstemp(prefix="." + source.stem + "-", suffix=".tmp", dir=target_dir)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(source.read_bytes())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, destination)
+            except Exception:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
+                raise
+
+
 class TestAssetNotFoundError(LookupError):
     pass
 
