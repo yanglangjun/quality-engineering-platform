@@ -12,6 +12,7 @@ from api_discovery.verification.execution_tasks import (
     ExecutionTask, ExecutionTaskConflict, ExecutionTaskError,
     JsonExecutionTaskRepository,
 )
+import api_discovery.verification.durable_execution as durable_execution_module
 from api_discovery.verification.durable_execution import DurableRegressionExecutionService
 
 
@@ -239,3 +240,55 @@ def test_stop_waits_for_inflight_enqueue_commit_before_releasing_owner(tmp_path)
     assert enqueue_done.is_set() and stop_done.is_set()
     assert not errors
     assert service._owner_fd is None
+
+
+
+def test_stop_waits_for_inflight_start_before_returning(tmp_path, monkeypatch):
+    entered_open = threading.Event()
+    release_open = threading.Event()
+    start_done = threading.Event()
+    stop_done = threading.Event()
+    errors = []
+    real_open = durable_execution_module.os.open
+
+    def blocking_open(path, *args, **kwargs):
+        if Path(path).name == ".qe-service-owner.lock":
+            entered_open.set()
+            assert release_open.wait(3)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(durable_execution_module.os, "open", blocking_open)
+    service = DurableRegressionExecutionService(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+
+    def start():
+        try:
+            service.start()
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            start_done.set()
+
+    def stop():
+        service.stop(grace_seconds=2)
+        stop_done.set()
+
+    start_thread = threading.Thread(target=start)
+    start_thread.start()
+    assert entered_open.wait(2)
+    stop_thread = threading.Thread(target=stop)
+    stop_thread.start()
+    time.sleep(0.05)
+    assert not stop_done.is_set()
+    release_open.set()
+    start_thread.join(3)
+    stop_thread.join(3)
+
+    assert start_done.is_set() and stop_done.is_set()
+    assert not errors
+    assert service._owner_fd is None
+    assert service._stopping is True
+    assert not any(thread.is_alive() for thread in service._threads)
