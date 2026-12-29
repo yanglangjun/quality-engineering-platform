@@ -338,6 +338,7 @@ class VerificationDispatchService:
             project_id=project_id, revision=revision,
             output_limit_bytes=self._output_limit,
             network_targets=self._network_targets,
+            run_id=run_id,
         )
         try:
             result = self._executor.execute(request, cancel_event=cancel_event)

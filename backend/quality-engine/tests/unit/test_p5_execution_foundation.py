@@ -4,7 +4,10 @@ import time
 
 import pytest
 
-from api_discovery.execution import ExecutionRequest, ExecutionStatus, LocalProcessExecutor
+from api_discovery.execution import (
+    ExecutionRequest, ExecutionStatus, LocalProcessExecutor,
+    ExecutionResourceRegistry, LocalProcessExecutorRecoveryAdapter,
+)
 
 
 def _request(tmp_path, *command, **kwargs):
@@ -118,3 +121,71 @@ def test_execution_result_rejects_inconsistent_status_and_exit_code():
         ExecutionResult("exec-3", ExecutionStatus.SUCCEEDED, now, now, 0.0, exit_code=2)
     with pytest.raises(ValueError, match="ExecutionStatus"):
         ExecutionResult("exec-3", "succeeded", now, now, 0.0, exit_code=0)
+
+
+def test_run_scoped_local_process_writes_durable_resource_lifecycle(tmp_path):
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    executor = LocalProcessExecutor(resource_registry=registry)
+    request = _request(
+        tmp_path, sys.executable, "-c", "print('tracked')", run_id="run-ledger"
+    )
+    result = executor.execute(request)
+    assert result.status is ExecutionStatus.SUCCEEDED
+    events = registry.events_for_run("run-ledger")
+    assert [event["event_type"] for event in events] == ["prepared", "started", "absent"]
+    identity = events[-1]["identity"]
+    assert identity["pid"] > 0
+    assert identity["process_group_id"] == identity["pid"]
+    assert events[-1]["executor_kind"] == "local-process"
+    assert LocalProcessExecutorRecoveryAdapter(registry).verify_absent(
+        run_id="run-ledger", snapshot={"run_id": "run-ledger"}
+    )
+
+
+def test_local_process_recovery_adapter_fails_closed_for_active_or_missing_resource(tmp_path):
+    import os
+    import signal
+    import subprocess
+
+    if os.name != "posix":
+        pytest.skip("POSIX process-group recovery")
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    adapter = LocalProcessExecutorRecoveryAdapter(registry)
+    assert not adapter.verify_absent(run_id="missing-run", snapshot={})
+
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+    )
+    try:
+        identity = {
+            "platform": "posix", "pid": process.pid,
+            "process_group_id": process.pid,
+            "process_start_token": __import__(
+                "api_discovery.execution.resources", fromlist=["process_start_token"]
+            ).process_start_token(process.pid),
+        }
+        registry.append(
+            run_id="run-active", execution_id="exec-active",
+            executor_kind="local-process", event_type="prepared", identity=identity,
+        )
+        registry.append(
+            run_id="run-active", execution_id="exec-active",
+            executor_kind="local-process", event_type="started", identity=identity,
+        )
+        assert not adapter.verify_absent(run_id="run-active", snapshot={"run_id": "run-active"})
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=3)
+    assert adapter.verify_absent(run_id="run-active", snapshot={})
+
+
+def test_run_scoped_local_process_requires_resource_registry(tmp_path):
+    request = _request(
+        tmp_path, sys.executable, "-c", "print('must not launch')", run_id="run-no-ledger"
+    )
+    with pytest.raises(ValueError, match="durable resource registry"):
+        LocalProcessExecutor().execute(request)

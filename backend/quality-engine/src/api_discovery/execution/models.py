@@ -32,10 +32,17 @@ class ExecutionRequest:
     revision: str | None = None
     output_limit_bytes: int = 1_048_576
     network_targets: Mapping[str, str] = field(default_factory=dict)
+    run_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.execution_id, str) or not _ID_PATTERN.fullmatch(self.execution_id):
             raise ValueError("execution_id must be 1-128 safe ASCII identifier characters")
+        if self.run_id is not None and (
+            not isinstance(self.run_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", self.run_id)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", self.execution_id)
+        ):
+            raise ValueError("run-scoped execution identifiers must use safe ASCII characters")
         if isinstance(self.command, (str, bytes)):
             raise ValueError("command must be an argument sequence, not a string")
         try:

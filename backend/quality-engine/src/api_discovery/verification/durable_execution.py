@@ -36,7 +36,7 @@ class DurableRegressionExecutionService:
     def __init__(self, *, plans, verification_runs, verification_records, policy,
                  task_root: Path | str, verification_root: Path | str,
                  worker_count: int = 1, operator_token: str | None = None,
-                 executor_recovery=None, executor_recovery_timeout_seconds: float = 5.0):
+                 executor_recovery=None, executor_recovery_timeout_seconds: float = 15.0):
         if not isinstance(worker_count, int) or isinstance(worker_count, bool) or not 1 <= worker_count <= 4:
             raise ValueError("worker_count must be between 1 and 4")
         self.plans = plans

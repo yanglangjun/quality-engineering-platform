@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ from threading import Event
 
 from .local_process import LocalProcessExecutor
 from .models import ExecutionRequest, ExecutionResult, ExecutionStatus
+from .resources import ExecutionResourceRegistry
 
 
 def _default_container_user() -> str:
@@ -75,7 +77,8 @@ class DockerExecutor:
     """
 
     def __init__(self, config: DockerExecutionConfig, *,
-                 process_executor: LocalProcessExecutor | None = None):
+                 process_executor: LocalProcessExecutor | None = None,
+                 resource_registry: ExecutionResourceRegistry | None = None):
         self._config = config
         root = Path(config.workspace_root).resolve(strict=True)
         if not root.is_dir():
@@ -86,6 +89,7 @@ class DockerExecutor:
         if "," in str(root):
             raise ValueError("resolved workspace_root cannot contain Docker mount separators")
         self._workspace_root = root
+        self._resource_registry = resource_registry
         cli_env = dict(config.docker_environment)
         if "PATH" not in cli_env:
             cli_env["PATH"] = os.environ.get("PATH", "")
@@ -94,9 +98,19 @@ class DockerExecutor:
         self._process = process_executor or LocalProcessExecutor(base_environment=cli_env)
 
     @staticmethod
-    def _container_name(execution_id: str) -> str:
+    def _container_name(execution_id: str, run_id: str | None = None) -> str:
+        if run_id is not None:
+            digest = hashlib.sha256(f"{run_id}:{execution_id}".encode("utf-8")).hexdigest()[:24]
+            return f"qe-{digest}"
         safe = re.sub(r"[^a-zA-Z0-9_.-]+", "-", execution_id).strip("-.")[:48] or "run"
         return f"qe-{safe}-{uuid.uuid4().hex[:12]}"
+
+    @staticmethod
+    def _network_name(execution_id: str, run_id: str | None = None) -> str:
+        if run_id is not None:
+            digest = hashlib.sha256(f"{run_id}:{execution_id}:network".encode("utf-8")).hexdigest()[:20]
+            return f"qe-net-{digest}"
+        return f"qe-net-{uuid.uuid4().hex[:20]}"
 
     def _workspace_location(self, working_directory: str) -> str:
         requested = Path(working_directory).resolve(strict=True)
@@ -115,6 +129,14 @@ class DockerExecutor:
         c = self._config
         argv = [
             c.docker_executable, "run", "--pull=never", "--name", container_name,
+        ]
+        if request.run_id is not None:
+            argv.extend([
+                "--label", "com.quality-engineering-platform.managed=true",
+                "--label", f"com.quality-engineering-platform.run-id={request.run_id}",
+                "--label", f"com.quality-engineering-platform.execution-id={request.execution_id}",
+            ])
+        argv.extend([
             "--network", network_name or "none", "--user", c.user,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
             "--read-only", "--cpus", str(c.cpus), "--memory", c.memory,
@@ -122,7 +144,7 @@ class DockerExecutor:
             "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={c.tmpfs_size}",
             "--mount", f"type=bind,src={self._workspace_root},dst=/workspace",
             "--workdir", workdir,
-        ]
+        ])
         if environment_file is not None:
             argv.extend(["--env-file", environment_file])
         argv.extend([c.image, *request.command])
@@ -184,15 +206,24 @@ class DockerExecutor:
             output_limit_bytes=16_384,
         ))
 
-    def _prepare_internal_network(self, request: ExecutionRequest) -> tuple[str | None, tuple[tuple[str, str], ...], str | None]:
+    def _prepare_internal_network(self, request: ExecutionRequest,
+                                  requested_network_name: str | None = None) -> tuple[str | None, tuple[tuple[str, str], ...], str | None]:
         if not request.network_targets:
             return None, (), None
-        network_name = f"qe-net-{uuid.uuid4().hex[:20]}"
+        network_name = requested_network_name or self._network_name(request.execution_id, request.run_id)
+        network_create_command = [
+            self._config.docker_executable, "network", "create",
+            "--driver", "bridge", "--internal", "--label",
+            "com.quality-engineering-platform.managed=true",
+        ]
+        if request.run_id is not None:
+            network_create_command.extend([
+                "--label", f"com.quality-engineering-platform.run-id={request.run_id}",
+                "--label", f"com.quality-engineering-platform.execution-id={request.execution_id}",
+            ])
+        network_create_command.append(network_name)
         created = self._network_control(
-            request, "network-create",
-            (self._config.docker_executable, "network", "create",
-             "--driver", "bridge", "--internal", "--label",
-             "com.quality-engineering-platform.managed=true", network_name),
+            request, "network-create", tuple(network_create_command),
         )
         if created.status is not ExecutionStatus.SUCCEEDED:
             return None, (), created.stderr.strip() or created.error_message or "failed to create isolated internal network"
@@ -241,9 +272,30 @@ class DockerExecutor:
         return "; ".join(errors) if errors else None
 
     def execute(self, request: ExecutionRequest, *, cancel_event: Event | None = None) -> ExecutionResult:
-        container_name = self._container_name(request.execution_id)
+        container_name = self._container_name(request.execution_id, request.run_id)
+        network_name = (
+            self._network_name(request.execution_id, request.run_id)
+            if request.network_targets else None
+        )
+        resource_identity = {
+            "container_name": container_name,
+            "network_name": network_name,
+            "docker_executable": self._config.docker_executable,
+            "workspace_root": str(self._workspace_root),
+            "labels": {
+                "com.quality-engineering-platform.managed": "true",
+                "com.quality-engineering-platform.run-id": request.run_id,
+                "com.quality-engineering-platform.execution-id": request.execution_id,
+            } if request.run_id is not None else {},
+        }
+        if request.run_id is not None:
+            if self._resource_registry is None:
+                raise ValueError("run-scoped Docker execution requires a durable resource registry")
+            self._resource_registry.append(
+                run_id=request.run_id, execution_id=request.execution_id,
+                executor_kind="docker", event_type="prepared", identity=resource_identity,
+            )
         environment_file = None
-        network_name = None
         connected_targets: tuple[tuple[str, str], ...] = ()
         try:
             if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) for key in request.environment):
@@ -256,9 +308,18 @@ class DockerExecutor:
                 with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
                     for key, value in sorted(request.environment.items()):
                         stream.write(f"{key}={value}\n")
-            network_name, connected_targets, network_error = self._prepare_internal_network(request)
+            created_network, connected_targets, network_error = self._prepare_internal_network(
+                request, requested_network_name=network_name
+            )
+            network_name = created_network or network_name
+            resource_identity["network_name"] = network_name
             if network_error:
                 raise RuntimeError(f"controlled network setup failed: {network_error}")
+            if request.run_id is not None:
+                self._resource_registry.append(
+                    run_id=request.run_id, execution_id=request.execution_id,
+                    executor_kind="docker", event_type="started", identity=resource_identity,
+                )
             argv = self._run_argv(request, container_name, environment_file, network_name)
         except Exception as exc:
             if environment_file:
@@ -273,6 +334,17 @@ class DockerExecutor:
                     request, network_name, connected_targets,
                 )
                 cleanup_retry_succeeded = cleanup_retry_error is None
+            resource_error = None
+            if request.run_id is not None:
+                try:
+                    self._resource_registry.append(
+                        run_id=request.run_id, execution_id=request.execution_id,
+                        executor_kind="docker",
+                        event_type=("absent" if network_name is None or cleanup_retry_succeeded else "unknown"),
+                        identity=resource_identity,
+                    )
+                except Exception as registry_exc:
+                    resource_error = registry_exc
             from datetime import datetime, timezone
             now = datetime.now(timezone.utc)
             detail = str(exc)
@@ -280,10 +352,12 @@ class DockerExecutor:
                 detail += "; temporary network cleanup succeeded on retry"
             elif cleanup_retry_error:
                 detail += f"; temporary network cleanup retry failed: {cleanup_retry_error}"
+            if resource_error is not None:
+                detail += f"; resource ledger update failed: {type(resource_error).__name__}"
             return ExecutionResult(
                 execution_id=request.execution_id, status=ExecutionStatus.ERROR,
                 started_at=now, finished_at=now, duration_seconds=0.0,
-                error_type=type(exc).__name__, error_message=detail,
+                error_type=("ResourceRegistryError" if resource_error is not None else type(exc).__name__), error_message=detail,
             )
 
         try:
@@ -327,6 +401,27 @@ class DockerExecutor:
         network_cleanup_error = None
         if network_name is not None:
             network_cleanup_error = self._cleanup_internal_network(request, network_name, connected_targets)
+        resource_error = None
+        if request.run_id is not None:
+            try:
+                self._resource_registry.append(
+                    run_id=request.run_id, execution_id=request.execution_id,
+                    executor_kind="docker",
+                    event_type=("absent" if cleanup is None and network_cleanup_error is None else "unknown"),
+                    identity=resource_identity,
+                )
+            except Exception as exc:
+                resource_error = exc
+        if resource_error is not None:
+            return ExecutionResult(
+                execution_id=result.execution_id, status=ExecutionStatus.ERROR,
+                started_at=result.started_at, finished_at=result.finished_at,
+                duration_seconds=result.duration_seconds, stdout=result.stdout,
+                stderr=result.stderr, stdout_truncated=result.stdout_truncated,
+                stderr_truncated=result.stderr_truncated,
+                error_type="ResourceRegistryError",
+                error_message=f"executor resource lifecycle could not be persisted: {type(resource_error).__name__}",
+            )
         if network_cleanup_error and cleanup is None:
             cleanup = ExecutionResult(
                 execution_id=f"{request.execution_id}-network-cleanup",
@@ -357,3 +452,85 @@ class DockerExecutor:
                 error_type='ContainerCleanupError', error_message=f'Container cleanup could not be confirmed: {detail}',
             )
         return result
+
+
+
+class DockerExecutorRecoveryAdapter:
+    """Read-only Docker resource absence verifier backed by the ownership ledger."""
+
+    def __init__(self, config: DockerExecutionConfig, registry: ExecutionResourceRegistry,
+                 *, process_executor: LocalProcessExecutor | None = None,
+                 inspect_timeout_seconds: float = 2.0):
+        if not isinstance(inspect_timeout_seconds, (int, float)) or isinstance(inspect_timeout_seconds, bool) or inspect_timeout_seconds <= 0:
+            raise ValueError("inspect_timeout_seconds must be positive")
+        self._config = config
+        self._registry = registry
+        self._timeout = float(inspect_timeout_seconds)
+        cli_env = dict(config.docker_environment)
+        if "PATH" not in cli_env:
+            cli_env["PATH"] = os.environ.get("PATH", "")
+        if "HOME" not in cli_env and os.environ.get("HOME"):
+            cli_env["HOME"] = os.environ["HOME"]
+        self._process = process_executor or LocalProcessExecutor(base_environment=cli_env)
+
+    def _resource_is_absent(self, kind: str, name: str) -> bool:
+        result = self._process.execute(ExecutionRequest(
+            execution_id=f"recovery-{uuid.uuid4().hex[:16]}",
+            command=(self._config.docker_executable, kind, "inspect", name),
+            working_directory=str(self._workspace_root),
+            timeout_seconds=self._timeout,
+            environment=dict(self._config.docker_environment),
+            output_limit_bytes=16_384,
+        ))
+        if result.status is ExecutionStatus.SUCCEEDED:
+            return False
+        if result.status is not ExecutionStatus.FAILED:
+            return False
+        diagnostic = (result.stdout + " " + result.stderr + " " + (result.error_message or "")).lower()
+        return "no such" in diagnostic or "not found" in diagnostic
+
+    @property
+    def _workspace_root(self) -> Path:
+        return Path(self._config.workspace_root).resolve(strict=True)
+
+    def _all_resources_absent(self, latest: tuple[dict, ...], run_id: str) -> bool:
+        for record in latest:
+            if record["executor_kind"] != "docker":
+                return False
+            identity = record["identity"]
+            labels = identity.get("labels")
+            if (identity.get("docker_executable") != self._config.docker_executable
+                    or identity.get("workspace_root") != str(self._workspace_root)
+                    or not isinstance(labels, dict)
+                    or labels.get("com.quality-engineering-platform.managed") != "true"
+                    or labels.get("com.quality-engineering-platform.run-id") != run_id
+                    or labels.get("com.quality-engineering-platform.execution-id") != record["execution_id"]):
+                return False
+            container_name = identity.get("container_name")
+            if not isinstance(container_name, str) or not self._resource_is_absent("container", container_name):
+                return False
+            network_name = identity.get("network_name")
+            if network_name is not None and (
+                not isinstance(network_name, str)
+                or not self._resource_is_absent("network", network_name)
+            ):
+                return False
+        return True
+
+    def verify_absent(self, *, run_id: str, snapshot: dict) -> bool:
+        if not isinstance(snapshot, dict) or snapshot.get("run_id") != run_id:
+            return False
+        latest = self._registry.latest_for_run(run_id)
+        if not latest:
+            return False
+        # After a crash or unknown state, require a quiet window to catch delayed
+        # Docker daemon resource creation. A recorded cleanup still gets a fresh inspect.
+        quiet_required = 0.0 if all(record["event_type"] == "absent" for record in latest) else self._config.cleanup_timeout_seconds
+        deadline = time.monotonic() + quiet_required
+        while True:
+            if not self._all_resources_absent(latest, run_id):
+                return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(0.25, remaining))

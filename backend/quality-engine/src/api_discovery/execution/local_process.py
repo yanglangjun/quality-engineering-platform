@@ -11,18 +11,21 @@ from threading import Event, Thread
 from typing import Mapping
 
 from .models import ExecutionRequest, ExecutionResult, ExecutionStatus
+from .resources import ExecutionResourceRegistry, process_group_exists, process_start_token
 
 
 class LocalProcessExecutor:
     """Run trusted commands without a shell; capture is bounded and lifecycle-aware."""
 
     def __init__(self, *, base_environment: Mapping[str, str] | None = None,
-                 termination_grace_seconds: float = 0.5, poll_interval_seconds: float = 0.05):
+                 termination_grace_seconds: float = 0.5, poll_interval_seconds: float = 0.05,
+                 resource_registry: ExecutionResourceRegistry | None = None):
         if termination_grace_seconds < 0 or poll_interval_seconds <= 0:
             raise ValueError("invalid process timing configuration")
         self._base_environment = dict(base_environment or {})
         self._grace = termination_grace_seconds
         self._poll = poll_interval_seconds
+        self._resource_registry = resource_registry
 
     @staticmethod
     def _drain(stream, limit: int, sink: list, truncated: list, done: Event) -> None:
@@ -57,6 +60,18 @@ class LocalProcessExecutor:
         readers = []
         reader_done = [Event(), Event()]
         process_group_id = None
+        resource_identity = {
+            "platform": os.name, "pid": None, "process_group_id": None,
+            "process_start_token": None,
+        }
+        if request.run_id is not None:
+            if self._resource_registry is None:
+                raise ValueError("run-scoped local execution requires a durable resource registry")
+            self._resource_registry.append(
+                run_id=request.run_id, execution_id=request.execution_id,
+                executor_kind="local-process", event_type="prepared",
+                identity=resource_identity,
+            )
         deadline = started + request.timeout_seconds
         try:
             cwd = Path(request.working_directory).resolve(strict=True)
@@ -71,6 +86,17 @@ class LocalProcessExecutor:
             )
             if os.name == "posix":
                 process_group_id = process.pid
+            if request.run_id is not None:
+                resource_identity.update({
+                    "pid": process.pid,
+                    "process_group_id": process_group_id,
+                    "process_start_token": process_start_token(process.pid),
+                })
+                self._resource_registry.append(
+                    run_id=request.run_id, execution_id=request.execution_id,
+                    executor_kind="local-process", event_type="started",
+                    identity=resource_identity,
+                )
             readers = [
                 Thread(target=self._drain, args=(process.stdout, request.output_limit_bytes, out_parts, out_truncated, reader_done[0]), daemon=True),
                 Thread(target=self._drain, args=(process.stderr, request.output_limit_bytes, err_parts, err_truncated, reader_done[1]), daemon=True),
@@ -122,6 +148,37 @@ class LocalProcessExecutor:
             for reader in readers:
                 reader.join(timeout=0.1)
 
+        resource_record_error = None
+        if request.run_id is not None:
+            try:
+                if process is None:
+                    resource_event = "absent"
+                elif os.name == "posix" and process_group_id is not None:
+                    if process_group_exists(process_group_id):
+                        self._terminate_group(process, process_group_id)
+                    resource_event = (
+                        "absent" if not process_group_exists(process_group_id) else "unknown"
+                    )
+                else:
+                    # Windows process-tree identity cannot be proven after restart
+                    # by this executor; retain an unknown resource state.
+                    resource_event = "unknown"
+                self._resource_registry.append(
+                    run_id=request.run_id, execution_id=request.execution_id,
+                    executor_kind="local-process", event_type=resource_event,
+                    identity=resource_identity,
+                )
+                if resource_event != "absent":
+                    resource_record_error = RuntimeError(
+                        "local process-group absence could not be verified"
+                    )
+            except Exception as exc:
+                resource_record_error = exc
+        if resource_record_error is not None:
+            status = ExecutionStatus.ERROR
+            exit_code = None
+            error_type = "ResourceRegistryError"
+            error_message = str(resource_record_error)
         duration = max(0.0, time.monotonic() - started)
         finished_at = max(datetime.now(timezone.utc), started_at)
         stdout = b"".join(out_parts).decode("utf-8", errors="replace")

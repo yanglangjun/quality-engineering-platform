@@ -5,7 +5,8 @@ import pytest
 
 from api_discovery.execution import (
     DockerExecutionConfig, DockerExecutor, ExecutionRequest,
-    ExecutionResult, ExecutionStatus,
+    ExecutionResult, ExecutionStatus, ExecutionResourceRegistry,
+    DockerExecutorRecoveryAdapter,
 )
 
 
@@ -406,3 +407,218 @@ def test_delayed_daemon_container_creation_is_reconciled_after_cli_timeout(tmp_p
     assert result.error_type is None
     assert process.inspect_count >= 4
     assert process.removed
+
+
+def test_run_scoped_docker_executor_records_container_ownership_and_cleanup(tmp_path):
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    process = FakeProcessExecutor()
+    executor = DockerExecutor(
+        _config(tmp_path), process_executor=process, resource_registry=registry
+    )
+    request = _request(tmp_path, run_id="run-docker")
+    result = executor.execute(request)
+    assert result.status is ExecutionStatus.SUCCEEDED
+    events = registry.events_for_run("run-docker")
+    assert [event["event_type"] for event in events] == ["prepared", "started", "absent"]
+    identity = events[-1]["identity"]
+    assert identity["container_name"].startswith("qe-")
+    assert identity["network_name"] is None
+    assert identity["labels"]["com.quality-engineering-platform.run-id"] == "run-docker"
+    run_command = next(item[0].command for item in process.requests if item[0].command[1] == "run")
+    assert "com.quality-engineering-platform.managed=true" in run_command
+    assert "com.quality-engineering-platform.run-id=run-docker" in run_command
+    assert "com.quality-engineering-platform.execution-id=run-123" in run_command
+
+
+def test_docker_executor_recovery_adapter_requires_record_and_confirms_absence(tmp_path):
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    adapter_process = FakeProcessExecutor()
+    adapter = DockerExecutorRecoveryAdapter(
+        _config(tmp_path), registry, process_executor=adapter_process
+    )
+    assert not adapter.verify_absent(run_id="run-unrecorded", snapshot={})
+    identity = {
+        "container_name": "qe-owned-container",
+        "network_name": None,
+        "docker_executable": "docker",
+        "workspace_root": str(tmp_path),
+        "labels": {
+            "com.quality-engineering-platform.managed": "true",
+            "com.quality-engineering-platform.run-id": "run-owned",
+            "com.quality-engineering-platform.execution-id": "run-owned-execution",
+        },
+    }
+    registry.append(
+        run_id="run-owned", execution_id="run-owned-execution",
+        executor_kind="docker", event_type="prepared", identity=identity,
+    )
+    assert not adapter.verify_absent(run_id="run-owned", snapshot={"run_id": "run-owned"})
+    adapter_process.removed.add("qe-owned-container")
+    assert adapter.verify_absent(run_id="run-owned", snapshot={})
+
+
+def test_docker_executor_recovery_adapter_fails_closed_on_daemon_errors(tmp_path):
+    class DaemonUnavailable:
+        def execute(self, request, *, cancel_event=None):
+            return _result(
+                request.execution_id, ExecutionStatus.FAILED,
+                exit_code=1, stderr="Cannot connect to the Docker daemon",
+            )
+
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    identity = {
+        "container_name": "qe-unknown-container",
+        "network_name": None,
+        "docker_executable": "docker",
+        "workspace_root": str(tmp_path),
+        "labels": {
+            "com.quality-engineering-platform.managed": "true",
+            "com.quality-engineering-platform.run-id": "run-unknown",
+            "com.quality-engineering-platform.execution-id": "run-unknown-execution",
+        },
+    }
+    registry.append(
+        run_id="run-unknown", execution_id="run-unknown-execution",
+        executor_kind="docker", event_type="unknown", identity=identity,
+    )
+    adapter = DockerExecutorRecoveryAdapter(
+        _config(tmp_path), registry, process_executor=DaemonUnavailable()
+    )
+    assert not adapter.verify_absent(run_id="run-unknown", snapshot={"run_id": "run-unknown"})
+
+
+def test_run_scoped_docker_executor_requires_resource_registry(tmp_path):
+    executor = DockerExecutor(_config(tmp_path), process_executor=FakeProcessExecutor())
+    with pytest.raises(ValueError, match="durable resource registry"):
+        executor.execute(_request(tmp_path, run_id="run-without-ledger"))
+
+
+def test_run_scoped_docker_executor_tracks_and_verifies_internal_network(tmp_path):
+    class NetworkAwareProcess(FakeProcessExecutor):
+        def __init__(self):
+            super().__init__()
+            self.removed_networks = set()
+
+        def execute(self, request, *, cancel_event=None):
+            command = request.command
+            if len(command) >= 4 and command[1:3] == ("network", "inspect"):
+                name = command[3]
+                if name in self.removed_networks:
+                    return _result(request.execution_id, ExecutionStatus.FAILED,
+                                   exit_code=1, stderr="No such network")
+                return _result(request.execution_id)
+            if len(command) >= 4 and command[1:3] == ("network", "rm"):
+                self.removed_networks.add(command[3])
+            return super().execute(request, cancel_event=cancel_event)
+
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    process = NetworkAwareProcess()
+    executor = DockerExecutor(
+        _config(tmp_path), process_executor=process, resource_registry=registry
+    )
+    request = _request(
+        tmp_path, run_id="run-network",
+        network_targets={"service.test": "a" * 64},
+    )
+    result = executor.execute(request)
+    assert result.status is ExecutionStatus.SUCCEEDED
+    events = registry.events_for_run("run-network")
+    assert [event["event_type"] for event in events] == ["prepared", "started", "absent"]
+    identity = events[-1]["identity"]
+    assert identity["network_name"].startswith("qe-net-")
+    create = next(item[0].command for item in process.requests
+                  if item[0].command[1:3] == ("network", "create"))
+    assert "com.quality-engineering-platform.run-id=run-network" in create
+    adapter = DockerExecutorRecoveryAdapter(
+        _config(tmp_path), registry, process_executor=process
+    )
+    assert adapter.verify_absent(run_id="run-network", snapshot={"run_id": "run-network"})
+
+
+def test_docker_recovery_adapter_does_not_ignore_a_remaining_network(tmp_path):
+    class NetworkAwareProcess(FakeProcessExecutor):
+        def __init__(self):
+            super().__init__()
+            self.removed_networks = set()
+
+        def execute(self, request, *, cancel_event=None):
+            command = request.command
+            if len(command) >= 4 and command[1:3] == ("network", "inspect"):
+                if command[3] in self.removed_networks:
+                    return _result(request.execution_id, ExecutionStatus.FAILED,
+                                   exit_code=1, stderr="No such network")
+                return _result(request.execution_id)
+            return super().execute(request, cancel_event=cancel_event)
+
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    process = NetworkAwareProcess()
+    identity = {
+        "container_name": "qe-network-container",
+        "network_name": "qe-network-resource",
+        "docker_executable": "docker",
+        "workspace_root": str(tmp_path),
+        "labels": {
+            "com.quality-engineering-platform.managed": "true",
+            "com.quality-engineering-platform.run-id": "run-network-remains",
+            "com.quality-engineering-platform.execution-id": "exec-network-remains",
+        },
+    }
+    registry.append(
+        run_id="run-network-remains", execution_id="exec-network-remains",
+        executor_kind="docker", event_type="unknown", identity=identity,
+    )
+    process.removed.add(identity["container_name"])
+    adapter = DockerExecutorRecoveryAdapter(
+        _config(tmp_path), registry, process_executor=process
+    )
+    assert not adapter.verify_absent(
+        run_id="run-network-remains", snapshot={"run_id": "run-network-remains"}
+    )
+    process.removed_networks.add(identity["network_name"])
+    assert adapter.verify_absent(
+        run_id="run-network-remains", snapshot={"run_id": "run-network-remains"}
+    )
+
+
+def test_docker_recovery_requires_quiet_window_after_unfinished_launch(tmp_path):
+    class DelayedContainerProcess(FakeProcessExecutor):
+        def __init__(self):
+            super().__init__()
+            self.inspect_count = 0
+
+        def execute(self, request, *, cancel_event=None):
+            command = request.command
+            if len(command) >= 4 and command[1:3] == ("container", "inspect"):
+                self.inspect_count += 1
+                if self.inspect_count < 3:
+                    self.requests.append((request, cancel_event))
+                    return _result(request.execution_id, ExecutionStatus.FAILED,
+                                   exit_code=1, stderr="No such container")
+                return _result(request.execution_id)
+            return super().execute(request, cancel_event=cancel_event)
+
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    identity = {
+        "container_name": "qe-delayed-container",
+        "network_name": None,
+        "docker_executable": "docker",
+        "workspace_root": str(tmp_path),
+        "labels": {
+            "com.quality-engineering-platform.managed": "true",
+            "com.quality-engineering-platform.run-id": "run-delayed",
+            "com.quality-engineering-platform.execution-id": "exec-delayed",
+        },
+    }
+    registry.append(
+        run_id="run-delayed", execution_id="exec-delayed",
+        executor_kind="docker", event_type="started", identity=identity,
+    )
+    process = DelayedContainerProcess()
+    adapter = DockerExecutorRecoveryAdapter(
+        _config(tmp_path, cleanup_timeout_seconds=0.5),
+        registry, process_executor=process,
+    )
+    assert not adapter.verify_absent(
+        run_id="run-delayed", snapshot={"run_id": "run-delayed"}
+    )
+    assert process.inspect_count >= 3
