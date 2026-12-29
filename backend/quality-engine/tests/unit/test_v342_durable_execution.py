@@ -13,6 +13,7 @@ from api_discovery.verification.execution_tasks import (
     JsonExecutionTaskRepository,
 )
 import api_discovery.verification.durable_execution as durable_execution_module
+import api_discovery.verification.durable_execution as durable_execution_module
 from api_discovery.verification.durable_execution import DurableRegressionExecutionService
 
 
@@ -292,3 +293,38 @@ def test_stop_waits_for_inflight_start_before_returning(tmp_path, monkeypatch):
     assert service._owner_fd is None
     assert service._stopping is True
     assert not any(thread.is_alive() for thread in service._threads)
+
+
+
+def test_worker_thread_start_failure_rolls_back_owner_and_partial_pool(tmp_path, monkeypatch):
+    real_start = threading.Thread.start
+
+    def fail_second_worker(thread):
+        if thread.name == "qe-task-worker-2":
+            raise RuntimeError("simulated thread start failure")
+        return real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_second_worker)
+    kwargs = dict(
+        plans=_Plans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification", worker_count=2,
+    )
+    service = DurableRegressionExecutionService(**kwargs)
+
+    with pytest.raises(RuntimeError, match="simulated thread start failure"):
+        service.start()
+
+    assert service._owner_fd is None
+    assert service._stopping is True
+    assert service._threads == []
+    assert not any(thread.is_alive() for thread in service._threads)
+
+    monkeypatch.setattr(threading.Thread, "start", real_start)
+    replacement = DurableRegressionExecutionService(**kwargs)
+    replacement.start()
+    try:
+        assert replacement._owner_fd is not None
+        assert len(replacement._threads) == 2
+    finally:
+        replacement.stop()
