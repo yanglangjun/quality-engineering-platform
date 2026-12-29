@@ -58,67 +58,70 @@ class DurableRegressionExecutionService:
         return self._fatal
 
     def start(self) -> None:
+        # Hold the lifecycle lock for the complete startup transaction. stop()
+        # must not return while startup can still acquire ownership or publish
+        # worker threads after the stop request.
         with self._lifecycle_lock:
             if self._stopping:
                 raise DurableExecutionServiceError("durable execution service is stopping")
             if self._owner_fd is not None:
                 return
-        self.verification_root.mkdir(parents=True, exist_ok=True)
-        lock_path = self.verification_root / ".qe-service-owner.lock"
-        if lock_path.is_symlink():
-            raise DurableExecutionServiceError("service owner lock must not be a symlink")
-        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                if os.fstat(fd).st_size == 0:
-                    os.write(fd, b"\0")
-                os.lseek(fd, 0, os.SEEK_SET)
-                try:
-                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                except OSError as exc:
-                    raise DurableExecutionServiceError("another service owns this data directory") from exc
-            else:
-                import fcntl
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError as exc:
-                    raise DurableExecutionServiceError("another service owns this data directory") from exc
-            self._owner_fd = fd
-        except Exception:
-            os.close(fd)
-            raise
+            self.verification_root.mkdir(parents=True, exist_ok=True)
+            lock_path = self.verification_root / ".qe-service-owner.lock"
+            if lock_path.is_symlink():
+                raise DurableExecutionServiceError("service owner lock must not be a symlink")
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    if os.fstat(fd).st_size == 0:
+                        os.write(fd, b"\0")
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    except OSError as exc:
+                        raise DurableExecutionServiceError("another service owns this data directory") from exc
+                else:
+                    import fcntl
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except OSError as exc:
+                        raise DurableExecutionServiceError("another service owns this data directory") from exc
+                self._owner_fd = fd
+            except Exception:
+                os.close(fd)
+                raise
 
-        # Conservative recovery: never replay a claimed/running attempt without
-        # a verified executor adapter. Keep it quarantined for operator review.
-        try:
-            for project_dir in self.repository.root.iterdir() if self.repository.root.exists() else ():
-                if not project_dir.is_dir() or project_dir.is_symlink():
-                    continue
-                for plan_dir in project_dir.iterdir():
-                    if not plan_dir.is_dir() or plan_dir.is_symlink():
+            # Conservative recovery: never replay a claimed/running attempt without
+            # a verified executor adapter. Keep it quarantined for operator review.
+            try:
+                for project_dir in self.repository.root.iterdir() if self.repository.root.exists() else ():
+                    if not project_dir.is_dir() or project_dir.is_symlink():
                         continue
-                    for task in self.repository.list_tasks(project_dir.name, plan_dir.name):
-                        if task.status in {"claimed", "running"}:
-                            updated = replace(
-                                task, status="needs_attention",
-                                quarantine_reason="Previous service owner ended; executor cleanup has not been verified",
-                                diagnostics=task.diagnostics + ("startup recovery requires executor ownership verification",),
-                                updated_at=_utcnow(), task_version=task.task_version + 1,
-                            )
-                            self.repository.update_task(updated, expected_version=task.task_version)
-        except Exception:
-            self._release_owner()
-            raise
+                    for plan_dir in project_dir.iterdir():
+                        if not plan_dir.is_dir() or plan_dir.is_symlink():
+                            continue
+                        for task in self.repository.list_tasks(project_dir.name, plan_dir.name):
+                            if task.status in {"claimed", "running"}:
+                                updated = replace(
+                                    task, status="needs_attention",
+                                    quarantine_reason="Previous service owner ended; executor cleanup has not been verified",
+                                    diagnostics=task.diagnostics + ("startup recovery requires executor ownership verification",),
+                                    updated_at=_utcnow(), task_version=task.task_version + 1,
+                                )
+                                self.repository.update_task(updated, expected_version=task.task_version)
+            except Exception:
+                self._release_owner()
+                raise
 
-        self._stop.clear()
-        self._stopping = False
-        self._reaper_started = False
-        for index in range(self.worker_count):
-            thread = threading.Thread(target=self._worker, name=f"qe-task-worker-{index+1}", daemon=True)
-            thread.start()
-            self._threads.append(thread)
-        self._wake.set()
+            self._stop.clear()
+            self._stopping = False
+            self._reaper_started = False
+            for index in range(self.worker_count):
+                thread = threading.Thread(target=self._worker, name=f"qe-task-worker-{index+1}", daemon=True)
+                thread.start()
+                self._threads.append(thread)
+            self._wake.set()
 
     def stop(self, grace_seconds: float = 10.0) -> None:
         with self._lifecycle_lock:
