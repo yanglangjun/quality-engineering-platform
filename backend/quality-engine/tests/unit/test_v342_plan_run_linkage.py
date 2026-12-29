@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -28,28 +29,16 @@ def test_plan_linkage_round_trips_and_is_immutable(tmp_path):
     assert repository.list_plan_runs("project-1", "plan-1") == (queued,)
 
     started_at = queued.created_at + timedelta(seconds=1)
-    running = VerificationRun(
-        **{
-            **queued.__dict__ if hasattr(queued, "__dict__") else {
-                field: getattr(queued, field)
-                for field in queued.__dataclass_fields__
-            },
-            "status": "running", "started_at": started_at,
-            "execution_id": "run-v342-execution", "updated_at": started_at,
-        }
+    running = replace(
+        queued, status="running", started_at=started_at,
+        execution_id="run-v342-execution", updated_at=started_at,
     )
     repository.save_run(running, expected_updated_at=queued.updated_at)
     assert repository.load_run("run-v342").plan_id == "plan-1"
 
-    tampered = VerificationRun(
-        **{
-            **{
-                field: getattr(running, field)
-                for field in running.__dataclass_fields__
-            },
-            "diff_id": "diff-other",
-            "updated_at": started_at + timedelta(seconds=1),
-        }
+    tampered = replace(
+        running, diff_id="diff-other",
+        updated_at=started_at + timedelta(seconds=1),
     )
     with pytest.raises(VerificationRecordConflictError, match="plan linkage"):
         repository.save_run(tampered, expected_updated_at=running.updated_at)
