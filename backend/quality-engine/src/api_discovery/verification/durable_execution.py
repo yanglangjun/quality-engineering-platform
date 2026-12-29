@@ -45,6 +45,10 @@ class DurableRegressionExecutionService:
         self.repository = JsonExecutionTaskRepository(task_root)
         self.verification_root = Path(verification_root)
         self.worker_count = worker_count
+        if operator_token is not None and (
+            not isinstance(operator_token, str) or not operator_token or not operator_token.isascii()
+        ):
+            raise ValueError("operator_token must be a non-empty ASCII string")
         self.operator_token = operator_token
         # Trusted server-side adapter; browser/operator input can never select
         # a PID, container, command or cleanup target.
@@ -297,13 +301,14 @@ class DurableRegressionExecutionService:
         The executor adapter is trusted server-side code and must prove that no
         resource owned by this exact run_id remains. No adapter means fail closed.
         """
-        if not self.operator_token or not isinstance(token, str) or not hmac.compare_digest(
-            token, self.operator_token
-        ):
+        if (not self.operator_token or not isinstance(token, str) or not token.isascii()
+                or not hmac.compare_digest(token, self.operator_token)):
             raise PermissionError("operator authorization is required")
-        if not isinstance(operator, str) or not operator.strip() or len(operator.strip()) > 200:
+        if (not isinstance(operator, str) or not operator.strip() or len(operator.strip()) > 200
+                or any(not char.isprintable() for char in operator)):
             raise ExecutionTaskError("operator identity is invalid")
-        if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 1000:
+        if (not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 1000
+                or any(not char.isprintable() for char in reason)):
             raise ExecutionTaskError("operator resolution reason is required")
         if (not isinstance(operator_resolution_id, str)
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", operator_resolution_id)):
@@ -342,6 +347,8 @@ class DurableRegressionExecutionService:
             except Exception as exc:
                 raise ExecutionTaskConflict("P5 Run state cannot be verified; quarantine retained") from exc
 
+            if run is None and not run_missing:
+                raise ExecutionTaskConflict("P5 Run state cannot be verified; quarantine retained")
             if run is not None and run.status in {"queued", "running"}:
                 raise ExecutionTaskConflict("P5 Run is still active; quarantine retained")
             if run is not None and run.status not in {
@@ -376,7 +383,10 @@ class DurableRegressionExecutionService:
                 ),
                 task_version=task.task_version + 1, updated_at=_utcnow(),
             )
-            return self.repository.update_task(resolved, expected_version=task.task_version)
+            return self.repository.update_task(
+                resolved, expected_version=task.task_version,
+                _quarantine_release_capability=self.repository._quarantine_release_capability,
+            )
 
     def get_task(self, project_id: str, plan_id: str, task_id: str) -> ExecutionTask:
         return self.repository.load_task(project_id, plan_id, task_id)
