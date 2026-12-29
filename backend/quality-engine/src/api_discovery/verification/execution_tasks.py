@@ -12,13 +12,14 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 from typing import Any
 from uuid import uuid4
 
 
-TASK_STATES = {
+_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")\n\n\ndef _validate_id(value: str, name: str) -> None:\n    if not isinstance(value, str) or not _SAFE_ID.fullmatch(value) or value in {".", ".."}:\n        raise ExecutionTaskError(f"invalid {name}")\n\n\nTASK_STATES = {
     "queued", "claimed", "running", "completed", "failed",
     "interrupted", "needs_attention",
 }
@@ -79,10 +80,10 @@ class ExecutionTask:
     diagnostics: tuple[str, ...] = ()
 
     def __post_init__(self):
-        for name in ("task_id", "project_id", "plan_id", "run_id", "actor"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip() or value in {".", ".."} or "/" in value or "\\\\" in value:
-                raise ExecutionTaskError(f"{name} is invalid")
+        for name in ("task_id", "project_id", "plan_id", "run_id"):
+            _validate_id(getattr(self, name), name)
+        if not isinstance(self.actor, str) or not self.actor.strip() or len(self.actor) > 200:
+            raise ExecutionTaskError("actor is invalid")
         if self.status not in TASK_STATES:
             raise ExecutionTaskError("unsupported execution task state")
         if not isinstance(self.attempt_number, int) or isinstance(self.attempt_number, bool) or self.attempt_number < 1:
@@ -109,9 +110,9 @@ class JsonExecutionTaskRepository:
         self.root = Path(root)
 
     def _project_dir(self, project_id: str) -> Path:
-        if (not isinstance(project_id, str) or not project_id.strip()
-                or project_id in {".", ".."} or "/" in project_id or "\\\\" in project_id):
-            raise ExecutionTaskError("invalid project identifier")
+        _validate_id(project_id, "project identifier")
+        if self.root.is_symlink():
+            raise ExecutionTaskError("task storage root must not be a symlink")
         root = self.root.resolve()
         directory = self.root / project_id
         if directory.is_symlink():
@@ -122,8 +123,7 @@ class JsonExecutionTaskRepository:
         return directory
 
     def _plan_dir(self, project_id: str, plan_id: str) -> Path:
-        if not isinstance(plan_id, str) or not plan_id.strip() or plan_id in {".", ".."} or "/" in plan_id or "\\\\" in plan_id:
-            raise ExecutionTaskError("invalid plan identifier")
+        _validate_id(plan_id, "plan identifier")
         directory = self._project_dir(project_id) / plan_id
         if directory.is_symlink():
             raise ExecutionTaskError("task plan directory must not be a symlink")
@@ -161,12 +161,18 @@ class JsonExecutionTaskRepository:
             os.close(fd)
 
     def save_snapshot(self, project_id: str, plan_id: str, task_id: str, snapshot: dict[str, Any]) -> str:
-        directory = self._plan_dir(project_id, plan_id) / "snapshots"
-        directory.mkdir(parents=True, exist_ok=True)
+        _validate_id(task_id, "task identifier")
+        plan_dir = self._plan_dir(project_id, plan_id)
+        directory = plan_dir / "snapshots"
         if directory.is_symlink():
             raise ExecutionTaskError("snapshot directory must not be a symlink")
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink() or directory.resolve().parent != plan_dir.resolve():
+            raise ExecutionTaskError("snapshot directory escapes plan directory")
         digest = _digest(snapshot)
         target = directory / f"{task_id}.json"
+        if target.is_symlink():
+            raise ExecutionTaskError("snapshot record must not be a symlink")
         if os.path.lexists(target):
             raise ExecutionTaskConflict("snapshot already exists")
         fd, temporary = tempfile.mkstemp(prefix=".snapshot-", suffix=".tmp", dir=directory)
@@ -187,7 +193,12 @@ class JsonExecutionTaskRepository:
         return digest
 
     def load_snapshot(self, project_id: str, plan_id: str, task_id: str, expected_digest: str) -> dict[str, Any]:
-        path = self._plan_dir(project_id, plan_id) / "snapshots" / f"{task_id}.json"
+        _validate_id(task_id, "task identifier")
+        plan_dir = self._plan_dir(project_id, plan_id)
+        directory = plan_dir / "snapshots"
+        if directory.is_symlink() or (directory.exists() and directory.resolve().parent != plan_dir.resolve()):
+            raise ExecutionTaskError("snapshot directory must not be a symlink")
+        path = directory / f"{task_id}.json"
         if path.is_symlink() or not path.is_file():
             raise ExecutionTaskNotFound("task snapshot was not found")
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -196,13 +207,27 @@ class JsonExecutionTaskRepository:
         return value
 
     def commit_task(self, task: ExecutionTask) -> ExecutionTask:
-        directory = self._plan_dir(task.project_id, task.plan_id) / "tasks"
+        _validate_id(task.task_id, "task identifier")
+        plan_dir = self._plan_dir(task.project_id, task.plan_id)
+        snapshot_dir = plan_dir / "snapshots"
+        snapshot_path = snapshot_dir / f"{task.task_id}.json"
+        if snapshot_dir.is_symlink() or snapshot_path.is_symlink() or not snapshot_path.is_file():
+            raise ExecutionTaskError("task snapshot must exist before task commit")
+        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        if _digest(snapshot) != task.snapshot_digest:
+            raise ExecutionTaskError("task snapshot digest does not match task commit")
+        directory = plan_dir / "tasks"
+        if directory.is_symlink():
+            raise ExecutionTaskError("task directory must not be a symlink")
         directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink() or directory.resolve().parent != plan_dir.resolve():
+            raise ExecutionTaskError("task directory escapes plan directory")
         path = directory / f"{task.task_id}.json"
-        if os.path.lexists(path):
-            raise ExecutionTaskConflict("task already exists")
-        payload = {"format_version": 1, "task": asdict(task)}
-        self._atomic_json(path, payload)
+        with self._record_lock(path):
+            if os.path.lexists(path):
+                raise ExecutionTaskConflict("task already exists")
+            payload = {"format_version": 1, "task": asdict(task)}
+            self._atomic_json(path, payload)
         return task
 
     def update_task(self, task: ExecutionTask, *, expected_version: int) -> ExecutionTask:
@@ -225,6 +250,8 @@ class JsonExecutionTaskRepository:
             return ()
         if directory.is_symlink():
             raise ExecutionTaskError("task directory must not be a symlink")
+        if any(path.is_symlink() for path in directory.glob("*.json")):
+            raise ExecutionTaskError("task record files must not be symlinks")
         records = [self._read_task(path) for path in sorted(directory.glob("*.json"))]
         return tuple(sorted(records, key=lambda item: (item.attempt_number, item.created_at, item.task_id)))
 
@@ -235,8 +262,10 @@ class JsonExecutionTaskRepository:
                      and task.idempotency_key == key), None)
 
     def _task_path(self, project_id: str, plan_id: str, task_id: str) -> Path:
-        if not isinstance(task_id, str) or not task_id or task_id in {".", ".."} or "/" in task_id or "\\\\" in task_id:
-            raise ExecutionTaskNotFound("execution task was not found")
+        try:
+            _validate_id(task_id, "task identifier")
+        except ExecutionTaskError as exc:
+            raise ExecutionTaskNotFound("execution task was not found") from exc
         path = self._plan_dir(project_id, plan_id) / "tasks" / f"{task_id}.json"
         if path.is_symlink() or path.parent.is_symlink():
             raise ExecutionTaskError("task record path must not contain symlinks")
