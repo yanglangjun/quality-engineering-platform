@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 
+from api_discovery.ai_analysis import AnalysisError, AnalysisNotFoundError, RiskAnalysisService
 from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
 )
@@ -20,9 +21,13 @@ STATIC = Path(__file__).with_name("static")
 ID_PATTERN = re.compile(r"^[0-9a-f-]{36}$")
 
 
-def create_handler(registry, quality_assets=None):
+def create_handler(registry, quality_assets=None, risk_analysis=None):
     assets = quality_assets or QualityAssetService(
         registry, Path(os.environ.get("QE_QUALITY_ASSET_ROOT", registry.database.parent / "quality-assets"))
+    )
+    analyses = risk_analysis or RiskAnalysisService(
+        registry, assets.storage_root,
+        Path(os.environ.get("QE_AI_ANALYSIS_ROOT", registry.database.parent / "ai-analyses"))
     )
 
     class Handler(BaseHTTPRequestHandler):
@@ -101,9 +106,50 @@ def create_handler(registry, quality_assets=None):
                 self.error(500, "internal_error", "The quality asset request could not be completed")
             return True
 
+
+        def handle_ai_analysis(self, method):
+            parsed = urlparse(self.path)
+            parts = [unquote(item) for item in parsed.path.strip("/").split("/")]
+            if len(parts) < 5 or parts[:2] != ["api", "projects"] or parts[3] != "quality-assets" or parts[4] != "analyses":
+                return False
+            project_id = parts[2]
+            if not ID_PATTERN.fullmatch(project_id):
+                self.error(404, "not_found", "Project was not found")
+                return True
+            tail = parts[5:]
+            try:
+                if method == "GET" and not tail:
+                    self.send_json(200, analyses.list(project_id))
+                elif method == "GET" and len(tail) == 1:
+                    self.send_json(200, {"analysis": analyses.get(project_id, tail[0])})
+                elif method == "POST" and len(tail) == 1 and tail[0] == "start":
+                    data = self.read_body()
+                    diff_id = str(data.get("diff_id", "")).strip()
+                    if not diff_id:
+                        raise AnalysisError("diff_id is required")
+                    self.send_json(201, {"analysis": analyses.create(project_id, diff_id)})
+                elif method == "POST" and len(tail) == 4 and tail[1] == "proposals" and tail[3] == "review":
+                    data = self.read_body()
+                    self.send_json(200, {"analysis": analyses.review(
+                        project_id, tail[0], tail[2], str(data.get("decision", "")),
+                        str(data.get("note", "")), str(data.get("reviewer", "local-user"))
+                    )})
+                else:
+                    self.error(404, "not_found", "Resource was not found")
+                return True
+            except AnalysisNotFoundError as exc:
+                self.error(404, "analysis_not_found", str(exc))
+            except AnalysisError as exc:
+                self.error(400, "invalid_analysis_request", str(exc))
+            except Exception:
+                self.error(500, "internal_error", "The AI analysis request could not be completed")
+            return True
+
         def do_GET(self):
             path = urlparse(self.path).path
             try:
+                if self.handle_ai_analysis("GET"):
+                    return
                 if self.handle_quality_assets("GET"):
                     return
                 if path == "/api/technology-stacks":
@@ -157,6 +203,8 @@ def create_handler(registry, quality_assets=None):
                 self.error(500, "internal_error", "The server could not complete the request")
 
         def do_POST(self):
+            if self.handle_ai_analysis("POST"):
+                return
             if self.handle_quality_assets("POST"):
                 return
             path = urlparse(self.path).path
