@@ -114,10 +114,12 @@ class ExecutionTask:
             raise ExecutionTaskError("request_fingerprint must be SHA-256")
         if not isinstance(self.snapshot_digest, str) or len(self.snapshot_digest) != 64:
             raise ExecutionTaskError("snapshot_digest must be SHA-256")
-        if not isinstance(self.lease_epoch, int) or self.lease_epoch < 0:
-            raise ExecutionTaskError("lease_epoch must be non-negative")
-        if not isinstance(self.task_version, int) or self.task_version < 1:
-            raise ExecutionTaskError("task_version must be positive")
+        if (not isinstance(self.lease_epoch, int) or isinstance(self.lease_epoch, bool)
+                or self.lease_epoch < 0):
+            raise ExecutionTaskError("lease_epoch must be a non-negative integer")
+        if (not isinstance(self.task_version, int) or isinstance(self.task_version, bool)
+                or self.task_version < 1):
+            raise ExecutionTaskError("task_version must be a positive integer")
         audit_fields = (
             self.operator_resolution_id, self.operator_resolved_by,
             self.operator_resolution_reason, self.operator_resolved_at,

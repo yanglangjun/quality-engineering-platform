@@ -677,7 +677,11 @@ def test_operator_non_ascii_token_input_is_permission_denied(tmp_path):
 
 @pytest.mark.parametrize("field,value", [
     ("operator", "alice\nforged"),
+    ("operator", "alice\tforged"),
+    ("operator", "alice\rforged"),
     ("reason", "line one\nline two"),
+    ("reason", "line one\tline two"),
+    ("reason", "line one\rline two"),
 ])
 def test_operator_resolution_rejects_control_characters(tmp_path, field, value):
     service, task = _quarantined_service(
@@ -767,3 +771,11 @@ def test_execution_task_accepts_utc_resolution_timestamp():
         operator_resolved_at="2026-01-01T00:00:00+00:00",
     )
     assert task.operator_resolved_at == "2026-01-01T00:00:00+00:00"
+
+@pytest.mark.parametrize("field,value", [
+    ("lease_epoch", False),
+    ("task_version", True),
+])
+def test_execution_task_rejects_boolean_version_counters(field, value):
+    with pytest.raises(ExecutionTaskError):
+        _task(**{field: value})
