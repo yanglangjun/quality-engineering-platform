@@ -51,21 +51,50 @@ def migrate_legacy_project_assets(root: Path | str, project_id: str) -> None:
             target_dir.mkdir(parents=True, exist_ok=True)
             destination = target_dir / source.name
             with target_repo._asset_lock(destination):
+                marker_dir = target_root / ".legacy-migrations" / kind
+                marker = marker_dir / (source.stem + ".sha256")
+                source_bytes = source.read_bytes()
+                source_digest = __import__("hashlib").sha256(source_bytes).hexdigest()
                 if destination.exists():
                     try:
                         current = json.loads(destination.read_text(encoding="utf-8"))
                     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
                         raise TestAssetConflictError("Canonical test asset is unreadable: " + source.stem) from exc
+                    if marker.is_file() and marker.read_text(encoding="ascii").strip() == source_digest:
+                        # The canonical record has already been imported. It is now
+                        # authoritative and may legitimately evolve through lifecycle updates.
+                        continue
                     if current != payload:
-                        raise TestAssetConflictError("Conflicting legacy and project-scoped test asset: " + source.stem)
+                        # Recover records migrated by earlier releases that did not
+                        # persist a migration marker. Only lifecycle-only divergence
+                        # is accepted as the same asset lineage.
+                        current_asset = current.get("asset", {})
+                        legacy_asset = payload.get("asset", {})
+                        current_identity = dict(current_asset)
+                        legacy_identity = dict(legacy_asset)
+                        for field in ("status", "updated_at"):
+                            current_identity.pop(field, None)
+                            legacy_identity.pop(field, None)
+                        if (current.get("format_version") != payload.get("format_version")
+                                or current_identity != legacy_identity
+                                or current_asset.get("updated_at", "") < legacy_asset.get("updated_at", "")):
+                            raise TestAssetConflictError("Conflicting legacy and project-scoped test asset: " + source.stem)
+                    marker_dir.mkdir(parents=True, exist_ok=True)
+                    marker_tmp = marker.with_suffix(".tmp")
+                    marker_tmp.write_text(source_digest + "\\n", encoding="ascii")
+                    os.replace(marker_tmp, marker)
                     continue
                 fd, temporary = tempfile.mkstemp(prefix="." + source.stem + "-", suffix=".tmp", dir=target_dir)
                 try:
                     with os.fdopen(fd, "wb") as stream:
-                        stream.write(source.read_bytes())
+                        stream.write(source_bytes)
                         stream.flush()
                         os.fsync(stream.fileno())
                     os.replace(temporary, destination)
+                    marker_dir.mkdir(parents=True, exist_ok=True)
+                    marker_tmp = marker.with_suffix(".tmp")
+                    marker_tmp.write_text(source_digest + "\\n", encoding="ascii")
+                    os.replace(marker_tmp, marker)
                 except Exception:
                     try:
                         os.unlink(temporary)
