@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from types import SimpleNamespace
 
@@ -105,8 +105,7 @@ def test_explicit_start_uses_plan_revision_and_allocates_independent_attempts(tm
 def test_start_rejects_stale_plan_before_invoking_run_service(tmp_path):
     plans, assets, plan, _, runs, service = _services(tmp_path)
     original = assets.load_case("case-1")
-    assets.save_case(replace(original, name="Changed", updated_at=original.updated_at.replace(microsecond=0) +
-                             __import__("datetime").timedelta(seconds=1)),
+    assets.save_case(replace(original, name="Changed", updated_at=original.updated_at + timedelta(seconds=1)),
                      expected_updated_at=original.updated_at)
 
     with pytest.raises(RegressionPlanError, match="ready"):
@@ -132,19 +131,23 @@ def test_concurrent_starts_are_serialized_and_receive_distinct_attempts(tmp_path
     runs = RunService(records, entered=entered, release=release)
     _, _, plan, _, _, service = _services(tmp_path, runs, records)
     results, errors = [], []
+    second_started = Event()
 
-    def start():
+    def start(mark_started=False):
+        if mark_started:
+            second_started.set()
         try:
             results.append(service.start("p1", plan["plan_id"], "release-owner"))
         except Exception as exc:
             errors.append(exc)
 
     first = Thread(target=start)
-    second = Thread(target=start)
+    second = Thread(target=start, args=(True,))
     first.start()
     assert entered.wait(5), "first execution did not enter"
     second.start()
-    assert not Event().wait(0.05)  # keep the first attempt active while the second blocks
+    assert second_started.wait(5), "second start thread did not begin"
+    assert len(runs.calls) == 1  # second start is blocked on the per-plan lock
     release.set()
     first.join(5)
     second.join(5)
