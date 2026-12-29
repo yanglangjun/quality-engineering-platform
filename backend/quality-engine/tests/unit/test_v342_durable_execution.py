@@ -191,3 +191,51 @@ def test_stop_timeout_rejects_enqueue_and_releases_owner_after_worker_exit(tmp_p
     replacement = DurableRegressionExecutionService(**kwargs)
     replacement.start()
     replacement.stop()
+
+
+def test_stop_waits_for_inflight_enqueue_commit_before_releasing_owner(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+    enqueue_done = threading.Event()
+    stop_done = threading.Event()
+    errors = []
+
+    class BlockingPlans(_Plans):
+        def get(self, project_id, plan_id):
+            entered.set()
+            assert release.wait(3)
+            return super().get(project_id, plan_id)
+
+    service = DurableRegressionExecutionService(
+        plans=BlockingPlans(), verification_runs=_Runs(), verification_records=_Records(),
+        policy="server-policy", task_root=tmp_path / "tasks",
+        verification_root=tmp_path / "verification",
+    )
+    service.start()
+
+    def enqueue():
+        try:
+            service.enqueue("project-1", "plan-1", "operator", "race-key")
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            enqueue_done.set()
+
+    def stop():
+        service.stop(grace_seconds=2)
+        stop_done.set()
+
+    enqueue_thread = threading.Thread(target=enqueue)
+    enqueue_thread.start()
+    assert entered.wait(2)
+    stop_thread = threading.Thread(target=stop)
+    stop_thread.start()
+    time.sleep(0.05)
+    assert not stop_done.is_set()
+    assert service._owner_fd is not None
+    release.set()
+    enqueue_thread.join(3)
+    stop_thread.join(3)
+    assert enqueue_done.is_set() and stop_done.is_set()
+    assert not errors
+    assert service._owner_fd is None
