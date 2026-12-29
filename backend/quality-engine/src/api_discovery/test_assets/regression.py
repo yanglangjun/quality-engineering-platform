@@ -4,7 +4,7 @@ from __future__ import annotations
 from api_discovery.ai_analysis.service import JsonAnalysisRepository
 from api_discovery.versioning.fingerprint import normalize_api_path
 from api_discovery.versioning.json_repository import JsonQualityAssetRepository
-from .repository import JsonTestAssetRepository
+from .repository import JsonTestAssetRepository, migrate_legacy_project_assets
 
 
 class RegressionSelectionError(ValueError):
@@ -86,6 +86,7 @@ class RegressionSelectionService:
             for ref in risk.get("affected_asset_refs", []):
                 risk_by_ref.setdefault(ref, []).append(risk)
 
+        migrate_legacy_project_assets(self.test_root, project_id)
         assets = JsonTestAssetRepository(self.test_root / project_id)
         scenarios = assets.list_scenarios(project_id)
         cases = assets.list_cases(project_id)
