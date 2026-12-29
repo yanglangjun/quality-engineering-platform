@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 import pytest
 
 from api_discovery.ai_analysis.service import JsonAnalysisRepository
