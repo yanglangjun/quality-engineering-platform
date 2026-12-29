@@ -68,6 +68,20 @@ P5.3.2 is implemented, independently verified, and frozen at `b0a43d474db965a4db
 
 P6.1–P6.10 are independently verified and frozen. P6.11 CI quality-gate status CLI adapter is implemented at `98aa6e51b862e998fceadf1d893aa17fe9bfce18`; its prior acceptance was reported as passing, but detailed test totals are not recorded here.
 
+## V1 local project workspace
+
+V1 adds a local web workspace for registering Git repositories, persisting project metadata, viewing live branch/HEAD/worktree status, and browsing recent commits. It uses the Python standard library and adds no runtime dependency.
+
+Install the package, configure trusted project roots, and start the service:
+
+```bash
+python -m pip install -e ".[dev]"
+export QE_ALLOWED_PROJECT_ROOTS="/absolute/path/to/workspaces"
+qe-platform-web
+```
+
+Open http://127.0.0.1:8765. Register only Git repository roots beneath the configured directories. Project records are stored in `.workspace/platform/projects.sqlite3` by default; `QE_PROJECT_DATABASE`, `QE_HOST`, and `QE_PORT` override the defaults. The server binds to localhost by default. Do not expose this initial single-user service to an untrusted network. Git inspection uses fixed read-only commands and never executes project code.
+
 ## Next product delivery
 
 The repository currently has no standalone frontend application. The next stage is to establish the web application and deliver real user workflows incrementally, with frontend and backend work in the same independently accepted commit. Planned vertical slices cover:

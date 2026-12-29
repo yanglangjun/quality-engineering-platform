@@ -15,6 +15,10 @@ dev = ["pytest>=8.0"]
 
 [project.scripts]
 qe-quality-gate-status = "api_discovery.cli.quality_gate:main"
+qe-platform-web = "api_discovery.web.server:main"
+
+[tool.setuptools.package-data]
+"api_discovery.web" = ["static/*.html"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
