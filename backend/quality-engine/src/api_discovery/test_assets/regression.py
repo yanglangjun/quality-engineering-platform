@@ -78,9 +78,10 @@ class RegressionSelectionService:
             matched_api = sorted(set(case.api_refs) & api_refs)
             matched_schema = sorted(set(case.schema_refs) & schema_refs)
             affected_risk_ids = {
-                risk.get("risk_id")
+                value
                 for ref in matched_api + matched_schema
                 for risk in risk_by_ref.get(ref, [])
+                for value in (risk.get("risk_id"), risk.get("title")) if value
             }
             matched_risks = sorted(set(case.risk_refs) & affected_risk_ids)
             if not (matched_api or matched_schema or matched_risks):
