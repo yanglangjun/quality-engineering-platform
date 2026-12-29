@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import tempfile
 from typing import Any
-import uuid
 
 from .models import validate_asset_id
 from .repository import JsonTestAssetRepository, TestAssetNotFoundError
@@ -128,7 +127,7 @@ class JsonRegressionPlanRepository:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as stream:
                     json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
-                    stream.write("\\n")
+                    stream.write("\n")
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary, path)
@@ -141,7 +140,10 @@ class JsonRegressionPlanRepository:
         return plan
 
     def load(self, project_id: str, plan_id: str) -> RegressionPlan:
-        validate_asset_id(plan_id, "plan_id")
+        try:
+            validate_asset_id(plan_id, "plan_id")
+        except ValueError as exc:
+            raise RegressionPlanNotFoundError("Regression plan was not found") from exc
         path = self._project_dir(project_id) / (plan_id + ".json")
         if not path.is_file():
             raise RegressionPlanNotFoundError("Regression plan was not found")
@@ -171,7 +173,7 @@ class JsonRegressionPlanRepository:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as stream:
                     json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2)
-                    stream.write("\\n")
+                    stream.write("\n")
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary, path)
