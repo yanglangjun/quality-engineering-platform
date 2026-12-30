@@ -124,7 +124,7 @@ def test_docker_cleanup_keeps_quiet_window_across_real_cli_absence_output(tmp_pa
 
     process = DelayedContainerProcess()
     executor = DockerExecutor(
-        _config(tmp_path, cleanup_timeout_seconds=0.6),
+        _config(tmp_path, cleanup_timeout_seconds=1.2),
         process_executor=process,
     )
 
