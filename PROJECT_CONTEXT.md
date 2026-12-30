@@ -4,7 +4,7 @@
 
 **Last reviewed:** 2026-12-30  
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
-**Current baseline at authoring:** `c52f455e69e874d0bbbd82ba2db15f5d2355fb31`.
+**Current baseline at authoring:** `c2ef45714082b0450ec5de50480aed4f42658995`.
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
 
@@ -56,8 +56,9 @@ The project has been developed in coherent capability increments. Use the detail
   The operator token is accepted only from `X-QE-Operator-Token`; server-side configuration owns the Docker recovery adapter and all storage roots. Runtime/task/ledger/verification stores are rejected if placed inside the mounted project workspace. A successful response includes the resolved task and its append-only audit event.
 - Commit history for this slice: `860a978` (executor resource ownership), `6f66027` (registry durability/recovery corrections), `a925c96` (exact-run recovery probes), and `c52f455` (operator resolution API and daemon-context binding).
 - CI at `c52f455e69e874d0bbbd82ba2db15f5d2355fb31`: **493 passed, 3 skipped, 0 failed** on GitHub Actions / Ubuntu / Python 3.11 (37.24 seconds). The three skips are opt-in Docker/RuoYi runtime tests whose prerequisites are not provisioned in hosted CI; they are not counted as passes.
-- The next acceptance action is independent local Claude verification of `c52f455` via `/verify-commit <SHA>`, focusing on actual Docker daemon/resource behavior, restart/crash recovery, and the server-side operator authorization boundary. CI does not prove real Docker daemon behavior.
-- Remaining follow-up work: add a deterministic API integration test that exercises the real `DurableRegressionExecutionService` and JSON repositories through the HTTP endpoint (current HTTP tests isolate the route/configuration with a fake service); then use local runtime verification for cross-process/restart and Docker daemon fault cases. Do not mark the stage independently accepted until that verification is complete.
+- A deterministic HTTP integration test now exercises the real `DurableRegressionExecutionService` and JSON task repository through the operator endpoint. It seeds a quarantined task and terminal P5 Run, injects only the executor-absence probe, then verifies the persisted task transition and append-only audit event.
+- Commit `c2ef45714082b0450ec5de50480aed4f42658995` CI run [52671971010](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52671971010): **494 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 36.75 seconds).
+- The next acceptance action is independent local Claude verification of `c2ef457` via `/verify-commit <SHA>`, focusing on actual Docker daemon/resource behavior, restart/crash recovery, and the server-side operator authorization boundary. CI does not prove real Docker daemon behavior. Do not mark the stage independently accepted until this verification is complete.
 
 ## 3. RuoYi fixture and known baselines
 
@@ -137,12 +138,12 @@ Canonical policy: `docs/development/VERIFICATION_STRATEGY.md`; operational skill
 
 At the time this document was last reviewed:
 
-- `main` head: `c52f455e69e874d0bbbd82ba2db15f5d2355fb31`.
+- `main` head: `c2ef45714082b0450ec5de50480aed4f42658995`.
 - `dd502c8` introduced `.github/workflows/quality-engine-tests.yml`; `7bf1af9` established CI-first layered testing governance; `9ef3a51` added this durable project context handoff.
-- The latest exact-SHA workflow run is [52671327720](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52671327720): **493 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 37.24 seconds).
+- The latest exact-SHA workflow run is [52671971010](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52671971010): **494 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 36.75 seconds).
 - The three skips are opt-in Docker/RuoYi runtime tests whose required local prerequisites are not provisioned in hosted CI. They are not counted as passes.
-- The prior exact-SHA run for `a925c96` also passed (493 test baseline did not yet include the latest API/fingerprint tests); earlier commits `860a978` and `6f66027` had CI failures and were corrected by subsequent commits. Do not treat those failed intermediate commits as current baseline.
-- This CI result is a snapshot for `c52f455` only. Always inspect the latest run for the exact commit being changed or accepted.
+- The operator resolution endpoint is covered both by route-level authorization/configuration tests and a deterministic integration test using the real durable service and JSON task repository.
+- This CI result is a snapshot for `c2ef457` only. Always inspect the latest run for the exact commit being changed or accepted.
 
 ## 7. How to use and maintain this context
 
