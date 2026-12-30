@@ -4,13 +4,13 @@
 
 **Last reviewed:** 2026-12-30  
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
-**Current code baseline for Stage 1 acceptance:** `d9bed08fbf947a92e2786c2b8ddb6ee6619f7c4d` (the documentation-only follow-up commit updates this handoff snapshot).
+**Current repository baseline:** `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main`. Original Stage 1 and its follow-up documentation revisions passed exact-SHA independent acceptance.
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
 
 ## 1. Product intent and boundaries
 
-The accepted product direction is **an AI-driven software quality engineering platform**.
+The accepted long-term product direction is **Autonomous Quality Engineering System**: a deterministic Quality Engineering System, a governed Quality Knowledge System, and an independently evaluating Quality Intelligence System, with Quality Experience as the evidence-backed bridge. This is a target direction; current implementation remains narrower.
 
 - The platform owns and persists quality facts: projects/revisions, discovered quality assets, test assets, rules, execution history, structured results, reports, logs, and evidence.
 - AI is an interchangeable capability used for analysis, test design, diagnosis, and explanation. AI output is not authoritative quality evidence and must not bypass platform validation, execution, parsing, or persistence.
@@ -68,7 +68,7 @@ The project has been developed in coherent capability increments. Use the detail
 - Focused independent re-verification of `9056832` identified the real Docker inspect two-stream response issue (FAIL-3). The classifier fix was accepted at `9056832`; a subsequent diagnostic improvement was committed at `d9bed08fbf947a92e2786c2b8ddb6ee6619f7c4d`.
 - At `d9bed08`, GitHub Actions run [52684774794](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52684774794) completed successfully, including real Docker executor integration and the complete pytest suite. Focused independent `/verify-commit d9bed08` verification passed: explicit `ContainerCleanupTimeout` diagnostics, preservation of original inspect output/timing fields, fail-closed behavior, FAIL-1 non-regression, and delayed-create cleanup were verified.
 - The independent report noted a non-blocking timing characteristic: when a resource is never observed, the quiet-window budget and cleanup deadline share the same budget, so cleanup conservatively returns `ContainerCleanupTimeout` rather than confirming absence. This is fail-closed but can add waiting and wrap the original execution error. The unit test does not explicitly assert all copied timing/truncation fields; the independent controlled probe verified them.
-- Stage 1 documentation calibration was independently accepted at `d9bed08` (PASS). The follow-up documentation-only commit corrects two repository-tree paths and refreshes this handoff status. Do not begin Stage 2 until that follow-up commit receives exact-SHA read-only verification.
+- Stage 1 documentation calibration was independently accepted at `d9bed08` (PASS). The follow-up documentation-only commit corrects two repository-tree paths and refreshes this handoff status. Original Stage 1 is closed: f5afe51463f1348b1f18831a702d6739c7bd9678 passed exact-SHA read-only verification. Stage 2 remains blocked until Stage 1B architecture/documentation calibration is independently accepted.
 
 ## 3. RuoYi fixture and known baselines
 
@@ -248,3 +248,14 @@ Acceptance of this architecture direction does not mean the feature is implement
 - Canonical current-state references: [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
 
 Historical status notes elsewhere in this file are preserved as historical snapshots. When a historical SHA or CI result differs from the reviewed baseline, the exact SHA controls the scope of that evidence.
+
+
+## 8. Current architecture calibration — Stage 1B
+
+- Original Stage 1 documentation calibration: **closed / PASS** at f5afe51463f1348b1f18831a702d6739c7bd9678. Exact-SHA CI Run 52689928662 succeeded; independent follow-up verification passed.
+- Active work: **Stage 1B — Product architecture and data architecture deepening**, Markdown-only.
+- Stage 1B clarifies the Autonomous Quality Engineering System positioning, three core systems, eight logical layers, current capability evidence, PostgreSQL target boundaries and eight-stage evolution.
+- Stage 1B does not implement PostgreSQL, Agent Runtime, Quality Experience capture, Knowledge Repository, Quality Intelligence, SaaS tenancy or React.
+- PostgreSQL remains Stage 2 and must not start until Stage 1B passes exact-SHA independent acceptance.
+- Canonical target architecture: docs/architecture/AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md.
+- Canonical current/target data design: docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md.

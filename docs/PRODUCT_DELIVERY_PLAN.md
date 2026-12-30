@@ -6,12 +6,7 @@ This document describes the user-facing product workflow and the frontend gaps t
 
 The repository currently has one server-rendered/static HTML + JavaScript Web application under `backend/quality-engine/src/api_discovery/web/`. There is no standalone frontend application, React project, Node package manifest, frontend build pipeline, or frontend test project. Backend service/domain capabilities are materially broader than the current browser workflow.
 
-The active sequence is:
-
-1. Calibrate documentation and implementation facts.
-2. Migrate platform persistence to PostgreSQL.
-3. Complete missing browser workflows using the existing HTML/JavaScript application.
-4. Only after stage 3 acceptance, create a root-level React + TypeScript + Vite frontend.
+The engineering sequence is strictly gated: original Stage 1 documentation calibration is closed; Stage 1B is deepening product/data architecture using Markdown only; Stage 2 PostgreSQL migration remains blocked until Stage 1B independent acceptance; Stage 3 completes browser workflows in the existing HTML/JavaScript application; Stage 4 creates a root-level React + TypeScript + Vite frontend only after Stage 3 acceptance.
 
 This plan's V1–V8 labels are product workflow groupings, not authorization to bypass those engineering gates.
 
@@ -96,4 +91,4 @@ A workflow is considered productized only when:
 4. Evidence and provenance are navigable and consistent.
 5. Relevant automated checks and independent acceptance pass for the exact commit.
 
-Do not start the React migration as a shortcut for missing product behavior. Stage 3 must first close the agreed functional gaps in the current frontend, then stage 4 can migrate the established workflows to React without changing backend semantics.
+Do not start the React migration as a shortcut for missing product behavior. Stage 3 must first close the agreed functional gaps in the current frontend, then Stage 4 can migrate the established workflows to React without changing backend semantics. The recommended Stage 4 stack is React, TypeScript, Vite, React Router, TanStack Query, Ant Design, Vitest and Playwright; Zustand is optional only if shared client state requires it.

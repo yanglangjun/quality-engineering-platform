@@ -1,21 +1,25 @@
 # Implementation Baseline
 
-> Baseline commit: `aa2276d08c78bf7ad15c2602b0811d678fa3ad4d` on `main` (reviewed 2026-12-30).
+> Repository baseline: `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main` (reviewed 2026-12-30).
 >
-> Exact-SHA GitHub Actions workflow: [Quality Engine Tests #52682029411](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52682029411) — completed successfully. The run-level success is not a substitute for per-feature test coverage or independent acceptance evidence.
+> Exact-SHA GitHub Actions workflow: [Quality Engine Tests #52689928662](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52689928662) — completed successfully, including real Docker executor integration and the complete pytest suite.
+>
+> Original Stage 1 documentation calibration and follow-up documentation revisions are independently accepted (PASS) at this exact repository baseline.
 
 ## 1. Status semantics
 
-| Status | Meaning |
-|---|---|
-| Planned | Agreed future capability; no material implementation |
-| Specified | Contract/design exists; implementation may be absent or partial |
-| Implemented | Source/domain/service code exists |
-| CI Verified | Relevant automated tests ran successfully for an identified SHA |
-| Independently Accepted | Independent read-only verification passed for the exact SHA and scope |
-| Productized | Complete user workflow is exposed, connected to real backend behavior, and operationally accepted |
+Do not treat implementation, verification and productization as one linear state machine. Record capability state across independent dimensions:
 
-These statuses are not interchangeable. A service may be Implemented while its Web workflow remains absent. A green CI run does not automatically mean Independently Accepted or Productized.
+| Dimension | Values | Meaning |
+|---|---|---|
+| Planning | Planned / Specified | Direction agreed; behavioral contract may exist |
+| Implementation | Not Implemented / Partial / Implemented | Actual source/domain/service state |
+| Exposure | Not Exposed / API or CLI Exposed / Web Partial / Web Connected | Real entry points and workflow completeness |
+| CI evidence | Not Verified / CI Verified (SHA + scope) | Automated checks that actually ran for an exact SHA |
+| Independent evidence | Not Accepted / Independently Accepted (SHA + scope) | Read-only independent verification for an exact SHA |
+| Productization | Not Productized / Partial / Productized | Complete intended-user workflow with operational, security and acceptance evidence |
+
+These dimensions are independent. A capability may be implemented but not exposed; CI-verified but not independently accepted; or previously productized while a newer change awaits verification. Always record SHA, test scope and evidence date. A green repository-wide CI run does not automatically prove every feature.
 
 ## 2. Functional implementation inventory
 
@@ -113,10 +117,6 @@ See [Storage Migration Baseline](STORAGE_MIGRATION_BASELINE.md) for migration ri
 
 ## 6. Active engineering sequence
 
-The next engineering stages are strictly serial:
-1. Documentation calibration (this stage).
-2. PostgreSQL storage architecture migration.
-3. Complete the missing Web workflows in the existing HTML/JavaScript frontend.
-4. Establish a separate React + TypeScript + Vite frontend.
+Original Stage 1 is closed at f5afe51463f1348b1f18831a702d6739c7bd9678. Active work is Stage 1B: product/domain/data architecture calibration, Markdown only. Stage 2 PostgreSQL migration must not begin until Stage 1B passes exact-SHA independent acceptance.
 
-Each stage requires independent read-only acceptance against its exact final commit before the next stage begins.
+The complete Stage 1B–Stage 8 sequence is maintained in [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md).

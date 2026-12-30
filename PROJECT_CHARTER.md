@@ -2,91 +2,81 @@
 
 ## Vision
 
-Build an AI-driven software quality engineering platform that helps engineering teams understand what their software exposes, how it changes, what may break, what should be tested, and what the real verification results show.
+Build an **Autonomous Quality Engineering System**: a continuously improving software quality engineering system based on a deterministic quality engine, with AI agents as bounded planning and execution collaborators, knowledge accumulation and strategy optimization as its growth mechanism, and humans as the supervision and authorization center.
 
-The long-term goal extends beyond detecting failures: turn verified failures and runtime observations into evidence-backed, actionable repair tasks, then verify fixes through platform-managed regression runs. The platform should reduce the time developers spend reproducing, locating, and understanding defects before they can begin fixing them.
+The long-term direction combines knowledge-driven reuse with evidence-based strategy optimization. A run, log or Agent self-report is experience—not automatically validated knowledge or proof of quality.
 
 ## Product positioning
 
-The platform is built on software quality assets, centered on version change and risk analysis, powered by a replaceable AI quality engineer, and closed by platform-managed verification execution and quality governance.
+The system maintains a traceable chain from project/revision and source facts through quality assets, change impact, risk analysis, test design, controlled execution, validated evidence, findings, repair work and measurable quality improvement. It is not merely an AI test generator, chat assistant, generic coding agent, source scanner or test runner.
 
-It is not a chat interface wrapped around a coding agent, a source scanner alone, an APM product, or a generic test runner. Its differentiated value is the persistent, traceable relationship between software structure, changes, risks, tests, execution evidence, findings, repair work, and quality history.
+Three core domain systems define the target product:
+1. **Quality Engineering System:** performs quality engineering and owns deterministic facts, execution records and quality governance.
+2. **Quality Knowledge System:** captures, validates, versions, publishes and monitors reusable engineering knowledge.
+3. **Quality Intelligence System:** independently evaluates agents, knowledge and strategies, then supports controlled experiments and optimization.
+
+Quality Experience is the evidence-backed bridge between engineering execution and trusted knowledge.
 
 ## Primary users
 
 - Test developers and quality engineers.
 - Backend developers.
 - Engineering leads responsible for release confidence.
+- In later deployment modes, platform operators and enterprise quality administrators.
 
 ## Core product responsibilities
 
 1. Discover software quality facts from source and supported project artifacts.
-2. Maintain reusable and versioned quality assets and their relationships.
-3. Compare revisions and identify affected APIs, schemas, and tests.
-4. Use AI to analyze risks, propose test scenarios, and assist failure diagnosis.
-5. Let people review and approve material AI-generated proposals.
-6. Create, schedule, and execute verification tasks inside the platform.
-7. Parse real results, persist structured outcomes, and retain supporting artifacts.
-8. Correlate static quality facts, test outcomes, and optional runtime diagnostic evidence.
-9. Convert evidence-backed findings into structured repair tasks with location clues, cause hypotheses, fix suggestions, and acceptance criteria.
-10. Associate repair commits with regression verification and finding lifecycle updates.
-11. Support quality gates, traceable findings, history, and CI integration.
+2. Maintain reusable, versioned quality assets and their relationships.
+3. Compare revisions and identify affected APIs, schemas and tests.
+4. Use bounded AI capabilities to analyze risks, propose test designs and assist diagnosis.
+5. Keep generated proposals separate from approved test assets and formal quality facts.
+6. Plan, authorize, schedule and execute verification through controlled infrastructure.
+7. Parse real results, persist structured outcomes and retain supporting evidence.
+8. Convert evidence-backed findings into traceable repair tasks and verify fixes through regression.
+9. Accumulate execution experience and promote only validated, scoped knowledge.
+10. Independently evaluate agent, tool, knowledge and strategy effectiveness.
+11. Improve strategies through controlled experiments, approval, rollout, monitoring and rollback.
 
-## Responsibility boundaries
+## Responsibility and authority boundaries
 
-### Platform
+- **Deterministic quality engine:** owns source-derived facts, revision identity, deterministic diff/impact, execution state, parsed outcomes, evidence integrity and quality-gate decisions. Historical quality facts cannot be rewritten by an Agent.
+- **AI agents/providers:** consume authorized context and propose plans, analyses, test designs, diagnoses and actions. They are replaceable, bounded, attributable and auditable; they cannot fabricate evidence, change deterministic outcomes or bypass approvals/gates.
+- **Knowledge system:** separates observed experience, candidate knowledge and validated/published knowledge; records provenance, scope, versions, confidence, approval and subsequent effectiveness.
+- **Intelligence system:** evaluates outcomes independently of Agent self-report and manages strategy versions/experiments; it does not own test-result truth or gate adjudication.
+- **Human:** defines goals and risk policy, resolves ambiguity, grants material permissions, approves promotions where required, and makes release/risk-acceptance decisions.
+- **External tools/integrations:** Git providers, CI systems, model providers, Docker and other tools integrate through replaceable adapters; no single vendor is a mandatory core dependency.
 
-Owns project/revision identity, asset records, relationships, execution task lifecycle, executor orchestration, result validation, persistence, reports, evidence, finding/repair records, and quality policy enforcement.
+## Initial product scope
 
-### AI quality engineer
+- Local, single-service modular monolith.
+- Java Spring MVC / Spring Boot as the first source/runtime target, with RuoYi SB3 as the initial fixture.
+- Source-backed API/DTO/schema discovery, revision-aware snapshots/diffs and impact analysis.
+- AI-assisted risk analysis and reviewed test proposals.
+- Managed test assets, regression planning, controlled execution and evidence pipeline.
+- Quality gates, findings and repair traceability in the backend, with Web workflows completed incrementally.
 
-Consumes authorized quality context and proposes structured analyses, test designs, and diagnoses. It is replaceable and must not be the authority for whether a test passed or whether a speculative root cause is a proven fact.
+## Long-term deployment options
 
-### Human
+Local standalone, CLI, CI integration, independent platform service, hosted SaaS, enterprise private deployment, and hybrid control-plane/customer-runner deployment are target options, not current capabilities or Stage 2 requirements.
 
-Defines intent and quality policy, resolves ambiguity, reviews material proposals, and makes release or risk-acceptance decisions.
+## Non-goals and constraints
 
-### External tools and agents
-
-Claude Code, other agents, CI systems, model providers, and observability products may assist or integrate through explicit interfaces. They do not replace the platform's formal execution, evidence validation, and record-keeping responsibilities.
-
-## Initial scope
-
-- One project at a time; Java Spring Boot / Spring MVC first.
-- API, DTO/schema, validation/serialization metadata, and source evidence.
-- Revision-aware asset snapshots and change analysis.
-- AI-assisted risk analysis and test design after quality context is reliable.
-- Platform-managed API verification execution, structured result ingestion, and evidence persistence.
-- A focused CLI/API-first delivery; a complex web UI is not a prerequisite.
-
-## Non-goals for the initial product
-
-- A general-purpose autonomous coding agent or agent orchestration framework.
-- Immediate support for every language, framework, protocol, or UI automation technology.
-- Distributed execution fleets, complex multi-tenant enterprise administration, billing, or enterprise compliance workflows.
-- A proprietary foundation model.
-- Building a proprietary APM agent, bytecode instrumentation system, distributed tracing backend, or full observability platform.
-- Making a vendor-specific observability product, including Alibaba Cloud ARMS, a mandatory runtime dependency.
-- Treating imported Markdown reports or AI narratives as authoritative test outcomes.
+- No premature microservice decomposition or distributed runner fleet.
+- No autonomous self-modification without evidence, policy, authorization, audit and rollback.
+- No automatic promotion of raw execution experience into trusted knowledge.
+- No cross-tenant or cross-project sharing of private source, business rules, defects or execution records by default.
+- No proprietary foundation model requirement or mandatory GitHub/GitLab/cloud-vendor dependency.
+- No assumption that AI narratives or imported reports are authoritative execution outcomes.
 
 ## Product principles
 
-- Facts before inference; unknown values remain unknown.
-- Source evidence and revision identity accompany discovered assets.
-- AI outputs are structured, validated, attributable, and reviewable.
-- Separate confirmed facts, diagnostic clues, root-cause hypotheses, and repair suggestions; never present an inference as a proven fact.
-- Only actual test execution and deterministic result processing establish test outcomes.
-- Structured records are authoritative; logs, traces, reports, and attachments are retained as evidence.
-- Prefer non-invasive integration by default; runtime agents and bytecode instrumentation are optional, explicitly configured enhancements.
-- Use open standards such as OpenTelemetry Protocol (OTLP) for vendor-neutral runtime diagnostic ingestion where practical; provide vendor-specific adapters only when justified by user demand.
-- Execution is isolated, bounded, and least-privileged.
-- Keep modules understandable and avoid speculative empty abstractions.
-- Preserve a working non-AI foundation for discovery, diffing, execution, and result validation.
+Facts before inference; every AI judgment links to authorized context and evidence; experience, validated knowledge and executable strategy remain separate; knowledge and strategies are versioned, scoped, measurable and reversible; quality-gate adjudication remains deterministic; autonomous actions are constrained by permission, approval, policy, budget and audit; prefer a modular monolith until operational evidence justifies distribution.
 
 ## Success criteria
 
-A user can connect a supported project, discover and inspect its API/schema quality assets, compare revisions, understand change risk, review AI-assisted test proposals, launch verification within the platform, and inspect persisted results with traceable evidence. In a later capability stage, a failure can be correlated with source and runtime evidence to produce a reviewable repair task, and a fix can be verified through regression execution.
+A user can connect a project, inspect source-backed quality assets and changes, review AI-assisted test proposals, run controlled verification, inspect validated results/evidence, and manage quality findings and repairs. Later, the platform can capture experience, publish verified knowledge, evaluate strategy effectiveness and safely improve quality workflows.
 
 ## Change control
 
-Every scope expansion must identify the user problem, required quality facts, implementation cost, dependencies, acceptance evidence, and simpler alternatives. Do not expand into a generic enterprise platform without demonstrated need.
+Every scope expansion must identify the user problem, required facts/data, implementation cost, dependencies, acceptance evidence, safety/tenant impact and simpler alternatives.

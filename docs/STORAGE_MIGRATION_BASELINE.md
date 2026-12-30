@@ -2,97 +2,136 @@
 
 ## Purpose and baseline
 
-This document records the platform's current storage implementations and the boundaries for the PostgreSQL migration. It is a factual baseline, not a completed migration design.
+This is the code-backed current storage inventory and target design input for Stage 2. It is not a completed migration or SQL schema.
 
-Baseline: `main` at `aa2276d08c78bf7ad15c2602b0811d678fa3ad4d`, reviewed 2026-12-30.
+**Current baseline:** main at f5afe51463f1348b1f18831a702d6739c7bd9678, reviewed 2026-12-30. Paths below are code-defined defaults; local .workspace contents have not been inspected.
 
-## 1. Current storage architecture
+## 1. Current persistence architecture
 
-The platform currently combines:
-1. SQLite for the project registry.
-2. JSON-file repositories for multiple domain records.
-3. Filesystem storage for execution artifacts and workspace data.
+The platform currently combines SQLite, independent JSON repositories, filesystem artifacts and external Git workspaces.
 
-The Web server's default platform data root is `.workspace/platform/`. Exact roots may be overridden by environment variables; the inventory describes defaults defined by the code, not local runtime contents.
+### SQLite project registry
 
-The Web server also uses `QE_VERIFICATION_ROOT` for verification coordination/locking data. Its default is `.workspace/platform/verification/`; this runtime root is separate from the JSON business-record repository `verification-records/`.
+Implementation: backend/quality-engine/src/api_discovery/projects/service.py.
 
-### SQLite
-
-**Project registry**
-- Implementation: `backend/quality-engine/src/api_discovery/projects/service.py`.
-- Driver: Python standard-library `sqlite3`; no SQLAlchemy ORM or Alembic migration framework was identified in the reviewed implementation.
-- Default database: `.workspace/platform/projects.sqlite3`.
-- Core project fields include project identity/name, source path, language/framework, notes, creation time, source type, repository URL, default branch, and test branch.
-- Schema evolution currently uses application-level inspection and additive `ALTER TABLE` logic rather than a dedicated migration framework.
+- Standard-library sqlite3; no SQLAlchemy ORM or Alembic framework currently exists.
+- Default: .workspace/platform/projects.sqlite3; override: QE_PROJECT_DATABASE.
+- projects stores project_id, name, source_path, language, framework, notes, created_at, source_type, repository_url, default_branch and test_branch.
+- Schema evolution uses application-level inspection and additive ALTER TABLE.
+- Git revisions are read from the repository. ProjectRevision is a value object; no independent durable revision repository currently exists.
 
 ### JSON repositories
 
-| Repository/domain | Default root | Record families |
-|---|---|---|
-| Quality assets | `quality-assets/` | Revision-bound snapshots and diffs |
-| AI analysis | `ai-analyses/` | AI analyses, risk results, proposals and review state |
-| Test assets | `test-assets/` | TestScenario and TestCase |
-| Regression plans | `regression-plans/` | RegressionPlan |
-| Execution tasks | `execution-tasks/` | ExecutionTask, task snapshots and task review/event data |
-| Verification | `verification-records/` | VerificationRun, ExecutionRecord, TestCaseResult, TestReport, ArtifactRecord metadata, QualityGateEvaluation, Finding, RepairTask, FixCommit and audit/workflow events |
-| Executor resources | `executor-resources/` | Docker resource ownership/reconciliation ledger |
+The Web server derives defaults from the project database parent; environment variables can override roots.
+
+| Domain | Implementation | Default root | Persisted shape |
+|---|---|---|---|
+| Quality assets | JsonQualityAssetRepository / QualityAssetService | quality-assets/ | Per-project snapshot directories; manifest plus API, schema, effective-schema, relationship, diagnostic and fingerprint JSON payloads; diff JSON |
+| AI analysis | JsonAnalysisRepository | ai-analyses/ | Project-scoped analysis JSON; risk/proposal output and review state |
+| Test assets | JsonTestAssetRepository | test-assets/ | Individual TestScenario and TestCase JSON; steps/assertions nested |
+| Regression plans | JsonRegressionPlanRepository | regression-plans/ | Project-scoped plan JSON; selected case IDs, fingerprints, impact and lifecycle |
+| Execution tasks | JsonExecutionTaskRepository | execution-tasks/ | Authoritative task state, immutable snapshots, idempotency and operator-resolution intent/event data; derived indexes |
+| Verification records | JsonVerificationRepository | verification-records/ | Separate records for runs, executions, case results, reports, artifact metadata, quality gates, findings/events, repair tasks/events, fix commits and repair verifications |
+| Executor ownership | ExecutionResourceRegistry | executor-resources/ | Append-only per-run/per-execution resource lifecycle events for process/container recovery |
+
+The task repository and verification-record repository are separate consistency domains. QE_VERIFICATION_ROOT defaults to .workspace/platform/verification/ and holds runtime coordination/owner-lock state; it is distinct from verification-records/.
+
+The executor ownership ledger is separate from task and VerificationRun records. PostgreSQL cannot prove a local process or Docker resource is absent; recovery must reconcile persisted ownership evidence against the actual executor/daemon.
 
 ### Filesystem and external data
 
-- JUnit XML, execution logs, screenshots, attachments, and other artifact bytes are filesystem artifacts today. Keep bytes in file/object storage; persist metadata, hash, size, media type, provenance, and storage key in PostgreSQL.
-- Project source checkouts and the RuoYi fixture remain workspace data, not database blobs.
-- RuoYi Compose MySQL 8.4 and Redis 7.4 belong to the target application fixture and are not the platform's storage.
-- Secrets, tokens, and runtime environment variables must remain in secret/configuration systems.
+- ArtifactRecord metadata is in verification-records; JUnit XML, logs, screenshots and other artifact bytes remain in filesystem storage under a configured artifact root.
+- Customer repositories/worktrees are external workspace data. .workspace/ruoyi is an external system-under-test fixture and must not be migrated or modified.
+- RuoYi Compose MySQL 8.4 and Redis 7.4 belong to the target application, not platform storage.
+- Environment variables, API tokens, Git credentials and provider secrets belong in secure configuration/secret management, not ordinary JSON, JSONB or logs.
+- Test fixtures and disposable runtime outputs are not production business records.
 
-## 2. Recommended PostgreSQL target boundaries
+## 2. Current domain implementation facts
 
-| Data family | Target representation |
+| Domain | Current implementation |
 |---|---|
-| Project registry and repository/branch metadata | Normalized relational tables with uniqueness and foreign keys |
-| Revisions and snapshot identity | Relational identity/index tables |
-| Snapshot/diff payloads | Relational headers and JSONB for versioned structured payloads where appropriate |
-| AI analysis/proposals | Relational lifecycle/provenance columns + JSONB structured model payload |
-| TestScenario/TestCase | Relational identity, project scope, lifecycle, concurrency version + JSONB steps/assertions |
-| RegressionPlan | Relational identity, lifecycle and references + JSONB selection/configuration |
-| ExecutionTask | Relational state machine, lease/attempt/version and audit events; JSONB only for bounded snapshots |
-| VerificationRun/ExecutionRecord/TestCaseResult/TestReport | Relational records with explicit foreign keys, uniqueness and queryable status/time fields |
-| ArtifactRecord | Relational metadata and external storage key; bytes remain outside the database |
-| QualityGateEvaluation | Immutable relational decision with policy version/snapshot and provenance |
-| Finding/RepairTask/FixCommit | Relational lifecycle records and append-only audit/workflow events |
-| Executor resource ownership | Durable ownership/reconciliation records plus explicit integration with the local Docker daemon |
+| Project | Persisted in SQLite |
+| Repository/branch | URL and branch metadata on Project; Git remains external |
+| ProjectRevision | Value object/Git reference, not independent repository |
+| QualitySnapshot | JSON, project/revision scoped |
+| QualityAsset | API/schema/effective-schema/relationship payloads embedded in snapshot JSON |
+| Diff/Impact | JSON diff payload |
+| AI Analysis/Proposal | Project-scoped JSON record; proposals and review state embedded |
+| TestScenario/TestCase | Individual JSON records; nested steps/assertions |
+| RegressionPlan | JSON; selected IDs and fingerprints embedded |
+| ExecutionTask | JSON authoritative state, immutable snapshot and recovery/event data |
+| VerificationRun/ExecutionRecord/TestCaseResult/TestReport | Distinct JSON records |
+| ArtifactRecord | JSON metadata; bytes external |
+| QualityGateEvaluation | JSON policy snapshot/decision with run provenance |
+| Finding/FindingEvent | JSON records and append-only lifecycle events |
+| RepairTask/RepairTaskEvent | JSON records and workflow events |
+| FixCommit/RepairVerification | JSON records |
+| Executor resource events | Append-only JSON ownership ledger |
+| AgentRun/Knowledge/Strategy | Not implemented as durable product domains |
 
-Do not put every domain object into one generic JSONB table. Use relational columns for identity, ownership, lifecycle, concurrency, relationships, uniqueness, and query patterns; reserve JSONB for versioned, naturally nested payloads whose schema is explicitly versioned.
+## 3. PostgreSQL target boundaries
 
-## 3. Migration risks and design requirements
+### Relational modeling rule
 
-1. **Cross-store consistency:** current SQLite and independent JSON repositories do not share a global transaction. Identify invariants and transaction boundaries before moving them.
-2. **Atomicity and crash recovery:** define how writes, event append, snapshots, and related records behave across process crash and partial migration.
-3. **Concurrency:** preserve optimistic version checks and test concurrent writers across processes. Database transactions should replace ad hoc file locking where appropriate.
-4. **Event integrity:** audit, review, repair, and executor ownership events must be append-only where required; define ordering and idempotency.
-5. **Resource reconciliation:** a PostgreSQL record cannot itself remove a Docker container/network. Define recovery when DB state and daemon state disagree, including daemon unavailable/restarted cases.
-6. **Artifact consistency:** define upload/write ordering, checksum verification, missing/corrupt artifact handling, retention, and orphan cleanup.
-7. **Path and tenant/project isolation:** preserve workspace containment and prevent cross-project references or unsafe storage keys.
-8. **Schema evolution:** adopt explicit migration tooling, ordered migrations, rollback/forward-fix policy, and compatibility tests.
-9. **Backup and restore:** include PostgreSQL and artifact storage in a consistent backup/restore plan; test restore, not just backup creation.
-10. **Operational configuration:** connection pooling, credentials, TLS, health checks, startup behavior, and local developer setup need explicit handling.
+Use relational columns and constraints for identity, ownership/scope, lifecycle, state transitions, concurrency/version, relationships, uniqueness, query filters and audit ordering. Use JSONB for bounded, versioned nested payloads whose internal shape is expected to evolve. Do not replace domain modeling with one generic JSONB table.
 
-## 4. Migration principles
+| Domain | Relational candidates | JSONB candidates |
+|---|---|---|
+| Project | projects; repository metadata can remain on Project initially | Non-queryable project settings only |
+| Revision/snapshot | project_revisions if a durable revision catalog is justified; quality_snapshots | Scanner diagnostics and versioned payload fragments |
+| Quality assets | quality_assets identity/type/project/snapshot/fingerprint; typed quality_asset_relationships | Flexible schema/annotation details |
+| Diff/impact | quality_diffs; diff entries/impact paths if independently queried | Bounded explanations/diagnostics |
+| AI analysis | ai_analyses; proposal rows when independently reviewed/referenced | Structured model output and bounded context metadata |
+| Test assets | test_scenarios, test_cases with project/scenario/lifecycle/version | Ordered steps, assertions, test data |
+| Regression | regression_plans; regression_plan_cases association rows | Selection explanation, fingerprints and bounded planning metadata |
+| Execution tasks | execution_tasks, immutable snapshots, append-only task events and idempotency constraints | Frozen request/configuration snapshot |
+| Verification | verification_runs, execution_records, test_case_results, test_reports | Bounded diagnostics/parser metadata |
+| Artifacts | artifact_records with hash, size, media type, run linkage and storage key | Optional non-authoritative metadata |
+| Governance | quality_gate_evaluations, findings/events, repair_tasks/events, fix_commits, repair_verifications | Bounded policy/config snapshots |
+| Executor ownership | executor_resource_events with run/execution identity, sequence and event type | Bounded adapter-specific resource identity, never secrets |
 
-- Preserve stable IDs and externally visible API contracts unless a separately reviewed breaking change is required.
-- Migrate data with deterministic, idempotent, restartable steps and a verifiable source-to-target reconciliation report.
-- Keep a read-only compatibility/export path during transition; do not maintain two writable sources of truth indefinitely.
-- Preserve historical audit/provenance and do not silently discard unknown fields.
-- Use PostgreSQL JSONB selectively; relational integrity remains authoritative for lifecycle and ownership.
-- Keep customer source and artifact bytes out of the relational database unless a separately justified requirement exists.
-- Do not claim multi-host or multi-executor support merely because PostgreSQL has been introduced. Execution locality and Docker resource ownership remain explicit architecture constraints.
+Do not create a standalone Repository aggregate merely to mirror a future multi-repository concept. The current Project has one Git repository; normalize only if multiple repositories per project become a confirmed requirement.
 
-## 5. Out of scope for the migration
+Normalize quality-asset and relationship identities where independent lookup, graph traversal, uniqueness or cross-snapshot comparison requires it. Preserve immutable snapshot provenance and deterministic fingerprints.
 
-- Migrating the RuoYi system-under-test MySQL or Redis.
-- Storing full source repositories in PostgreSQL.
-- Replacing filesystem/object artifact storage with database BLOBs by default.
-- Building a distributed worker fleet or multi-host executor as an implicit side effect.
-- Introducing React/frontend work in the same stage.
+## 4. Transaction, audit and recovery invariants
 
-The PostgreSQL stage must be independently accepted before frontend gap closure begins.
+Stage 2 must preserve or strengthen these invariants:
+
+1. Commit task state, attempt allocation, immutable snapshot reference and idempotency binding atomically.
+2. Append state-transition/audit events in the same database transaction as the authoritative state change.
+3. Preserve optimistic concurrency with row versions or compare-and-swap updates.
+4. Keep ExecutionTask and VerificationRun as separate state machines; neither state implies the other's result.
+5. Treat executor processes/containers as external systems. Persist ownership intent/observations, then perform bounded reconciliation against the actual executor.
+6. Never infer process/container absence from a missing DB row or completed task.
+7. Reconcile report/result counts against the exact run and selected cases.
+8. Coordinate artifact metadata with byte transfer through temporary writes, checksums, metadata commit and orphan reconciliation.
+9. Enforce idempotency and uniqueness for retries, attempts and event sequence.
+10. Preserve single-host execution ownership unless distributed runners are separately designed and accepted.
+
+Execution and case outcomes are immutable evidence once accepted. Corrections should be represented through a new parse/reconciliation version or superseding record, not silent mutation. Finding/repair lifecycle events remain append-only; current state may be a transactional projection.
+
+## 5. Migration tooling and rollout
+
+Current code has no ORM or schema migration framework. Stage 2 must decide and record one before implementation. Recommended candidate: SQLAlchemy 2.x + Alembic; direct psycopg is a lighter alternative if the project intentionally avoids an ORM. This is a pending Stage 2 ADR, not a current dependency.
+
+Migration should be deterministic, restartable and auditable: source backup; dry-run; stable ID preservation; bounded batches; idempotent reruns; reconciliation of counts, identities, hashes, relationships and event sequences; read-only source export during verification; explicit cutover/rollback or forward-fix policy; tested joint restore of PostgreSQL and artifact storage. Do not maintain two writable sources of truth indefinitely.
+
+## 6. Future growth domains — conceptual only
+
+These are not Stage 2 table requirements.
+
+- **Agent runtime:** AgentDefinition/Version, AgentRun, ExecutionPlan, ExecutionStep, ToolInvocation, AgentEvaluation. Runs should retain tenant/project scope, agent/strategy versions, provider/model, context digest, step/tool sequence, approvals, checkpoints, costs, timestamps and independently verified outcomes.
+- **Quality Experience / Knowledge:** QualityExperience, KnowledgeItem, KnowledgeVersion, KnowledgeEvidence, KnowledgeUsage, KnowledgeEvaluation. Preserve source task/run/step/evidence; distinguish raw observation, candidate and validated knowledge; version scope, applicability, confidence, validation, approval, publication/deprecation and outcomes.
+- **Quality Intelligence / Strategy:** Strategy, StrategyVersion, StrategyExperiment, Evaluation, EvaluationMetric, EvaluationResult, StrategyPromotion/Rollback. Experiments identify baseline/candidate versions, population, metrics, observation window, guardrails and evaluation method. Promotion is authorized and reversible.
+- **Governance:** Tenant, workspace/project scope, Approval, Policy, AuditEvent and AccessControl are future concepts; current app has no SaaS tenant or complete RBAC subsystem.
+
+Before Stage 2 schema freeze, decide the minimum ownership boundary. Recommended: define a tenant/workspace scope at aggregate roots and enforce scope-consistent foreign keys, while deferring tenant administration, billing and full enterprise RBAC. Do not add arbitrary tenant columns to every table without a coherent ownership model. Project-private knowledge remains project/tenant scoped; cross-project sharing requires explicit authorization and validation. Private deployments may use a single-tenant scope.
+
+## 7. Search and vector retrieval
+
+PostgreSQL + JSONB is sufficient for Stage 2. Start knowledge retrieval with metadata filters and PostgreSQL full-text search where useful. pgvector is a reasonable optional extension only after a validated semantic retrieval use case exists; embeddings are derived, rebuildable indexes over approved KnowledgeVersion content. Do not introduce a separate vector database before measuring scale, latency, isolation and operations.
+
+## 8. Stage 2 non-goals
+
+Do not create the full Agent Runtime, Knowledge extraction/review or Strategy Optimization workflows; do not create every conceptual future table; do not implement SaaS administration/full RBAC or distributed runners; do not move customer source, logs, screenshots, JUnit XML or artifact bytes into PostgreSQL by default; do not migrate RuoYi MySQL/Redis; do not introduce React or close frontend gaps in Stage 2.

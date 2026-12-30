@@ -71,13 +71,15 @@ P6 service/model implementation does not imply that corresponding Web API routes
 - **PostgreSQL:** planned engineering migration, not current platform persistence.
 - **React frontend:** planned fourth engineering stage; do not start before the preceding stages pass their independent acceptance gates.
 
+## Long-term autonomous growth roadmap
+
+5. **Quality Experience System — Planned:** capture normalized, evidence-backed experience from quality work, agents, tools, execution and human feedback.
+6. **Quality Knowledge System — Planned:** extract, validate, scope, version, publish, retrieve and monitor reusable engineering knowledge.
+7. **Quality Intelligence System — Planned:** independently evaluate agents, tests, tools, RCA, knowledge and strategy experiments.
+8. **Self-Evolving Quality Engineering — Planned:** enable governed strategy optimization, canary rollout, promotion and rollback under permission, policy, budget and audit controls.
+
+These are long-term plans, not current implementations. A run is not automatically knowledge; Agent self-report is not independent evaluation; strategy optimization cannot change deterministic quality facts or gate decisions.
+
 ## Current engineering sequence
 
-The active engineering sequence is strictly serial:
-
-1. Documentation and implementation-baseline calibration.
-2. PostgreSQL storage architecture migration.
-3. Frontend capability completion using the existing HTML/JavaScript application.
-4. A separate React + TypeScript + Vite frontend project.
-
-See [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md). A later stage must not begin until the prior stage has passed independent acceptance for its exact commit.
+Original Stage 1 documentation calibration is closed / independently accepted at f5afe51463f1348b1f18831a702d6739c7bd9678. Active Stage 1B is Markdown-only product, domain and data architecture deepening. The eight stages and exact exit gates are maintained in [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md). A later stage must not begin until the prior stage has passed independent acceptance for its exact commit.

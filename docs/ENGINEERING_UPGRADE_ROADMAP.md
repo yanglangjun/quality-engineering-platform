@@ -1,64 +1,87 @@
 # Engineering Upgrade Roadmap
 
-## Objective
+## Objective and sequencing
 
-Upgrade the engineering foundation in four strictly serial stages while preserving the existing product behavior and avoiding parallel migrations.
+The roadmap has two connected tracks:
+- **Engineering foundation (Stages 1–4):** accurate product/data architecture, persistence migration, completion of the current browser product, then an independent React frontend.
+- **Autonomous growth (Stages 5–8):** capture experience, govern reusable knowledge, independently evaluate intelligence/strategies, then enable controlled self-evolution.
+
+All stages are strictly serial. The long-term target architecture does not authorize implementation before its stage.
 
 ## Stage 1 — Documentation and implementation baseline calibration
 
-**Scope:** Markdown documentation only.
+**Status: Closed / Independently Accepted.**
 
-- Reconcile product and architecture documents with the current source tree.
-- Publish the capability status vocabulary and implementation inventory.
-- Map current browser workflows to backend capabilities and record product gaps.
-- Inventory SQLite, JSON repositories, artifact files, runtime workspaces, and external dependencies.
-- Publish the four-stage engineering sequence and unified verification expectations.
+Markdown-only reconciliation of repository structure, implemented capability, frontend exposure, storage and the original four-stage sequence.
 
-**Exit gate:** all relevant documentation agrees on the current repository shape, implemented capabilities, frontend gaps, storage boundaries, and next stage. Independent read-only acceptance passes on the exact documentation commit.
+**Acceptance:** f5afe51463f1348b1f18831a702d6739c7bd9678, PASS. Exact-SHA CI Run 52689928662 succeeded.
+
+## Stage 1B — Product architecture and data architecture deepening
+
+**Status: Active. Scope: Markdown documentation only.**
+
+- Establish Autonomous Quality Engineering System positioning.
+- Define Quality Engineering, Quality Knowledge and Quality Intelligence responsibilities, with Quality Experience as the evidence-backed bridge.
+- Define eight logical layers and modular-monolith boundaries.
+- Reconcile current code-backed capability and persistence facts with target architecture.
+- Publish PostgreSQL target boundaries, transaction/recovery invariants, migration risks and future-domain extension rules.
+- Establish eight-stage roadmap and explicit decisions/deferred decisions.
+
+**Prohibited:** Python/JavaScript/TypeScript/HTML/CSS/SQL changes; database/schema/CI/deployment/dependency changes; PostgreSQL migration; Agent Runtime, knowledge or strategy implementation; React setup. The independent verifier may not edit, stage, commit or push.
+
+**Exit gate:** claims are grounded in the repository; current versus planned capabilities are unambiguous; Stage 2 has a bounded migration baseline; all changes are Markdown only; exact-commit CI succeeds; independent read-only exact-SHA acceptance passes.
 
 ## Stage 2 — PostgreSQL storage architecture migration
 
-**Scope:** backend persistence architecture only, unless an explicitly reviewed minimal infrastructure change is required.
+**Blocked until Stage 1B acceptance. Scope: backend persistence only.**
 
-- Define relational schemas, JSONB boundaries, indexes, constraints, event models, and migration tooling.
-- Migrate project registry and JSON-backed repositories with stable IDs and provenance.
-- Preserve concurrency, atomic state transitions, idempotency, audit history, and restart recovery.
-- Keep artifact bytes and customer source workspaces outside PostgreSQL.
-- Provide deterministic migration/reconciliation and backup/restore evidence.
-- Do not start frontend gap closure or React migration during this stage.
+- Select persistence/migration tooling through an explicit ADR.
+- Model current implemented domains relationally where identity, lifecycle, relationships, concurrency and query patterns require it.
+- Use JSONB selectively for bounded, versioned nested payloads.
+- Preserve task/run state machines, idempotency, event order, recovery, audit and evidence provenance.
+- Keep artifact bytes, source checkouts, credentials and external executor state outside ordinary relational payloads.
+- Migrate deterministically with backup, dry-run, restartability, reconciliation and tested restore.
+- Do not implement future Knowledge/Intelligence workflows or frontend work in this stage.
 
-**Exit gate:** all migrated records reconcile; persistence, concurrency, crash recovery, and relevant integration tests pass; independent read-only acceptance passes on the exact commit.
+**Exit gate:** source/target reconciliation complete; integrity, concurrency, recovery, backup/restore and compatibility tests pass; exact-SHA CI and independent acceptance pass.
 
 ## Stage 3 — Complete the existing HTML/JavaScript frontend
 
-**Scope:** close the user-facing gaps using the current Web server and static HTML/JS frontend.
+**Blocked until Stage 2 acceptance.**
 
-- Complete test asset authoring and lifecycle workflows.
-- Complete RegressionPlan-to-execution launch/control workflow.
-- Add VerificationRun, TestCaseResult, TestReport, and Artifact browsing.
-- Add quality gates/history, Finding lifecycle, RepairTask/fix-commit/regression workflow, and feedback/operations views.
-- Ensure every primary action is connected to real backend behavior and handles failures, conflicts, authorization, and empty states.
-- Do not introduce React or a separate Node frontend project in this stage.
+Complete TestScenario/TestCase authoring and lifecycle; supported RegressionPlan-to-execution task workflows; VerificationRun, ExecutionRecord, TestCaseResult, TestReport and Artifact browsing; quality gates/history, Finding lifecycle, RepairTask/fix-commit/regression workflow, feedback and operations views. Every primary action must use real persisted backend behavior and handle permissions, validation, conflicts, loading/empty/error states and evidence navigation. Do not introduce React in this stage.
 
-**Exit gate:** agreed end-to-end browser workflows are usable against real persisted backend data; relevant API, backend, browser, security, and integration tests pass; independent read-only acceptance passes on the exact commit.
+**Exit gate:** agreed user journeys work end to end; API/backend/browser/security/integration checks and exact-SHA independent acceptance pass.
 
 ## Stage 4 — Independent React frontend
 
-**Scope:** establish a separate root-level `frontend/` project using React + TypeScript + Vite.
+**Blocked until Stage 3 acceptance.**
 
-- Create independent package/build/test/lint configuration.
-- Establish typed API contracts, authentication/session boundary as applicable, routing, shared components, and error/loading patterns.
-- Migrate the already-complete Stage 3 workflows in coherent batches.
-- Preserve backend API semantics and user-visible behavior; avoid coupling frontend build/runtime into the Python package.
-- Add production build and browser-level regression coverage.
+Create root-level frontend using React, TypeScript and Vite. Recommended stack: React Router, TanStack Query, Ant Design, Vitest and Playwright. Zustand is optional only if shared client state genuinely requires it. Establish independent build/test/lint, typed API contracts, routing, session/auth boundaries as applicable and coherent workflow migration. Preserve backend semantics.
 
-**Exit gate:** React frontend builds and tests independently, all migrated workflows pass browser/API acceptance, and independent read-only verification passes on the exact commit.
+**Exit gate:** independent build/tests pass; migrated workflows retain accepted behavior; browser/API acceptance and exact-SHA independent verification pass.
+
+## Stage 5 — Quality Experience System
+
+**Long-term planned; depends on Stage 4.** Capture normalized, evidence-backed experience from quality tasks, source revisions, plans, agent/tool actions, execution results, approvals and human feedback. Distinguish raw observations from normalized experience; retain provenance, scope, redaction, retention and reproducibility. Do not automatically publish knowledge.
+
+## Stage 6 — Quality Knowledge System
+
+**Long-term planned; depends on Stage 5.** Extract, validate, review, scope, version, publish, retrieve and monitor reusable knowledge. Support revision, downgrade and deprecation. Separate project-private, authorized shared engineering and platform meta-knowledge. Cross-tenant reuse is denied by default.
+
+## Stage 7 — Quality Intelligence System
+
+**Long-term planned; depends on reliable experience and knowledge.** Independently evaluate agent runs, test planning/selection, tools, RCA, knowledge usefulness and strategies. Manage strategy versions, controlled experiments, multiple metrics, baselines, guardrails, recommendations and auditable promotion/rollback. Agent self-report is never the sole evaluation oracle.
+
+## Stage 8 — Self-Evolving Quality Engineering
+
+**Long-term planned; depends on Stages 5–7.** Enable bounded automatic or human-approved strategy adjustments, canary rollout, monitoring, promotion and rollback within explicit permission, policy, budget and audit constraints. The deterministic quality engine remains authoritative for quality facts and gates.
 
 ## Serial execution rules
 
-1. Work only on `main`; do not create or switch branches unless explicitly authorized.
-2. Do not begin a later stage before the previous stage's independent acceptance passes.
-3. Every stage ends on an exact commit SHA with CI evidence and an independent read-only acceptance report.
-4. Independent verifier does not modify files, fix defects, stage, commit, or push.
-5. If acceptance fails, return to the same stage, correct the issue through the implementation workflow, and re-verify; do not silently proceed.
-6. Keep stage-specific scope boundaries explicit. A dependency discovered during a stage is documented and triaged, not used to start the next stage early.
+1. Work only on main; do not create or switch branches unless explicitly authorized.
+2. Do not begin a later stage before the previous stage's exact-SHA independent acceptance passes.
+3. Every stage ends with a precise scope, commit SHA, CI evidence and independent read-only acceptance.
+4. Claude Code is an independent verifier only: no edits, fixes, staging, commits or pushes.
+5. Correct blocking findings within the same stage. Do not turn non-blocking polish into endless revision cycles.
+6. Document dependencies and defer them to their owning stage; do not bypass stage boundaries.
