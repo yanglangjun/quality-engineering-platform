@@ -128,6 +128,10 @@ qe-quality-gate-status --run-id RUN_ID --repository .workspace/verification
 
 The command writes the versioned JSON payload to stdout and returns exit code 0 (`passed`), 1 (`failed`), or 2 (`inconclusive`). Missing or invalid persisted evidence returns 3 and writes a diagnostic to stderr. Policy identity and all thresholds can be supplied explicitly with the corresponding `--policy-*` and limit flags. The command is read-only; it does not evaluate runs or mutate verification records.
 
+## Repository collaboration and acceptance
+
+The single-branch collaboration handoff is defined in [WORKFLOW.md](WORKFLOW.md). The current round's exact target SHA, acceptance items, commands and expected results are maintained in [ACCEPTANCE.md](ACCEPTANCE.md). Independent Claude Code reports and the reusable report template are stored in [reports/](reports/README.md). ChatGPT pushes the contract first; Claude pulls, verifies and pushes the report afterward. Pushes are serialized on `main`, and CI evidence must be checked against the exact commit SHA under review.
+
 ## Development and verification
 
 Each functional product slice is verified against its exact commit. The repository's external developer verification workflow is read-only and validates platform development commits; it is not the product execution engine. Product acceptance additionally requires real browser workflows connected to the platform APIs, relevant backend tests, and real integration checks where applicable.
