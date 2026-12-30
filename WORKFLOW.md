@@ -3,7 +3,7 @@
 ## Roles
 
 - **ChatGPT (repository maintainer):** plans work, edits code and documentation, maintains `ACCEPTANCE.md`, and pushes contract/implementation commits directly to `main`.
-- **Claude Code (independent executor):** fetches `main`, follows the current `ACCEPTANCE.md`, runs required checks, records raw evidence in `reports/acceptance-YYYY-MM-DD.md`, and pushes the report to `main`.
+- **Claude Code (independent executor):** fetches `main`, follows the current `ACCEPTANCE.md`, runs required checks, records raw evidence in `reports/acceptance-YYYY-MM-DDTHH-mm-ssZ.md`, and pushes the report to `main`.
 - **Repository owner:** makes scope and acceptance decisions, and explicitly authorizes continuation or revert.
 
 ## Single-branch rule
@@ -30,7 +30,7 @@
 ## Evidence and acceptance
 
 - `ACCEPTANCE.md` is the source of truth for the current round's scope, target SHA, commands, expected results and report requirements.
-- Each report is immutable historical evidence. Do not overwrite or delete prior reports; use the date-based filename and a documented rerun suffix when necessary.
+- Each report is immutable historical evidence. Do not overwrite or delete prior reports; use the UTC timestamp-based filename (seconds precision) and a documented rerun suffix when necessary.
 - Record exact commands, raw stdout/stderr and exit codes. Never invent or silently summarize raw evidence.
 - CI evidence is tied to an exact commit SHA. A successful run for a different SHA is not proof for the target.
 - Claude's PASS/FAIL/BLOCKED is an independent assessment, not owner authorization.
