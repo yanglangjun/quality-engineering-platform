@@ -12,14 +12,17 @@ from api_discovery.execution import (
 )
 
 
-def _result(execution_id, status=ExecutionStatus.SUCCEEDED, *, exit_code=0, stderr="", error_type=None):
+def _result(
+    execution_id, status=ExecutionStatus.SUCCEEDED, *, exit_code=0,
+    stderr="", stdout="", error_type=None,
+):
     now = datetime.now(timezone.utc)
     if status in (ExecutionStatus.TIMED_OUT, ExecutionStatus.CANCELLED, ExecutionStatus.ERROR):
         exit_code = None
     return ExecutionResult(
         execution_id=execution_id, status=status, started_at=now,
         finished_at=now, duration_seconds=0.01, exit_code=exit_code,
-        stderr=stderr, error_type=error_type,
+        stderr=stderr, stdout=stdout, error_type=error_type,
     )
 
 
@@ -57,6 +60,79 @@ def test_docker_inspect_does_not_treat_daemon_or_other_resource_errors_as_absenc
     result = _result("inspect", ExecutionStatus.FAILED, exit_code=1, stderr=diagnostic)
     assert not _docker_inspect_confirms_absent("container", "qe-missing", result)
     assert not _docker_inspect_confirms_absent("network", "qe-missing", result)
+
+
+@pytest.mark.parametrize(
+    ("kind", "diagnostic"),
+    [
+        ("container", "Error response from daemon: No such container: qe-missing"),
+        ("network", "Error response from daemon: network qe-missing not found"),
+    ],
+)
+def test_docker_inspect_accepts_real_cli_empty_array_stdout(kind, diagnostic):
+    from api_discovery.execution.docker import _docker_inspect_confirms_absent
+
+    result = _result(
+        "inspect", ExecutionStatus.FAILED, exit_code=1,
+        stderr=diagnostic, stdout="[]\n",
+    )
+    assert _docker_inspect_confirms_absent(kind, "qe-missing", result)
+
+
+@pytest.mark.parametrize("stdout", ["[{}]", "[]\nextra", "unexpected output"])
+def test_docker_inspect_rejects_unexpected_stdout_even_with_missing_resource_error(stdout):
+    from api_discovery.execution.docker import _docker_inspect_confirms_absent
+
+    result = _result(
+        "inspect", ExecutionStatus.FAILED, exit_code=1,
+        stderr="Error response from daemon: No such container: qe-missing",
+        stdout=stdout,
+    )
+    assert not _docker_inspect_confirms_absent("container", "qe-missing", result)
+
+
+def test_docker_cleanup_keeps_quiet_window_across_real_cli_absence_output(tmp_path):
+    class DelayedContainerProcess(FakeProcessExecutor):
+        def __init__(self):
+            super().__init__()
+            self.inspect_count = 0
+            self.rm_count = 0
+
+        def execute(self, request, *, cancel_event=None):
+            command = request.command
+            if len(command) >= 4 and command[1:3] == ("container", "inspect"):
+                self.requests.append((request, cancel_event))
+                self.inspect_count += 1
+                if self.inspect_count <= 2:
+                    return _result(
+                        request.execution_id, ExecutionStatus.FAILED, exit_code=1,
+                        stderr=f"Error response from daemon: No such container: {command[3]}",
+                        stdout="[]\n",
+                    )
+                if self.inspect_count == 3:
+                    return _result(request.execution_id)
+                return _result(
+                    request.execution_id, ExecutionStatus.FAILED, exit_code=1,
+                    stderr=f"Error response from daemon: No such container: {command[3]}",
+                    stdout="[]\n",
+                )
+            if len(command) >= 4 and command[1:3] == ("rm", "--force"):
+                self.requests.append((request, cancel_event))
+                self.rm_count += 1
+                return _result(request.execution_id)
+            return super().execute(request, cancel_event=cancel_event)
+
+    process = DelayedContainerProcess()
+    executor = DockerExecutor(
+        _config(tmp_path, cleanup_timeout_seconds=0.6),
+        process_executor=process,
+    )
+
+    cleanup = executor._cleanup_container("qe-delayed-cleanup-probe")
+
+    assert cleanup is None
+    assert process.inspect_count >= 4
+    assert process.rm_count >= 1
 
 
 def test_docker_inspect_non_failed_status_never_confirms_absence():
