@@ -14,22 +14,25 @@ quality-engineering-platform/
 │   └── quality-engine/
 │       ├── pyproject.toml
 │       ├── README.md
-│       └── tests/                    # Backend unit and integration tests
-│       └── src/api_discovery/
-│           ├── adapters/             # Java scanners; Python/PHP adapter placeholders
-│           ├── ai_analysis/          # AI risk analysis and test proposals
-│           ├── cli/                  # CI quality-gate status CLI
-│           ├── core/                 # Adapter protocol, registry, dispatcher
-│           ├── diff/                 # Deterministic asset diff
-│           ├── discovery/            # API/schema relationship discovery
-│           ├── execution/            # Local process and Docker executors
-│           ├── projects/             # Project registry and Git project operations
-│           ├── test_assets/          # TestScenario/TestCase and regression planning
-│           │   ├── regression.py     # Regression selection
-│           │   └── regression_plans.py # RegressionPlan persistence/service
-│           ├── verification/         # Runs, results, gates, findings, repair workflows
-│           ├── versioning/           # Revision/snapshot management
-│           └── web/                  # Python Web server and static HTML/JS
+│       ├── tests/
+│       │   ├── unit/
+│       │   └── integration/
+│       └── src/
+│           └── api_discovery/
+│               ├── adapters/         # Java scanners; Python/PHP adapter placeholders
+│               ├── ai_analysis/      # AI risk analysis and test proposals
+│               ├── cli/              # CI quality-gate status CLI
+│               ├── core/             # Adapter protocol, registry, dispatcher
+│               ├── diff/             # Deterministic asset diff
+│               ├── discovery/        # API/schema relationship discovery
+│               ├── execution/        # Local process and Docker executors
+│               ├── projects/        # Project registry and Git project operations
+│               ├── test_assets/      # TestScenario/TestCase and regression planning
+│               │   ├── regression.py # Regression selection
+│               │   └── regression_plans.py # RegressionPlan persistence/service
+│               ├── verification/     # Runs, results, gates, findings, repair workflows
+│               ├── versioning/       # Revision/snapshot management
+│               └── web/              # Python Web server and static HTML/JS
 ├── docs/
 │   ├── architecture/
 │   ├── decisions/
