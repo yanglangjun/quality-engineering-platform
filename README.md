@@ -171,3 +171,10 @@ See [Repository Structure](docs/REPOSITORY_STRUCTURE.md) and [ADR-001: Monorepo 
 ## Local RuoYi integration environment
 
 The RuoYi system under test remains an external, read-only checkout pinned to commit `72973e0687b1aa371c942cc7d7727c2f4d5635ce`. Bootstrap it with `bash scripts/integrations/ruoyi/bootstrap.sh`, start MySQL/Redis with `bash scripts/dev/start-infra.sh`, and start the application with `bash scripts/integrations/ruoyi/start.sh`. The Compose definition and Dockerfile live under `infrastructure/compose/` and `infrastructure/docker/`; use `bash scripts/dev/compose.sh` for Compose commands so paths and the root `.env` resolve consistently. See [Local Docker Environment](docs/DOCKER_ENVIRONMENT.md) and [System Under Test Baseline](docs/TARGET_BASELINE.md).
+
+
+## Repository collaboration and independent acceptance
+
+Development and Claude verification use a qe-monitor-driven handoff. ChatGPT commits implementation changes to public `main`, publishes exact-SHA acceptance tasks to the private collaboration repository, qe-monitor dispatches Claude and returns its local report, and the repository owner explicitly triggers report review and authorizes continuation.
+
+See [Automated Repository Collaboration Workflow](docs/REPOSITORY_AUTOMATION_WORKFLOW.md), [Repository Collaboration Workflow](WORKFLOW.md), [Claude Verification Rules](CLAUDE.md), and [Durable Project Context](PROJECT_CONTEXT.md). The private collaboration repository and qe-monitor contract remain authoritative for concrete task/report transport schemas and paths; do not guess those details.
