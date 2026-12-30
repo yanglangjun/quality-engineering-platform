@@ -3,10 +3,10 @@
 ## Objective and sequencing
 
 The roadmap has two connected tracks:
-- **Engineering foundation (Stages 1–4):** accurate product/data architecture, persistence migration, completion of the current browser product, then an independent React frontend.
+- **Engineering foundation (Stages 1–4):** accurate product/data architecture, persistence migration, completion of the current browser product, then migration of the accepted frontend workflows to the independent AI Engineering Workspace React frontend.
 - **Autonomous growth (Stages 5–8):** capture experience, govern reusable knowledge, independently evaluate intelligence/strategies, then enable controlled self-evolution.
 
-All stages are strictly serial. The long-term target architecture does not authorize implementation before its stage.
+All stages are strictly serial. The long-term target architecture does not authorize implementation before its stage. The unified end-user React frontend is owned by [ai-engineering-workspace](https://github.com/yanglangjun/ai-engineering-workspace); this repository remains the testing/quality backend and domain-capability repository.
 
 ## Stage 1 — Documentation and implementation baseline calibration
 
@@ -49,17 +49,27 @@ Markdown-only reconciliation of repository structure, implemented capability, fr
 
 **Blocked until Stage 2 acceptance.**
 
-Complete TestScenario/TestCase authoring and lifecycle; supported RegressionPlan-to-execution task workflows; VerificationRun, ExecutionRecord, TestCaseResult, TestReport and Artifact browsing; quality gates/history, Finding lifecycle, RepairTask/fix-commit/regression workflow, feedback and operations views. Every primary action must use real persisted backend behavior and handle permissions, validation, conflicts, loading/empty/error states and evidence navigation. Do not introduce React in this stage.
+Complete TestScenario/TestCase authoring and lifecycle; supported RegressionPlan-to-execution task workflows; VerificationRun, ExecutionRecord, TestCaseResult, TestReport and Artifact browsing; quality gates/history, Finding lifecycle, RepairTask/fix-commit/regression workflow, feedback and operations views. Every primary action must use real persisted backend behavior and handle permissions, validation, conflicts, loading/empty/error states and evidence navigation.
 
-**Exit gate:** agreed user journeys work end to end; API/backend/browser/security/integration checks and exact-SHA independent acceptance pass.
+This stage completes the existing HTML/JavaScript implementation in this repository. Do not introduce React, Vite, Node-based frontend tooling, or a second frontend application here.
 
-## Stage 4 — Independent React frontend
+**Exit gate:** agreed user journeys work end to end; API/backend/browser/security/integration checks and exact-SHA independent acceptance pass. The accepted behavior and migration baseline must be documented for the next stage.
 
-**Blocked until Stage 3 acceptance.**
+## Stage 4 — Migrate frontend workflows to AI Engineering Workspace
 
-Create root-level frontend using React, TypeScript and Vite. Recommended stack: React Router, TanStack Query, Ant Design, Vitest and Playwright. Zustand is optional only if shared client state genuinely requires it. Establish independent build/test/lint, typed API contracts, routing, session/auth boundaries as applicable and coherent workflow migration. Preserve backend semantics.
+**Blocked until Stage 3 acceptance. Frontend implementation owner: ai-engineering-workspace.**
 
-**Exit gate:** independent build/tests pass; migrated workflows retain accepted behavior; browser/API acceptance and exact-SHA independent verification pass.
+The independent unified React frontend is implemented only in [ai-engineering-workspace](https://github.com/yanglangjun/ai-engineering-workspace). Its approved baseline is React + TypeScript + Vite, React Router, TanStack Query, shadcn/ui, and Tailwind CSS; Vitest and Playwright provide frontend verification. Zustand is optional only when justified by a concrete shared client-state need.
+
+For this repository, Stage 4 scope is limited to:
+- Preserve and document the accepted backend API behavior and compatibility requirements needed by the migrated workflows.
+- Support frontend integration through stable, documented API contracts.
+- Remove or retire the legacy HTML/JavaScript user interface only when the corresponding workflows have been migrated, verified, and the retirement is explicitly included in an accepted change.
+- Keep testing/quality domain behavior, persistence, execution, evidence, and backend tests in this repository.
+
+Do not create a root-level frontend/, apps/web/, React app, or competing end-user UI in this repository. Do not move backend domain ownership into the frontend repository.
+
+**Exit gate:** the unified frontend repository has an independent build and test pipeline; migrated workflows preserve Stage 3 accepted behavior; browser/API integration acceptance and exact-SHA independent verification pass; the legacy UI retirement (if in scope) is backed by migration evidence.
 
 ## Stage 5 — Quality Experience System
 
