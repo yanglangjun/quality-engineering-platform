@@ -4,7 +4,7 @@
 
 **Last reviewed:** 2026-12-30  
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
-**Current baseline at authoring:** `9056832a50a9a2a5978495051281702a803a4bc2`.
+**Current code baseline for Stage 1 acceptance:** `d9bed08fbf947a92e2786c2b8ddb6ee6619f7c4d` (the documentation-only follow-up commit updates this handoff snapshot).
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
 
@@ -65,7 +65,10 @@ The project has been developed in coherent capability increments. Use the detail
 - GitHub Actions now provisions `python:3.11-slim` and runs `bash scripts/verification/run-integration.sh docker-executor` against a real Docker daemon before the complete pytest suite. This converts the stable Docker executor L2 integration checks from permanently skipped local-only coverage into a CI gate.
 - Commit `9056832a50a9a2a5978495051281702a803a4bc2` CI run [52679673936](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52679673936): real Docker executor integration **2 passed, 0 failed** (6.33 seconds); complete pytest **515 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 38.55 seconds). The three skips in the default pytest invocation include the opt-in Docker tests (already executed and passed in the preceding dedicated L2 step) and the RuoYi runtime test, which remains unprovisioned.
 - Intermediate CI attempts `52679267584` and `52679447872` failed on test-harness issues (missing stdout support in the helper, then an insufficient cleanup test time budget); both were corrected without weakening assertions. The final exact-SHA run above is green.
-- The next acceptance action is focused independent local Claude re-verification of `9056832a50a9a2a5978495051281702a803a4bc2` via `/verify-commit <SHA>`: re-check the real Docker inspect stdout/stderr shape, missing-socket and invalid-context fail-closed probes, and delayed-create cleanup quiet window. The exact SHA CI has already passed the real Docker L2 profile and full pytest; do not repeat the full suite. Previously passing crash-recovery and HTTP-security probes need not be repeated unless a regression is suspected. Do not mark P5.2 independently accepted until this focused verification is complete.
+- Focused independent re-verification of `9056832` identified the real Docker inspect two-stream response issue (FAIL-3). The classifier fix was accepted at `9056832`; a subsequent diagnostic improvement was committed at `d9bed08fbf947a92e2786c2b8ddb6ee6619f7c4d`.
+- At `d9bed08`, GitHub Actions run [52684774794](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52684774794) completed successfully, including real Docker executor integration and the complete pytest suite. Focused independent `/verify-commit d9bed08` verification passed: explicit `ContainerCleanupTimeout` diagnostics, preservation of original inspect output/timing fields, fail-closed behavior, FAIL-1 non-regression, and delayed-create cleanup were verified.
+- The independent report noted a non-blocking timing characteristic: when a resource is never observed, the quiet-window budget and cleanup deadline share the same budget, so cleanup conservatively returns `ContainerCleanupTimeout` rather than confirming absence. This is fail-closed but can add waiting and wrap the original execution error. The unit test does not explicitly assert all copied timing/truncation fields; the independent controlled probe verified them.
+- Stage 1 documentation calibration was independently accepted at `d9bed08` (PASS). The follow-up documentation-only commit corrects two repository-tree paths and refreshes this handoff status. Do not begin Stage 2 until that follow-up commit receives exact-SHA read-only verification.
 
 ## 3. RuoYi fixture and known baselines
 
