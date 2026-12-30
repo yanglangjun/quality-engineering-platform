@@ -5,6 +5,9 @@ import math
 import mimetypes
 import os
 from pathlib import Path
+from datetime import datetime, timezone
+from hashlib import sha256
+from uuid import uuid4
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -332,6 +335,38 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
 
         def do_GET(self):
             path = urlparse(self.path).path
+            task_match = re.fullmatch(r"/api/claude-test-tasks/([a-f0-9]{32})", path)
+            if task_match:
+                task_id = task_match.group(1)
+                inbox_default = Path(registry.database).expanduser().parent / "collaboration-tasks" / "inbox"
+                inbox = Path(os.environ.get("QE_COLLABORATION_TASK_INBOX", str(inbox_default))).expanduser()
+                task_file = any((inbox / folder / (task_id + ".json")).is_file() for folder in
+                                ("", "processing", "ready", "running", "completed", "failed", "blocked"))
+                event_file = inbox / "events" / (task_id + ".jsonl")
+                if not task_file and not event_file.is_file():
+                    self.error(404, "task_not_found", "Claude test task was not found")
+                    return
+                events = []
+                if event_file.is_file():
+                    try:
+                        for line in event_file.read_text(encoding="utf-8").splitlines():
+                            if line.strip():
+                                events.append(json.loads(line))
+                    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                        self.error(500, "task_event_corrupt", "The task event stream could not be read")
+                        return
+                report_file = inbox / "reports" / (task_id + ".json")
+                report = None
+                if report_file.is_file():
+                    try:
+                        report = json.loads(report_file.read_text(encoding="utf-8"))
+                    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                        self.error(500, "task_report_corrupt", "The task report could not be read")
+                        return
+                latest = events[-1] if events else None
+                self.send_json(200, {"task_id": task_id, "status": latest.get("status") if latest else "queued",
+                                     "latest_event": latest, "report": report})
+                return
             try:
                 if self.handle_test_assets("GET"):
                     return
@@ -397,6 +432,57 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
             if self.handle_quality_assets("POST"):
                 return
             path = urlparse(self.path).path
+            if path == "/api/claude-test-tasks":
+                try:
+                    data = self.read_body()
+                    repository_url = str(data.get("repository_url", "")).strip()
+                    branch = str(data.get("branch", "")).strip()
+                    target_sha = str(data.get("target_commit_sha", "")).strip().lower()
+                    prompt = data.get("acceptance_prompt")
+                    parsed_repository = urlparse(repository_url)
+                    if (parsed_repository.scheme != "https" or parsed_repository.netloc.lower() != "github.com"
+                            or parsed_repository.username or parsed_repository.password
+                            or parsed_repository.query or parsed_repository.fragment
+                            or not re.fullmatch(r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:[.]git)?/?", parsed_repository.path)):
+                        raise ProjectError("Repository must be a credential-free GitHub HTTPS repository URL")
+                    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,249}", branch)
+                            or ".." in branch or "//" in branch or branch.endswith(("/", ".", ".lock"))):
+                        raise ProjectError("Branch name is invalid")
+                    if not re.fullmatch(r"[0-9a-f]{40}", target_sha):
+                        raise ProjectError("target_commit_sha must be a full 40-character hexadecimal SHA")
+                    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 50000:
+                        raise ProjectError("acceptance_prompt must contain 1 to 50000 characters")
+                    task_id = uuid4().hex
+                    created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                    prompt_digest = sha256(prompt.encode("utf-8")).hexdigest()
+                    task = {"schema_version": 1, "task_id": task_id, "created_at": created_at,
+                            "repository_url": repository_url, "branch": branch,
+                            "target_commit_sha": target_sha, "acceptance_prompt": prompt,
+                            "prompt_sha256": prompt_digest, "status": "queued"}
+                    default_inbox = Path(registry.database).expanduser().parent / "collaboration-tasks" / "inbox"
+                    inbox = Path(os.environ.get("QE_COLLABORATION_TASK_INBOX", str(default_inbox))).expanduser()
+                    inbox.mkdir(parents=True, exist_ok=True)
+                    inbox = inbox.resolve(strict=True)
+                    target = inbox / (task_id + ".json")
+                    temporary = inbox / (task_id + ".json.tmp")
+                    with temporary.open("x", encoding="utf-8") as stream:
+                        json.dump(task, stream, ensure_ascii=False, sort_keys=True, indent=2)
+                        stream.write(chr(10))
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(temporary, target)
+                    self.send_json(201, {"task": {"task_id": task_id, "created_at": created_at,
+                        "status": "queued", "repository_url": repository_url, "branch": branch,
+                        "target_commit_sha": target_sha, "prompt_sha256": prompt_digest}})
+                except ProjectError as exc:
+                    self.error(400, "invalid_claude_test_task", str(exc))
+                except FileExistsError:
+                    self.error(409, "task_id_conflict", "A task with this ID already exists")
+                except OSError:
+                    self.error(503, "task_inbox_unavailable", "The shared collaboration task inbox is unavailable")
+                except Exception:
+                    self.error(500, "internal_error", "The Claude test task could not be created")
+                return
             if path not in {"/api/projects", "/api/projects/clone"}:
                 self.error(404, "not_found", "Resource was not found")
                 return
