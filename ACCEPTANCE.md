@@ -8,6 +8,7 @@
 > Target commit: `7737cfa482a281892099835b198ad87c676ad2c6`
 > Comparison baseline: `f5afe51463f1348b1f18831a702d6739c7bd9678`
 > Contract date: 2026-12-30
+> Contract timestamp: see the commit timestamp; report filenames use UTC timestamps.
 
 This file is the executable acceptance contract for the current round. Do not silently change the target SHA or broaden the scope. A new round must update this file on `main` before Claude starts that round.
 
@@ -120,7 +121,7 @@ gh run list --commit 7737cfa482a281892099835b198ad87c676ad2c6 --event push --jso
 
 ## 5. Required report
 
-Create `reports/acceptance-2026-12-30.md` (or use the actual local report date if execution occurs on another date; filename must match that date).
+Create `reports/acceptance-YYYY-MM-DDTHH-mm-ssZ.md` using the actual UTC time when the report is created (seconds precision). Example: `reports/acceptance-2026-12-30T12-34-56Z.md`. Record the same instant in the report metadata as ISO 8601 UTC (`YYYY-MM-DDTHH:mm:ssZ`). If a same-second collision occurs, use the documented rerun suffix.
 
 The report must contain:
 
