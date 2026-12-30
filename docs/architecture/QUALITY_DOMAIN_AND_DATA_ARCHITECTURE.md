@@ -29,7 +29,7 @@ The Web server derives defaults from the project database parent; environment va
 | Test assets | JsonTestAssetRepository | test-assets/ | Individual TestScenario and TestCase JSON; nested steps/assertions |
 | Regression plans | JsonRegressionPlanRepository | regression-plans/ | Project-scoped plan JSON; selected IDs, fingerprints, impact and lifecycle |
 | Execution tasks | JsonExecutionTaskRepository | execution-tasks/ | Authoritative task state, immutable snapshots, idempotency and operator-resolution intent/event data; derived indexes |
-| Verification records | JsonVerificationRepository | verification-records/ | Runs, executions, case results, reports, artifact metadata, quality gates, findings/events, repair tasks/events, fix commits and repair verifications |
+| Verification records | JsonVerificationRepository | verification-records/ | Runs, executions, case results, reports, artifact metadata, quality gates, finding events, repair tasks/events, fix commits and repair verifications |
 | Executor ownership | ExecutionResourceRegistry | executor-resources/ | Append-only per-run/per-execution process/container lifecycle events |
 
 The task and verification-record repositories are separate consistency domains. QE_VERIFICATION_ROOT defaults to .workspace/platform/verification/ and holds runtime coordination/owner-lock state; it is distinct from verification-records/.
@@ -61,7 +61,7 @@ The executor ownership ledger is separate from task and run records. PostgreSQL 
 | VerificationRun/ExecutionRecord/TestCaseResult/TestReport | Distinct JSON records |
 | ArtifactRecord | JSON metadata; bytes external |
 | QualityGateEvaluation | JSON policy snapshot/decision with run provenance |
-| Finding/FindingEvent | JSON records and append-only lifecycle events |
+| Finding lifecycle | Append-only FindingEvent JSON records; current Finding state is reconstructed from the event stream, with no separate Finding record family |
 | RepairTask/RepairTaskEvent | JSON records and workflow events |
 | FixCommit/RepairVerification | JSON records |
 | Executor resource events | Append-only JSON ownership ledger |

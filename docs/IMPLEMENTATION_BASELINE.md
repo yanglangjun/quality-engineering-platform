@@ -75,7 +75,28 @@ There is no root-level `frontend/`, no `apps/web/`, and no independent React/Nod
 
 The Stage 3 frontend backlog is maintained in [Product Delivery Plan](PRODUCT_DELIVERY_PLAN.md).
 
-## 4. Storage inventory
+## 4. API and automated-test traceability
+
+This is a route-group and representative-test map, not a claim that every domain service is exposed through HTTP.
+
+| Capability | Current API / entry point | Representative implementation and tests |
+|---|---|---|
+| Project registry and Git onboarding | GET/POST /api/projects; POST /api/projects/clone; project detail, connection, revisions and branch routes; GET /api/git/branches | projects/service.py; tests/unit/test_v1_project_workspace.py |
+| Java API scanning | POST /api/projects/{id}/quality-assets/discover | adapters/java/controller_scanner.py; tests/unit/test_java_controller_scanner.py |
+| DTO/schema scanning and relationships | Discovery workflow; GET quality-assets/apis, /schemas, /relationships | adapters/java/dto_scanner.py, discovery/d2_discovery.py; tests/unit/test_java_dto_scanner.py and test_d2_schema_relationship_discovery.py |
+| Snapshot, diff and impact | GET quality-assets/summary, /snapshots; POST /quality-assets/diffs; GET /quality-assets/diffs/{diff_id} | versioning/, diff/; tests/unit/test_d3_quality_asset_versioning.py |
+| AI risk analysis and proposals | POST /quality-assets/diffs/{diff_id}/analyses; GET /quality-assets/analyses[/{analysis_id}]; POST proposal review | ai_analysis/service.py; tests/test_v3_ai_analysis.py |
+| Test assets | GET /quality-assets/test-assets; GET scenarios/cases/{id}; PATCH scenarios/cases/{id}/status; POST proposal conversion | test_assets/service.py and repository.py; tests/unit/test_p4_test_asset_management.py, test_v32_test_asset_lifecycle.py |
+| Regression selection/plans | POST regression-selection; POST/GET regression-plans; GET regression-plans/{plan_id} | test_assets/regression.py and regression_plans.py; tests/unit/test_v33_regression_selection.py and test_v34_regression_plans.py |
+| Execution task inspection | GET regression-plans/{plan_id}/execution-tasks and /{task_id}; POST /{task_id}/resolve | verification/execution_tasks.py and durable_execution.py; tests/unit/test_v342_durable_execution.py, test_web_operator_resolution.py |
+| Execution launch | POST /regression-plans/{plan_id}/execution-tasks/{task_id}/start returns 503 execution_unavailable | Route intentionally unavailable in current Web service; no productized launch path |
+| Run/result/report/artifact retrieval | No complete Web browsing API/workflow | verification/service.py and repository.py; tests/unit/test_p5_3_1_verification_persistence.py, test_p5_3_3_junit.py, test_p5_3_4_run_service.py |
+| Quality gates, Finding and repair workflows | No corresponding complete Web API workflow | verification/quality_gate.py, findings.py, repair_tasks.py; tests/unit/test_p6_1_quality_gate.py through test_p6_10_ci_status.py |
+| CI quality-gate status | qe-quality-gate-status CLI reads persisted evaluations; it does not execute tests or evaluate a gate | cli/quality_gate.py; tests/unit/test_p6_11_ci_status_cli.py |
+
+Representative execution coverage also includes tests/unit/test_p5_execution_foundation.py, test_p5_2_docker_executor.py, integration/test_p5_2_docker_executor_integration.py, tests/unit/test_p5_3_2_dispatch.py, test_p5_3_2_http_workload.py and test_p5_3_4_http_runner.py. The current GitHub Actions workflow provisions Docker, runs the real Docker executor integration profile, then the complete pytest suite. Test filenames are traceability pointers, not proof that every behavior in a capability is covered.
+
+## 5. Storage inventory
 
 The current default platform data root is `.workspace/platform/` (subject to environment-variable overrides). The inventory below describes code-defined storage, not the actual contents of a developer's local workspace.
 
@@ -106,16 +127,15 @@ The Web server also configures a verification coordination root via `QE_VERIFICA
 
 See [Storage Migration Baseline](STORAGE_MIGRATION_BASELINE.md) for migration risks and target boundaries.
 
-## 5. Evidence and limitations
+## 6. Evidence and limitations
 
-- Current `main` exact-SHA GitHub Actions run #52682029411 completed successfully.
-- The previous documented full-suite baseline at `9056832a50a9a2a5978495051281702a803a4bc2` reported 515 passed, 3 skipped, 0 failed; the dedicated real-Docker integration step reported 2 passed. Those counts belong to that earlier SHA only.
-- The current run was checked for conclusion, but its complete job logs/test totals were not retrieved during this documentation review. Do not copy the previous SHA's totals onto the current SHA.
-- A green CI workflow does not prove all runtime integrations or all product workflows.
+- Original Stage 1 follow-up baseline `f5afe51463f1348b1f18831a702d6739c7bd9678`: CI Run 52689928662 completed successfully. The Python test-suite job included Docker image provisioning, real Docker executor integration and complete pytest; the exact-SHA independent documentation re-verification passed.
+- Focused Docker executor behavior at `d9bed08fbf947a92e2786c2b8ddb6ee6619f7c4d` was independently accepted, with the non-blocking timing and explicit-field-assertion observations recorded in PROJECT_CONTEXT.md.
+- Do not transfer historical test counts from earlier SHAs to the current baseline.
+- A green CI workflow does not prove every runtime integration or every product workflow.
 - No local `.workspace` contents were inspected; only code-defined paths and repository implementations were inventoried.
-- Subsequent validation at `d9bed08fbf947a92e2786c2b8ddb6ee6619f7c4d` passed the Docker cleanup focused independent verification and the exact-SHA CI run (real Docker integration plus complete pytest). This later evidence does not retroactively change the historical `aa2276d` baseline or its CI totals.
 
-## 6. Active engineering sequence
+## 7. Active engineering sequence
 
 Original Stage 1 is closed at f5afe51463f1348b1f18831a702d6739c7bd9678. Active work is Stage 1B: product/domain/data architecture calibration, Markdown only. Stage 2 PostgreSQL migration must not begin until Stage 1B passes exact-SHA independent acceptance.
 
