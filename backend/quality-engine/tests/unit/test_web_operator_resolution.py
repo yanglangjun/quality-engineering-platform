@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 import http.client
 import json
@@ -7,6 +8,7 @@ from threading import Thread
 from types import SimpleNamespace
 
 import api_discovery.web.server as web_server
+from api_discovery.verification.execution_tasks import ExecutionTask, JsonExecutionTaskRepository
 
 
 PROJECT_ID = "12345678-1234-1234-1234-123456789abc"
@@ -162,3 +164,105 @@ def test_operator_resolution_api_refuses_runtime_storage_inside_project(tmp_path
     })
     assert status == 503
     assert payload["error"]["code"] == "execution_unavailable"
+
+
+def test_operator_resolution_api_runs_real_durable_service_and_persists_audit(tmp_path, monkeypatch):
+    project_path = tmp_path / "project"
+    project_path.mkdir()
+    registry = _Registry(tmp_path / "projects.sqlite3", project_path)
+    task_root = tmp_path / "tasks"
+    verification_root = tmp_path / "verification"
+    records_root = tmp_path / "verification-records"
+    monkeypatch.setenv("QE_OPERATOR_TOKEN", "operator-token")
+    monkeypatch.setenv("QE_DOCKER_IMAGE", "python:3.12-slim")
+    monkeypatch.setenv("QE_EXECUTION_TASK_ROOT", str(task_root))
+    monkeypatch.setenv("QE_EXECUTION_RESOURCE_ROOT", str(tmp_path / "resource-ledger"))
+    monkeypatch.setenv("QE_VERIFICATION_RECORD_ROOT", str(records_root))
+    monkeypatch.setenv("QE_VERIFICATION_ROOT", str(verification_root))
+
+    class _Records:
+        def __init__(self, root):
+            self.root = Path(root)
+
+        def load_run(self, run_id):
+            assert run_id == "run-api"
+            return SimpleNamespace(status="failed")
+
+    class _Adapter:
+        def __init__(self):
+            self.calls = []
+
+        def verify_absent(self, *, run_id, snapshot):
+            self.calls.append((run_id, snapshot["task_id"]))
+            return True
+
+    adapter = _Adapter()
+    monkeypatch.setattr(web_server, "JsonVerificationRepository", _Records)
+    monkeypatch.setattr(
+        web_server, "DockerExecutorRecoveryAdapter",
+        lambda config, resource_registry: adapter,
+    )
+    monkeypatch.setattr(web_server, "RiskAnalysisService", lambda *args, **kwargs: object())
+    monkeypatch.setattr(web_server, "TestAssetService", lambda *args, **kwargs: object())
+    monkeypatch.setattr(web_server, "RegressionSelectionService", lambda *args, **kwargs: object())
+    monkeypatch.setattr(
+        web_server, "RegressionPlanService",
+        lambda *args, **kwargs: SimpleNamespace(
+            get=lambda project_id, plan_id: {
+                "status": "ready", "selection_fingerprint": "f" * 64,
+            }
+        ),
+    )
+
+    task_repository = JsonExecutionTaskRepository(task_root)
+    snapshot = {
+        "schema_version": 1, "project_id": PROJECT_ID, "plan_id": "plan-api",
+        "task_id": "task-api", "run_id": "run-api", "attempt_number": 1,
+        "diff_id": "diff-api", "base_revision": "base", "head_revision": "head",
+        "selected_case_ids": ["case-api"],
+        "case_fingerprints": {"case-api": {"updated_at": "x", "sha256": "y"}},
+        "selection_fingerprint": "f" * 64, "actor": "alice",
+    }
+    digest = task_repository.save_snapshot(PROJECT_ID, "plan-api", "task-api", snapshot)
+    now = datetime.now(timezone.utc).isoformat()
+    queued = ExecutionTask(
+        task_id="task-api", project_id=PROJECT_ID, plan_id="plan-api",
+        run_id="run-api", attempt_number=1, status="queued",
+        snapshot_digest=digest, idempotency_key="key-api", operation="start",
+        request_fingerprint="b" * 64, actor="alice", created_at=now, updated_at=now,
+    )
+    task_repository.commit_task(queued)
+    claimed = replace(
+        queued, status="claimed", worker_id="worker-api",
+        lease_epoch=1, task_version=2,
+    )
+    task_repository.update_task(claimed, expected_version=1)
+    running = replace(claimed, status="running", task_version=3)
+    task_repository.update_task(running, expected_version=2)
+    quarantined = replace(
+        running, status="needs_attention", quarantine_reason="executor state unknown",
+        diagnostics=("simulated prior process interruption",), task_version=4,
+    )
+    task_repository.update_task(quarantined, expected_version=3)
+
+    handler = web_server.create_handler(
+        registry, quality_assets=SimpleNamespace(storage_root=tmp_path / "quality-assets")
+    )
+    status, payload = _post(handler, {
+        "operator": "alice",
+        "reason": "Verified persisted P5 run and executor absence",
+        "operator_resolution_id": "resolution-real-service",
+        "expected_task_version": 4,
+    })
+
+    assert status == 200
+    assert payload["task"]["status"] == "completed"
+    assert payload["task"]["quarantine_reason"] == "executor state unknown"
+    assert payload["audit_event"]["event_id"] == "resolution-real-service"
+    assert adapter.calls == [("run-api", "task-api")]
+    persisted = task_repository.load_task(PROJECT_ID, "plan-api", "task-api")
+    assert persisted.status == "completed"
+    assert persisted.operator_resolution_protocol_version == 1
+    events = task_repository.list_operator_resolution_events(PROJECT_ID, "plan-api")
+    assert len(events) == 1
+    assert events[0]["event_id"] == "resolution-real-service"
