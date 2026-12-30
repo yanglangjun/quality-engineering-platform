@@ -2,9 +2,9 @@
 
 **Purpose:** Preserve the project's current product intent, architecture, decisions, collaboration rules, and active work so a new ChatGPT conversation can resume without relying on prior chat history.
 
-**Last reviewed:** 2026-12-29  
+**Last reviewed:** 2026-12-30  
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
-**Current baseline at authoring:** `7bf1af9659f7639145e7b12552cfcbf3f4f6a237`.
+**Current baseline at authoring:** `c52f455e69e874d0bbbd82ba2db15f5d2355fb31`.
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
 
@@ -47,21 +47,17 @@ The project has been developed in coherent capability increments. Use the detail
 
 ### Durable execution tasks / quarantine lifecycle
 
-- Recent work includes durable execution task lifecycle, worker startup/rollback safety, startup reaper handling, read-only task APIs, a regression execution workbench UI, quarantine of unreadable P5 run state, and fail-closed operator revalidation/resolution.
-- Relevant recent commit subjects are visible in `main` history. The latest code history before governance docs includes the v3.4.2.1/v3.4.2.2 operator quarantine resolution work.
-- The current active engineering thread is **operator quarantine resolution auditability and crash recovery**. Existing work has metadata persistence, fail-closed revalidation, repository-level guards, and replay/security tests; do not assume the full append-only audit/event and crash-recovery protocol is finished.
-- Known outstanding design/implementation risks identified during review before this context snapshot:
-  1. Preserve the original quarantine reason as historical fact rather than clearing it on resolution.
-  2. Add a separate append-only operator-resolution audit event, rather than relying only on mutable task fields/diagnostics.
-  3. Define durable intent/commit/event recovery so an interrupted resolution cannot silently lose audit evidence or release a task prematurely.
-  4. Ensure idempotent replay requires exact matching resolution identity and operator/reason/version context; mismatches must conflict.
-  5. Ensure adapter checks fail closed for missing, false, null, malformed, or exceptional responses.
-  6. Avoid holding blocking repository/plan locks while calling external adapters; revalidate task version/state/fingerprint after the call.
-  7. Persist executor resource identity sufficiently to validate real LocalProcess/Docker resources after restart; do not replace this with a fake always-true recovery adapter.
-  8. Connect service/API authorization and recovery wiring only after the storage protocol and real resource ownership model are sound.
-  9. Preserve compatibility with historical JSON records, including malformed legacy audit strings, without making all task listing/recovery fail.
-  10. Add race, multiprocess, corruption, stale-plan, missing-run, and adapter-failure coverage.
-- Treat this list as a review-derived risk register, not a claim that no subsequent commit has addressed any item. Recheck the current code, tests, and latest commit before implementation.
+- Implemented durable task lifecycle, worker startup/rollback and reaper safety, read-only task APIs, regression execution workbench UI, quarantine of unverifiable P5 Run state, and fail-closed operator revalidation.
+- Operator resolution now uses a durable prepare -> task commit -> append-only event protocol. The original `quarantine_reason` is retained as historical fact. Recovery reconstructs committed markers/events, leaves prepared-only intents pending, and re-quarantines integrity mismatches. Replay binds the resolution ID to the original task, operator, reason, and source version.
+- Executor resource ownership is persisted in an append-only resource registry. LocalProcess records process-group identity. Docker records deterministic container/network names, managed/run/execution labels, Docker CLI configuration fingerprint, and prepared/started/absent/unknown lifecycle events.
+- Docker recovery is read-only: it inspects both containers and internal networks, checks the recorded workspace/CLI/daemon identity, and fails closed for unknown state, malformed records, Docker daemon errors, or remaining resources. Unfinished launches require a quiet observation window to detect delayed resource creation.
+- The operator resolution endpoint is now wired into the local web server:
+  `POST /api/projects/{project_id}/quality-assets/test-assets/regression-plans/{plan_id}/execution-tasks/{task_id}/resolve`.
+  The operator token is accepted only from `X-QE-Operator-Token`; server-side configuration owns the Docker recovery adapter and all storage roots. Runtime/task/ledger/verification stores are rejected if placed inside the mounted project workspace. A successful response includes the resolved task and its append-only audit event.
+- Commit history for this slice: `860a978` (executor resource ownership), `6f66027` (registry durability/recovery corrections), `a925c96` (exact-run recovery probes), and `c52f455` (operator resolution API and daemon-context binding).
+- CI at `c52f455e69e874d0bbbd82ba2db15f5d2355fb31`: **493 passed, 3 skipped, 0 failed** on GitHub Actions / Ubuntu / Python 3.11 (37.24 seconds). The three skips are opt-in Docker/RuoYi runtime tests whose prerequisites are not provisioned in hosted CI; they are not counted as passes.
+- The next acceptance action is independent local Claude verification of `c52f455` via `/verify-commit <SHA>`, focusing on actual Docker daemon/resource behavior, restart/crash recovery, and the server-side operator authorization boundary. CI does not prove real Docker daemon behavior.
+- Remaining follow-up work: add a deterministic API integration test that exercises the real `DurableRegressionExecutionService` and JSON repositories through the HTTP endpoint (current HTTP tests isolate the route/configuration with a fake service); then use local runtime verification for cross-process/restart and Docker daemon fault cases. Do not mark the stage independently accepted until that verification is complete.
 
 ## 3. RuoYi fixture and known baselines
 
@@ -139,14 +135,14 @@ Canonical policy: `docs/development/VERIFICATION_STRATEGY.md`; operational skill
 
 ## 6. Current repository snapshot
 
-At the time this document was written:
+At the time this document was last reviewed:
 
-- `main` head: `7bf1af9659f7639145e7b12552cfcbf3f4f6a237`.
-- Previous commit `dd502c8e00151bbeed0c0396eb684d2999ec6ddd` introduced `.github/workflows/quality-engine-tests.yml`, enabling hosted Python test execution on push.
-- Commit `7bf1af9` added the repository-wide layered testing governance documents and skills.
-- The CI workflow run for `7bf1af9` completed successfully: **469 passed, 3 skipped, 0 failed** (Python 3.11, Ubuntu; 12.26 seconds in the recorded run).
-- The three skips were opt-in Docker/RuoYi runtime tests whose required local environment prerequisites were not available in that hosted run. They are not counted as passes.
-- This CI result is a snapshot for that SHA only. Always inspect the latest run for the exact commit being changed or accepted.
+- `main` head: `c52f455e69e874d0bbbd82ba2db15f5d2355fb31`.
+- `dd502c8` introduced `.github/workflows/quality-engine-tests.yml`; `7bf1af9` established CI-first layered testing governance; `9ef3a51` added this durable project context handoff.
+- The latest exact-SHA workflow run is [52671327720](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52671327720): **493 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 37.24 seconds).
+- The three skips are opt-in Docker/RuoYi runtime tests whose required local prerequisites are not provisioned in hosted CI. They are not counted as passes.
+- The prior exact-SHA run for `a925c96` also passed (493 test baseline did not yet include the latest API/fingerprint tests); earlier commits `860a978` and `6f66027` had CI failures and were corrected by subsequent commits. Do not treat those failed intermediate commits as current baseline.
+- This CI result is a snapshot for `c52f455` only. Always inspect the latest run for the exact commit being changed or accepted.
 
 ## 7. How to use and maintain this context
 
