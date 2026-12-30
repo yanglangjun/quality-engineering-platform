@@ -1,8 +1,8 @@
-# AI-Driven Software Quality Engineering Platform
+# Autonomous Quality Engineering System
 
-An open-source, AI-driven software quality engineering platform. It builds a trustworthy, versioned model of software quality assets, uses AI to analyze change risk and design tests, and closes the loop through platform-managed verification execution, structured results, evidence, and quality governance.
+An open-source Autonomous Quality Engineering System. Its long-term direction combines a deterministic quality engine, bounded AI agents, evidence-backed engineering knowledge, independently evaluated strategies, and human authorization and governance. Current implementation status remains narrower and is documented separately.
 
-> **Product direction:** quality assets are the foundation; change impact and risk are the core; AI is the intelligent engineering assistant; real execution and traceable results close the loop.
+> **Product direction:** Quality Engineering establishes trustworthy facts; Quality Experience captures evidence-backed work; Quality Knowledge turns validated experience into reusable knowledge; Quality Intelligence evaluates and improves strategies under human and policy governance.
 
 ## Why this platform
 
@@ -91,16 +91,15 @@ V2 adds a real browser workflow over the existing Java/Spring source discovery, 
 
 The quality asset workspace is available from each project's detail page. See [V2 Quality Asset Workspace](docs/product/V2_QUALITY_ASSET_WORKSPACE.md) for its workflow, API, storage, and safety contract.
 
-## Next engineering stages
+## Product architecture and engineering stages
 
-The active engineering upgrade is strictly serial:
+The long-term target architecture contains three core systems—Quality Engineering, Quality Knowledge and Quality Intelligence—organized through eight logical layers inside a modular monolith initially. Quality Experience is the evidence-backed foundation between engineering execution and trusted knowledge. These target systems are not all implemented today.
 
-1. Documentation and implementation-baseline calibration.
-2. PostgreSQL storage architecture migration.
-3. Complete missing browser workflows using the existing HTML/JavaScript frontend.
-4. Introduce a separate React + TypeScript + Vite frontend only after stage 3 acceptance.
+The original Stage 1 documentation calibration passed exact-SHA independent acceptance at f5afe51463f1348b1f18831a702d6739c7bd9678. Stage 1B now deepens product, domain and data architecture using Markdown only. PostgreSQL migration remains blocked until Stage 1B is independently accepted.
 
-See [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), and [Integrated Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
+The strictly serial engineering sequence is Stage 1B architecture/documentation calibration; Stage 2 PostgreSQL migration; Stage 3 completion of the current HTML/JavaScript workflows; Stage 4 an independent React + TypeScript + Vite frontend. Stages 5–8 then build Quality Experience, Quality Knowledge, Quality Intelligence and controlled self-evolving quality engineering.
+
+See [Autonomous Quality Engineering Architecture](docs/architecture/AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md), [Quality Domain and Data Architecture](docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), and [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
 
 ## Quality governance
 
@@ -137,6 +136,8 @@ The development verification cadence is layered: run the L1 quick check for each
 
 See:
 - [Platform architecture](docs/architecture/PLATFORM_ARCHITECTURE.md)
+- [Autonomous Quality Engineering target architecture](docs/architecture/AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md)
+- [Quality domain and data architecture](docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md)
 - [Quality execution architecture](docs/architecture/QUALITY_EXECUTION_ARCHITECTURE.md)
 - [AI quality engineer design](docs/architecture/AI_QUALITY_ENGINEER.md)
 - [API asset specification](docs/architecture/API_ASSET_SPECIFICATION.md)

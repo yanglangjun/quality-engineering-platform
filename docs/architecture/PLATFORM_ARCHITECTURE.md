@@ -1,71 +1,68 @@
 # Platform Architecture
 
-## Product model
+## Role of this document
 
-The platform maintains a traceable model of software quality and uses it to drive verification. Its core loop is:
+This document describes the current engineering boundaries. The long-term product and eight-layer logical architecture are defined in [Autonomous Quality Engineering Architecture](AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md). Current and target persistence design is defined in [Quality Domain and Data Architecture](QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md).
 
-`Project/revision → discovery → quality assets → relationships → change impact → AI-assisted risk and test design → reviewed test assets → platform execution → validated results/evidence → governance`
+## Current product loop
 
-The architecture is organized around durable quality facts and explicit responsibilities, not around a particular AI agent.
+Project/revision → source discovery → quality assets and relationships → immutable snapshots → deterministic diff/impact → AI-assisted risk/test proposals → reviewed test assets → regression planning → platform-managed execution → parsed results/evidence → quality gates, findings and repair traceability.
 
-## Logical layers
+## Current modular-monolith boundaries
 
-### 1. Project and revision management
-Identifies connected projects, source locations, credentials references, branches, immutable revisions, and discovery snapshots. Secrets are referenced through secure configuration and never embedded in asset records.
+The Python backend is a modular monolith under backend/quality-engine/src/api_discovery/:
 
-### 2. Quality asset layer
-Stores API assets, DTO/object schemas, constraints, API-schema relationships, test scenarios/cases, findings, and evidence. Assets are revision-aware and reusable; relationships are explicit and traceable.
+- projects: project registry and Git project operations.
+- adapters/java: Java Spring MVC controller and DTO scanning.
+- discovery: schema inheritance and API/schema relationship discovery.
+- models: canonical API/schema/evidence/relationship value objects.
+- versioning and diff: revision-bound snapshots, fingerprints, diffs and impact paths.
+- quality_assets: discovery application service and snapshot repository integration.
+- ai_analysis: provider adapter, context assembly, structured output validation and proposal review.
+- test_assets: TestScenario/TestCase, coverage, regression selection and RegressionPlan.
+- execution: LocalProcess/Docker executors and resource ownership/recovery adapters.
+- verification: tasks, runs, parsing, result persistence, quality gates, findings, repair and feedback services.
+- web: dependency-free Python HTTP server and static HTML/JavaScript client.
+- cli: read-only CI quality-gate status consumer.
 
-### 3. Change and impact analysis
-Compares immutable snapshots, classifies added/removed/modified assets, and traverses known relationships to identify potentially affected APIs and tests. Deterministic diff facts are separated from inferred risk.
-
-### 4. AI quality engineering
-Assembles scoped quality context and invokes replaceable AI providers for risk analysis, test design, and failure diagnosis. Outputs are schema-validated, attributed, linked to context/evidence, and reviewable.
-
-### 5. Verification orchestration and execution
-Creates verification runs, selects approved test assets, schedules executions, and delegates work to the platform's native or isolated execution infrastructure. The platform owns task lifecycle, timeout/cancellation, output collection, and result ingestion.
-
-The native execution engine is the core product capability. Docker provides isolation for untrusted or project-specific test workloads. CI-triggered execution and external AI-assisted actions integrate through adapters; they are not peers that displace platform ownership of formal verification records.
-
-### 6. Result, evidence, and governance
-Persists run and case-level outcomes, structured reports, findings, logs, machine-readable reports, and artifacts. Quality gates consume validated persisted results. History and audit link decisions to revisions and evidence.
+These are package boundaries, not separate deployable services.
 
 ## Authority boundaries
 
 | Concern | Authority |
 |---|---|
-| Source facts and extraction | Discovery subsystem plus source Evidence |
-| Revision diff | Deterministic platform comparison |
-| Risk interpretation and test proposals | AI-assisted, with validation and human review |
-| Test execution status | Execution engine and result parsers |
-| Quality gate decision | Deterministic platform policy over persisted records |
+| Source extraction | Scanner plus source Evidence |
+| Snapshot identity and revision | Platform Git/revision handling |
+| Diff and impact facts | Deterministic platform logic |
+| Risk interpretation and test proposals | AI-assisted, schema-validated and reviewable |
+| Test definition approval | Test-asset lifecycle and authorized human action |
+| Process/executor observations | Executor and platform resource records |
+| Test case outcomes | Validated result parser and persisted result records |
+| Quality gate | Deterministic policy over complete persisted evidence |
+| Finding/repair workflow | Platform lifecycle records and append-only events |
 | Release/risk acceptance | Authorized human decision |
 
-An AI model must never self-report a test as passed. An imported report may be accepted only through a parser with provenance and trust classification; it does not become equivalent to a platform-originated execution unless its origin and integrity are established.
+A process exit code is not a test outcome. An Agent's statement that tests passed is not evidence. A quality gate must evaluate reconciled case results and report integrity.
 
-## Initial deployment shape
+## Current deployment shape
 
-Start with a modular monolith and clear Python package boundaries. A CLI/API-first interface is acceptable. PostgreSQL is the planned durable store; object/file storage is planned for larger artifacts. Docker is the first isolation mechanism. Avoid microservices, distributed worker fleets, and complex web UI until usage justifies them.
+- Local single-service operation is the current deployment model.
+- The Web server is a dependency-free Python HTTP server; the UI is static HTML/JavaScript served by that process.
+- Docker is an execution isolation mechanism; local process execution is limited to trusted commands.
+- Git and LLM providers are accessed through backend code/adapters.
+- Durable JSON/file storage and executor recovery currently assume a single host and supported local filesystem semantics.
 
-## Core module boundaries
+## Future deployment constraints
 
-- `projects`: project and revision identity.
-- `discovery`: source adapters and canonical quality assets.
-- `assets`: asset relationships, snapshots, and persistence.
-- `analysis`: deterministic diff and impact analysis.
-- `ai`: provider abstraction, context assembly, output validation, review state.
-- `test_assets`: scenarios, cases, and coverage relationships.
-- `execution`: run lifecycle, scheduling, executor contract, isolation, cancellation.
-- `results`: parsers, structured outcomes, reports, artifacts.
-- `governance`: findings, gates, history, audit.
+Target modes include CLI, CI integration, independent platform service, SaaS, private deployment and hybrid customer-owned runners. These are future options, not current product claims.
 
-These are logical boundaries, not a requirement to create empty packages now. Introduce modules when their first working capability is implemented.
+CI products are adapters/entry points rather than platform dependencies. SaaS is optional deployment topology. PostgreSQL alone does not imply multi-host execution, tenant isolation or enterprise RBAC.
 
-## Cross-cutting concerns
+## Engineering rules
 
-- Revision and schema version provenance.
-- Authorization and secret isolation.
-- Untrusted source, AI output, and test workload handling.
-- Time/resource limits, least privilege, and network/file-system restrictions for execution.
-- Structured logs, reproducibility, and actionable errors.
-- Deterministic tests for all authoritative state transitions.
+- Keep deterministic quality facts separate from AI inference.
+- Keep provider SDK/configuration behind adapters.
+- Keep source checkouts and artifact bytes outside relational storage by default.
+- Preserve evidence, provenance, schema versions and immutable historical decisions.
+- Introduce abstractions when a real capability requires them; avoid empty future packages.
+- Prefer a modular monolith until scale, security and operational evidence justify service extraction.

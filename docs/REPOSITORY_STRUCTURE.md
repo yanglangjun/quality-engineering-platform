@@ -25,8 +25,12 @@ quality-engineering-platform/
 │               ├── core/             # Adapter protocol, registry, dispatcher
 │               ├── diff/             # Deterministic asset diff
 │               ├── discovery/        # API/schema relationship discovery
-│               ├── execution/        # Local process and Docker executors
-│               ├── projects/        # Project registry and Git project operations
+│               ├── execution/        # Local process, Docker executors and resource ownership
+│               ├── models/           # Canonical API/schema/evidence/relationship models
+│               ├── normalization/    # Canonical asset normalization
+│               ├── output/           # Output package; inspect tracked files for active use
+│               ├── projects/         # Project registry and Git project operations
+│               ├── quality_assets/   # Quality discovery application service
 │               ├── test_assets/      # TestScenario/TestCase and regression planning
 │               │   ├── regression.py # Regression selection
 │               │   └── regression_plans.py # RegressionPlan persistence/service
@@ -51,7 +55,7 @@ quality-engineering-platform/
 └── AGENTS.md / CLAUDE.md
 ```
 
-The exact file inventory evolves; inspect the Git tree at the target SHA for authoritative path-level detail. The current Web UI is served from the backend package. There is no root-level `frontend/`, no `apps/web/`, and no independent Node/React build or test project.
+The exact file inventory evolves; inspect the Git tree at the target SHA for authoritative path-level detail. The current tree also contains quality_assets/, models/, normalization/ and output/ under api_discovery/; package presence does not imply a separately productized subsystem. The current Web UI is served from the backend package. There is no root-level `frontend/`, no `apps/web/`, and no independent Node/React build or test project.
 
 ## Runtime data (not repository source)
 
