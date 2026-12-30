@@ -1,41 +1,33 @@
 # Repository Collaboration Workflow
 
-## Roles
+The active collaboration contract is [Automated Repository Collaboration Workflow](docs/REPOSITORY_AUTOMATION_WORKFLOW.md). Read it before starting work. It supersedes historical instructions in this file or older handoff notes that require Claude Code to commit or push verification reports.
 
-- **ChatGPT (repository maintainer):** plans work, edits code and documentation, maintains `ACCEPTANCE.md`, and pushes contract/implementation commits directly to `main`.
-- **Claude Code (independent executor):** fetches `main`, follows the current `ACCEPTANCE.md`, runs required checks, records raw evidence in `reports/acceptance-YYYY-MM-DDTHH-mm-ssZ.md`, and pushes the report to `main`.
-- **Repository owner:** makes scope and acceptance decisions, and explicitly authorizes continuation or revert.
+## Current operating model
 
-## Single-branch rule
+- ChatGPT develops and commits maintained project assets directly to the public repository's `main`.
+- Each implementation commit is followed by an acceptance task bound to its exact full 40-character SHA.
+- ChatGPT publishes the Claude verification task to the private collaboration repository `yanglangjun/-qe-collaboration`.
+- qe-monitor watches that private repository, retrieves the task, and starts an independent Claude verification thread.
+- Claude verifies only; it writes the complete report to the local path specified by the qe-monitor integration contract.
+- qe-monitor collects the local report and publishes it back to the private collaboration repository.
+- The repository owner explicitly triggers ChatGPT to retrieve and review the report. ChatGPT does not automatically inspect reports or start the next development round.
 
-- `main` is the only working branch for this collaboration.
-- Do not create or switch branches and do not use PRs as a handoff mechanism unless the owner changes this policy.
-- Never force-push, reset shared history, or rewrite published commits.
+## Role boundaries
 
-## Mandatory push order
+- **ChatGPT:** product/technical planning, implementation, documentation, public-repository commits, acceptance-task preparation/publication, and owner-triggered report review.
+- **qe-monitor:** task detection, task retrieval, Claude dispatch, local report collection, and private-repository report return.
+- **Claude Code:** independent exact-SHA verification and local report-file creation only. No maintained-asset edits, fixes, Git staging, commits, pushes, or direct report publication.
+- **Repository owner:** scope decisions, report-review trigger, and final acceptance/continuation authorization.
 
-1. **Contract first:** ChatGPT completes and pushes the round's `ACCEPTANCE.md` update to `main`. If there is implementation work, ChatGPT pushes that work before asking Claude to verify it.
-2. **Pull and verify:** Claude waits for the ChatGPT push to finish, fetches/pulls the latest `origin/main` with fast-forward only, reads the exact contract from that commit, and verifies the specified target SHA.
-3. **Report second:** Claude writes the report under `reports/`, commits it, and pushes to `main` only after the review is complete. Claude does not amend, reset or force-push.
-4. **CI:** GitHub Actions runs on the resulting push. Wait for the run to complete and capture its exact head SHA and conclusion.
-5. **Review and decision:** ChatGPT reads the report and CI evidence, compares them with the contract, and prepares the next contract/update. The owner decides whether to continue or revert.
+## Branch and evidence rules
 
-## No concurrent pushes
+- `main` is the only public development branch; no PR or feature-branch handoff unless the owner changes this rule.
+- GitHub Actions owns deterministic tests. Claude focuses on uncovered complex, non-deterministic, real-environment, or independent acceptance checks.
+- Every task and report must preserve the task identity and exact target SHA. A green CI run for another SHA is not evidence.
+- PASS, FAIL, BLOCKED, and SKIPPED are distinct. Claude reports evidence; it does not approve a stage.
+- The private collaboration repository defines the concrete task schema, intake convention, report destination, and return protocol. Inspect its current contract rather than guessing paths or filenames.
+- Only one actor may publish to the private collaboration repository at a time. On conflicts or ambiguous task/report state, stop and reconcile; never overwrite evidence.
 
-- Only one actor may push at a time.
-- Claude must not begin a report push while ChatGPT is pushing; ChatGPT must not push a new contract or implementation while Claude is pushing its report.
-- Before pushing, each actor fetches `origin/main` and confirms the local expected parent is still the remote head. If main advanced unexpectedly, stop, fetch, inspect, and reconcile; never force-push.
-- A contract/report push may itself trigger CI. Do not confuse the CI run for a report commit with the CI run for the implementation/target SHA under review.
+## Startup reading
 
-## Evidence and acceptance
-
-- `ACCEPTANCE.md` is the source of truth for the current round's scope, target SHA, commands, expected results and report requirements.
-- Each report is immutable historical evidence. Do not overwrite or delete prior reports; use the UTC timestamp-based filename (seconds precision) and a documented rerun suffix when necessary.
-- Record exact commands, raw stdout/stderr and exit codes. Never invent or silently summarize raw evidence.
-- CI evidence is tied to an exact commit SHA. A successful run for a different SHA is not proof for the target.
-- Claude's PASS/FAIL/BLOCKED is an independent assessment, not owner authorization.
-- Do not start the next serial engineering stage until the owner has explicitly approved it.
-
-## Conflict and recovery
-
-If a push is rejected or `main` changes during work, stop. Fetch the new head, inspect the intervening commits and working tree, then continue only with a fast-forward-compatible update. Do not force-push or discard another actor's work.
+For each new ChatGPT conversation, read `AGENTS.md`, `PROJECT_CONTEXT.md`, this file, `CLAUDE.md`, and `ACCEPTANCE.md`, then inspect the active-stage specification and current public `main` SHA. Before publishing an acceptance task, inspect the private collaboration repository and qe-monitor integration contract.
