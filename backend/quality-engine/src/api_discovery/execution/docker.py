@@ -234,6 +234,20 @@ class DockerExecutor:
                 continue
             absent = _docker_inspect_confirms_absent("container", container_name, inspect)
             if not absent:
+                if inspect.status is ExecutionStatus.TIMED_OUT:
+                    return ExecutionResult(
+                        execution_id=f'{container_name}-cleanup',
+                        status=ExecutionStatus.ERROR,
+                        started_at=inspect.started_at,
+                        finished_at=inspect.finished_at,
+                        duration_seconds=inspect.duration_seconds,
+                        error_type='ContainerCleanupTimeout',
+                        error_message='container absence could not be confirmed because Docker inspect timed out',
+                        stdout=inspect.stdout,
+                        stderr=inspect.stderr,
+                        stdout_truncated=inspect.stdout_truncated,
+                        stderr_truncated=inspect.stderr_truncated,
+                    )
                 return inspect
             if quiet_since is None:
                 quiet_since = time.monotonic()

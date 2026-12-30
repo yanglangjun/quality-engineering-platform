@@ -666,6 +666,29 @@ def test_docker_recovery_accepts_real_cli_empty_array_stdout_and_waits_quiet_win
     assert len(process.requests) >= 2
 
 
+def test_docker_cleanup_wraps_inspect_timeout_with_explicit_error_type(tmp_path):
+    process = FakeProcessExecutor([
+        _result(
+            "inspect", ExecutionStatus.TIMED_OUT,
+            stderr="Docker inspect command timed out",
+            stdout="partial inspect output",
+        )
+    ])
+    executor = DockerExecutor(
+        _config(tmp_path, cleanup_timeout_seconds=1.2),
+        process_executor=process,
+    )
+
+    cleanup = executor._cleanup_container("qe-inspect-timeout")
+
+    assert cleanup is not None
+    assert cleanup.status is ExecutionStatus.ERROR
+    assert cleanup.error_type == "ContainerCleanupTimeout"
+    assert "Docker inspect timed out" in cleanup.error_message
+    assert cleanup.stdout == "partial inspect output"
+    assert cleanup.stderr == "Docker inspect command timed out"
+
+
 def test_docker_cleanup_does_not_treat_daemon_socket_failure_as_container_absence(tmp_path):
     process = FakeProcessExecutor([
         _result(
