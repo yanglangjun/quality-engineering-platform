@@ -175,3 +175,57 @@ When updating:
 - Include exact commit SHA, test counts, environment, and workflow URL for acceptance claims.
 - Do not delete useful historical context; move superseded facts into a short history note when necessary.
 - Avoid copying every implementation detail here. Link to the canonical specification instead.
+
+## 8. Long-term architecture: defect-to-regression learning loop
+
+**Decision (2026-12-30):** Establish a formal Defect-to-Regression capability as both an internal engineering governance mechanism and a future platform product capability. Important defects found by local Claude Code, human testers, customers, or automated checks must be captured with evidence, analyzed, and—where reliably automatable—converted into durable regression assets. A defect report or AI-generated test proposal is not itself a validated regression asset.
+
+### 8.1 Two separate validation domains
+
+- **Platform-under-development validation:** GitHub Actions owns deterministic tests for this repository, including unit, integration, regression, static, boundary, and reproducible infrastructure tests. Stable defects in platform code should normally produce regression tests in this repository and run in CI.
+- **Customer-project quality validation:** Customer projects are external systems, not assets whose build/test lifecycle this repository controls. The platform connects to authorized customer projects and runs their source/runtime analysis and tests in an isolated local Docker execution environment (or another explicitly configured customer-controlled environment). Do not make customer-project build/start/test execution a default GitHub Actions responsibility. RuoYi under .workspace/ruoyi is a read-only customer-project fixture used to exercise this integration boundary; it is not an internal CI application to be built and tested as part of every platform workflow.
+- These domains may share test models, execution engines, evidence formats, and regression concepts, but must retain project ownership, execution location, permissions, and data-isolation boundaries.
+
+### 8.2 Defect-to-Regression lifecycle
+
+The intended lifecycle is:
+
+**Discovered → Recorded → Triaged/Analyzed → Regression Designed → Implemented → Validated → Promoted → Maintained/Retired.**
+
+A defect record should preserve, where available: stable defect ID; project/tenant scope; source (Claude Code, human, customer, CI/automated check); reporter and timestamps; affected platform/customer revision; environment/runtime fingerprint; observed and expected behavior; reproduction steps, inputs and preconditions; severity and impact; root-cause analysis with confidence and unknowns; original logs, traces, screenshots, reports and artifact references; affected quality assets; fix commit/release; and linked regression design, implementation and execution evidence.
+
+The conversion workflow must distinguish defect intake from test promotion. AI may summarize, classify, propose root causes, generate reproduction steps, and draft regression designs, but these remain proposals until reviewed and validated. Human approval is required for promotion in the initial product design. Free-form Claude/AI narratives are not authoritative execution outcomes.
+
+### 8.3 Regression asset quality gates
+
+A regression is eligible for promotion only when:
+1. The original defect has sufficient evidence and a clear expected behavior, or remaining uncertainty is explicitly documented.
+2. The test has a deterministic or explicitly controlled oracle and isolated data/environment prerequisites.
+3. It demonstrates defect sensitivity: the original faulty behavior is detected using a pre-fix revision, controlled fault injection, a minimized reproducer, or equivalent independent evidence.
+4. It passes against the corrected behavior and is repeatable at its assigned execution layer.
+5. It links to the defect, affected project/revision, relevant quality assets, test implementation, and actual execution evidence.
+6. Ownership, data permissions, secrets, customer isolation, retention, and execution location are defined.
+
+Use explicit states such as discovered, triaged, regression_designed, implemented, validation_pending, promoted, blocked, and retired. Blocked or validation_pending must never be reported as promoted/passed. Preserve superseded tests and history rather than silently deleting quality knowledge.
+
+### 8.4 Where promoted regressions execute
+
+- Platform-code defects: add deterministic regression tests to this repository and execute them in GitHub Actions whenever feasible.
+- Customer-project defects: store regression intent/assets under the owning customer project and execute them in that project's authorized isolated local Docker/runtime environment. Do not upload customer source, secrets, or private runtime data to GitHub Actions merely to reuse the platform CI workflow.
+- Shared platform adapter/engine defects exposed by customers: create a sanitized, minimal fixture or synthetic reproducer for platform CI where possible, while retaining original customer evidence under its access controls. The sanitized fixture must preserve triggering semantics without copying confidential customer data.
+- Non-deterministic, timing-sensitive, external-system, or operational scenarios: retain an explicitly classified manual/assisted regression when automation is not yet trustworthy. Reassess periodically; do not force flaky tests into required gates.
+
+### 8.5 Product architecture direction
+
+The future platform capability should connect DefectRecord and evidence/provenance; triage, root-cause analysis, and impact links; regression design and review; P4 TestScenario/TestCase or a compatible regression-asset abstraction; execution profile/environment binding; P5 VerificationRun/ExecutionRecord/TestCaseResult and durable artifacts; and defect-to-test-to-run traceability, recurrence detection, and lifecycle governance.
+
+Avoid duplicating P4 design-time test assets or P5 execution/result records. Defect management owns the defect lifecycle and links to existing test assets; P4 owns reusable test intent; P5 owns execution and actual outcomes. Define explicit cross-links and invariants before implementation. This is a long-term architecture direction, not authorization to build the entire subsystem immediately.
+
+### 8.6 Incremental adoption roadmap
+
+1. **Engineering practice now:** Every material issue found by Claude Code, a human, or CI is recorded with reproduction evidence and disposition. During fixes, assess whether a regression test can be added; stable platform defects should become CI tests. Record cases that cannot yet be automated and why.
+2. **Repository governance next:** Maintain a lightweight defect-to-regression register or structured issue template and link it to commits, tests, and exact-SHA CI evidence. Avoid a parallel heavyweight database before the product model is designed.
+3. **Platform foundation later:** Define DefectRecord, evidence provenance, lifecycle, traceability, review/promotion, and regression links as formal domain models and repositories. Integrate with P4/P5 rather than duplicating them.
+4. **Product capability later:** Add AI-assisted triage and regression-design proposals, human review, controlled execution in the correct customer environment, and recurrence/prevention effectiveness reporting.
+
+Acceptance of this architecture direction does not mean the feature is implemented. Detailed implementation requires a dedicated specification and staged design review.

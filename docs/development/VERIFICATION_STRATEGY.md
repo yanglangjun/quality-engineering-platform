@@ -103,3 +103,30 @@ Use independent evidence appropriate to the risk: deterministic CI tests, known-
 The current GitHub Actions workflow runs the complete default Python pytest suite. Its opt-in Docker and RuoYi tests may be skipped when prerequisites are absent; those skips must remain visible and must not be represented as successful runtime validation.
 
 Extend CI as additional deterministic checks become available. Keep complex local verification for risks CI cannot reliably cover. Do not publish a CI check as covered until the workflow actually executes it and its result is observable.
+
+## 8. Defect-to-regression learning loop
+
+Every material defect discovered during development or customer-project validation should be evaluated for durable regression coverage. This is a required engineering practice and a future platform capability.
+
+### 8.1 Intake and evidence
+
+Record the defect source (Claude Code, human, customer, CI, or automated check), affected platform/customer project and revision, environment, observed and expected behavior, reproduction conditions, root-cause confidence, fix reference, and original evidence (logs, traces, reports, inputs, screenshots, artifacts). Keep confirmed facts separate from hypotheses. A narrative report alone is not execution evidence.
+
+### 8.2 Conversion and promotion
+
+Use the lifecycle: Discovered → Recorded → Triaged/Analyzed → Regression Designed → Implemented → Validated → Promoted → Maintained/Retired. AI can propose classification, root cause, reproduction, and test design, but proposals require review. A regression must demonstrate sensitivity to the original defect (pre-fix revision, controlled fault injection, minimized reproducer, or equivalent evidence), pass after the fix, have a reliable oracle and isolated prerequisites, and link to the defect and execution evidence before promotion. If these conditions cannot be met, retain it as assisted/manual coverage or mark it blocked; never misreport it as automated protection.
+
+### 8.3 Execution boundary
+
+- Defects in this platform's own code should produce repository regression tests and run in GitHub Actions when deterministic and provisionable.
+- Defects in external customer projects should produce regression assets owned by that customer project and execute in the authorized isolated local Docker/runtime environment. Customer build/start/test execution is not a default GitHub Actions responsibility.
+- When a customer defect exposes a shared platform-engine bug, create a sanitized synthetic reproducer or fixture for platform CI where possible. Preserve original customer evidence under its access controls; do not move customer source, secrets, or private data into CI for convenience.
+- Keep non-deterministic/external operational scenarios explicitly classified as manual/assisted until trustworthy automation exists.
+
+### 8.4 Architecture ownership
+
+Defect management owns defect identity, lifecycle, triage, evidence provenance, and traceability. P4 continues to own reusable test intent (TestScenario/TestCase); P5 continues to own execution, actual outcomes, reports, and artifacts. The future design must link these records rather than duplicate them. AI-generated content is a proposal; promotion requires review and validated execution evidence.
+
+### 8.5 Expected effect on local Claude verification
+
+Local Claude Code remains useful for independent exploration and complex uncovered checks. Each material finding should be assessed for conversion into a deterministic regression at the correct ownership/execution layer. Over time, stable platform findings migrate into GitHub Actions, while customer-specific findings become reusable customer-project regression assets executed locally. This reduces repeated manual verification without erasing the customer/runtime boundary.
