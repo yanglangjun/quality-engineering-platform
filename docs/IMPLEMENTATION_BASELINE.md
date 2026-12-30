@@ -1,6 +1,6 @@
 # Implementation Baseline
 
-> Repository baseline: `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main` (reviewed 2026-12-30).
+> Implementation/code baseline: `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main` (reviewed 2026-12-30; Stage 1B changes are Markdown-only).
 >
 > Exact-SHA GitHub Actions workflow: [Quality Engine Tests #52689928662](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52689928662) — completed successfully, including real Docker executor integration and the complete pytest suite.
 >
@@ -114,7 +114,7 @@ The Web server also configures a verification coordination root via `QE_VERIFICA
 | VerificationRun / ExecutionRecord / TestCaseResult / TestReport | JSON under `verification-records/` | PostgreSQL relational records |
 | ArtifactRecord metadata | JSON under `verification-records/` | PostgreSQL metadata; file/object bytes remain external |
 | QualityGateEvaluation | JSON under `verification-records/` | PostgreSQL policy-versioned decision records |
-| Finding / RepairTask / FixCommit / audit events | JSON under `verification-records/` | PostgreSQL relational records and append-only events |
+| Finding lifecycle (derived from FindingEvent records), RepairTask, FixCommit and workflow/audit events | JSON under `verification-records/` | PostgreSQL relational lifecycle records and append-only events |
 | Docker executor resource ownership ledger | JSON under `executor-resources/` | Evaluate PostgreSQL plus local daemon/recovery semantics; do not assume DB alone can clean up resources |
 
 ### Non-database storage boundaries
