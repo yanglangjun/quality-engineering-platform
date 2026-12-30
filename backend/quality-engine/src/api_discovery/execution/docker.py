@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -17,6 +18,22 @@ from threading import Event
 from .local_process import LocalProcessExecutor
 from .models import ExecutionRequest, ExecutionResult, ExecutionStatus
 from .resources import ExecutionResourceRegistry
+
+
+def _docker_daemon_fingerprint(environment: Mapping[str, str]) -> str:
+    home = environment.get("HOME") or os.environ.get("HOME")
+    identity = {
+        "path": environment.get("PATH") or os.environ.get("PATH", ""),
+        "docker_config": environment.get("DOCKER_CONFIG") or (
+            str(Path(home) / ".docker") if home else None
+        ),
+        "docker_context": environment.get("DOCKER_CONTEXT") or "default",
+        "docker_host": environment.get("DOCKER_HOST"),
+        "docker_tls_verify": environment.get("DOCKER_TLS_VERIFY"),
+        "docker_cert_path": environment.get("DOCKER_CERT_PATH"),
+    }
+    payload = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def _default_container_user() -> str:
@@ -95,6 +112,9 @@ class DockerExecutor:
             cli_env["PATH"] = os.environ.get("PATH", "")
         if "HOME" not in cli_env and os.environ.get("HOME"):
             cli_env["HOME"] = os.environ["HOME"]
+        if "DOCKER_CONTEXT" not in cli_env and "DOCKER_HOST" not in cli_env:
+            cli_env["DOCKER_CONTEXT"] = "default"
+        self._docker_daemon_fingerprint = _docker_daemon_fingerprint(cli_env)
         self._process = process_executor or LocalProcessExecutor(base_environment=cli_env)
 
     @staticmethod
@@ -281,6 +301,7 @@ class DockerExecutor:
             "container_name": container_name,
             "network_name": network_name,
             "docker_executable": self._config.docker_executable,
+            "docker_environment_digest": self._docker_daemon_fingerprint,
             "workspace_root": str(self._workspace_root),
             "labels": {
                 "com.quality-engineering-platform.managed": "true",
@@ -471,6 +492,9 @@ class DockerExecutorRecoveryAdapter:
             cli_env["PATH"] = os.environ.get("PATH", "")
         if "HOME" not in cli_env and os.environ.get("HOME"):
             cli_env["HOME"] = os.environ["HOME"]
+        if "DOCKER_CONTEXT" not in cli_env and "DOCKER_HOST" not in cli_env:
+            cli_env["DOCKER_CONTEXT"] = "default"
+        self._docker_daemon_fingerprint = _docker_daemon_fingerprint(cli_env)
         self._process = process_executor or LocalProcessExecutor(base_environment=cli_env)
 
     def _resource_is_absent(self, kind: str, name: str) -> bool:
@@ -500,6 +524,7 @@ class DockerExecutorRecoveryAdapter:
             identity = record["identity"]
             labels = identity.get("labels")
             if (identity.get("docker_executable") != self._config.docker_executable
+                    or identity.get("docker_environment_digest") != self._docker_daemon_fingerprint
                     or identity.get("workspace_root") != str(self._workspace_root)
                     or not isinstance(labels, dict)
                     or labels.get("com.quality-engineering-platform.managed") != "true"

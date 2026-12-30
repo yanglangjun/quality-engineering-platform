@@ -1,6 +1,7 @@
 """Dependency-free local HTTP server for the project workspace."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
@@ -12,7 +13,13 @@ from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
 )
 from api_discovery.test_assets import (TestAssetConflictError, TestAssetNotFoundError, TestAssetService, TestAssetServiceError, RegressionSelectionError, RegressionSelectionService, RegressionPlanError, RegressionPlanNotFoundError, RegressionPlanService)
-from api_discovery.verification import JsonExecutionTaskRepository, ExecutionTaskNotFound, ExecutionTaskError
+from api_discovery.verification import (
+    JsonExecutionTaskRepository, ExecutionTaskNotFound, ExecutionTaskError,
+    ExecutionTaskConflict, DurableRegressionExecutionService, JsonVerificationRepository,
+)
+from api_discovery.execution import (
+    DockerExecutionConfig, DockerExecutorRecoveryAdapter, ExecutionResourceRegistry,
+)
 from api_discovery.quality_assets import (
     QualityAssetError,
     QualityAssetNotFoundError,
@@ -36,6 +43,70 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     regression_plans = RegressionPlanService(registry, regression, test_asset_root, plan_root)
     execution_task_root = Path(os.environ.get("QE_EXECUTION_TASK_ROOT", registry.database.parent / "execution-tasks"))
     execution_tasks = JsonExecutionTaskRepository(execution_task_root)
+
+    def build_operator_resolution_service(project_id):
+        operator_token = os.environ.get("QE_OPERATOR_TOKEN")
+        docker_image = os.environ.get("QE_DOCKER_IMAGE")
+        if (not operator_token or not operator_token.isascii() or not docker_image):
+            raise RuntimeError(
+                "Operator resolution requires an ASCII QE_OPERATOR_TOKEN and QE_DOCKER_IMAGE"
+            )
+        project = registry.get(project_id)
+        workspace_root = Path(project["path"]).expanduser().resolve(strict=True)
+        resource_root = Path(os.environ.get(
+            "QE_EXECUTION_RESOURCE_ROOT", registry.database.parent / "executor-resources"
+        )).expanduser().resolve()
+        task_root = execution_task_root.expanduser().resolve()
+        verification_root = Path(os.environ.get(
+            "QE_VERIFICATION_ROOT", registry.database.parent / "verification"
+        )).expanduser().resolve()
+        records_root = Path(os.environ.get(
+            "QE_VERIFICATION_RECORD_ROOT", registry.database.parent / "verification-records"
+        )).expanduser().resolve()
+        for label, storage_root in (
+            ("executor resource ledger", resource_root),
+            ("execution task store", task_root),
+            ("verification records", records_root),
+            ("verification runtime", verification_root),
+        ):
+            if storage_root == workspace_root or workspace_root in storage_root.parents:
+                raise RuntimeError(f"{label} must be outside the mounted project workspace")
+        allowed_docker_env = {
+            name: os.environ[name]
+            for name in (
+                "PATH", "HOME", "DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_HOST",
+                "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH",
+            )
+            if name in os.environ
+        }
+        try:
+            docker_config = DockerExecutionConfig(
+                image=docker_image,
+                workspace_root=str(workspace_root),
+                docker_executable=os.environ.get("QE_DOCKER_EXECUTABLE", "docker"),
+                docker_environment=allowed_docker_env,
+            )
+            recovery_adapter = DockerExecutorRecoveryAdapter(
+                docker_config, ExecutionResourceRegistry(resource_root)
+            )
+            timeout_seconds = float(os.environ.get(
+                "QE_EXECUTOR_RECOVERY_TIMEOUT_SECONDS", "15"
+            ))
+            if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+                raise ValueError("executor recovery timeout must be finite and positive")
+        except Exception as exc:
+            raise RuntimeError("Configured Docker recovery environment is invalid") from exc
+        return DurableRegressionExecutionService(
+            plans=regression_plans,
+            verification_runs=None,
+            verification_records=JsonVerificationRepository(records_root),
+            policy=None,
+            task_root=task_root,
+            verification_root=verification_root,
+            operator_token=operator_token,
+            executor_recovery=recovery_adapter,
+            executor_recovery_timeout_seconds=timeout_seconds,
+        )
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "QEWorkspace/2.0"
@@ -180,6 +251,38 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     regression_plans.get(project_id, plan_id)
                     task = execution_tasks.load_task(project_id, plan_id, task_id)
                     self.send_json(200, {"task": __import__("dataclasses").asdict(task)})
+                elif method == "POST" and len(tail) == 5 and tail[0] == "regression-plans" and tail[2] == "execution-tasks" and tail[4] == "resolve":
+                    plan_id, task_id = tail[1], tail[3]
+                    regression_plans.get(project_id, plan_id)
+                    data = self.read_body()
+                    expected_fields = {
+                        "operator", "reason", "operator_resolution_id", "expected_task_version",
+                    }
+                    if set(data) != expected_fields:
+                        raise ProjectError("Operator resolution body contains missing or unsupported fields")
+                    service = build_operator_resolution_service(project_id)
+                    resolved = service.revalidate_quarantined_task(
+                        project_id, plan_id, task_id,
+                        operator=data["operator"],
+                        reason=data["reason"],
+                        operator_resolution_id=data["operator_resolution_id"],
+                        expected_task_version=data["expected_task_version"],
+                        token=self.headers.get("X-QE-Operator-Token", ""),
+                    )
+                    audit_event = next((
+                        event for event in execution_tasks.list_operator_resolution_events(
+                            project_id, plan_id
+                        )
+                        if event.get("event_id") == data["operator_resolution_id"]
+                    ), None)
+                    if audit_event is None:
+                        raise ExecutionTaskConflict(
+                            "Operator resolution committed without a readable audit event"
+                        )
+                    self.send_json(200, {
+                        "task": __import__("dataclasses").asdict(resolved),
+                        "audit_event": audit_event,
+                    })
                 elif method == "POST" and len(tail) == 4 and tail[0] == "regression-plans" and tail[2] == "execution-tasks" and tail[3] == "start":
                     self.error(503, "execution_unavailable", "Docker 执行环境尚未配置，当前不能启动真实执行")
                 elif method == "POST" and tail == ["regression-plans"]:
@@ -210,11 +313,18 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 else:
                     self.error(404, "not_found", "Resource was not found")
                 return True
-            except (TestAssetNotFoundError, AnalysisNotFoundError, RegressionPlanNotFoundError, ExecutionTaskNotFound) as exc:
+            except (TestAssetNotFoundError, AnalysisNotFoundError, RegressionPlanNotFoundError,
+                    ExecutionTaskNotFound, ProjectNotFoundError) as exc:
                 self.error(404, "test_asset_not_found", str(exc))
+            except PermissionError as exc:
+                self.error(403, "operator_forbidden", str(exc))
+            except ExecutionTaskConflict as exc:
+                self.error(409, "execution_task_conflict", str(exc))
+            except RuntimeError as exc:
+                self.error(503, "execution_unavailable", str(exc))
             except TestAssetConflictError as exc:
                 self.error(409, "test_asset_conflict", str(exc))
-            except (TestAssetServiceError, RegressionSelectionError, RegressionPlanError, ExecutionTaskError) as exc:
+            except (ProjectError, TestAssetServiceError, RegressionSelectionError, RegressionPlanError, ExecutionTaskError) as exc:
                 self.error(400, "invalid_test_asset_request", str(exc))
             except Exception:
                 self.error(500, "internal_error", "The test asset request could not be completed")

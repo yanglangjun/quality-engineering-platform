@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from api_discovery.execution.docker import _docker_daemon_fingerprint
+
 from api_discovery.execution import (
     DockerExecutionConfig, DockerExecutor, ExecutionRequest,
     ExecutionResult, ExecutionStatus, ExecutionResourceRegistry,
@@ -441,6 +443,7 @@ def test_docker_executor_recovery_adapter_requires_record_and_confirms_absence(t
         "container_name": "qe-owned-container",
         "network_name": None,
         "docker_executable": "docker",
+        "docker_environment_digest": _docker_daemon_fingerprint({"DOCKER_CONTEXT": "default"}),
         "workspace_root": str(tmp_path),
         "labels": {
             "com.quality-engineering-platform.managed": "true",
@@ -470,6 +473,7 @@ def test_docker_executor_recovery_adapter_fails_closed_on_daemon_errors(tmp_path
         "container_name": "qe-unknown-container",
         "network_name": None,
         "docker_executable": "docker",
+        "docker_environment_digest": _docker_daemon_fingerprint({"DOCKER_CONTEXT": "default"}),
         "workspace_root": str(tmp_path),
         "labels": {
             "com.quality-engineering-platform.managed": "true",
@@ -556,6 +560,7 @@ def test_docker_recovery_adapter_does_not_ignore_a_remaining_network(tmp_path):
         "container_name": "qe-network-container",
         "network_name": "qe-network-resource",
         "docker_executable": "docker",
+        "docker_environment_digest": _docker_daemon_fingerprint({"DOCKER_CONTEXT": "default"}),
         "workspace_root": str(tmp_path),
         "labels": {
             "com.quality-engineering-platform.managed": "true",
@@ -602,6 +607,7 @@ def test_docker_recovery_requires_quiet_window_after_unfinished_launch(tmp_path)
         "container_name": "qe-delayed-container",
         "network_name": None,
         "docker_executable": "docker",
+        "docker_environment_digest": _docker_daemon_fingerprint({"DOCKER_CONTEXT": "default"}),
         "workspace_root": str(tmp_path),
         "labels": {
             "com.quality-engineering-platform.managed": "true",
@@ -622,3 +628,31 @@ def test_docker_recovery_requires_quiet_window_after_unfinished_launch(tmp_path)
         run_id="run-delayed", snapshot={"run_id": "run-delayed"}
     )
     assert process.inspect_count >= 3
+
+
+def test_docker_recovery_rejects_changed_daemon_context(tmp_path):
+    registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
+    identity = {
+        "container_name": "qe-context-bound-container",
+        "network_name": None,
+        "docker_executable": "docker",
+        "docker_environment_digest": _docker_daemon_fingerprint(
+            {"DOCKER_CONTEXT": "old-context"}
+        ),
+        "workspace_root": str(tmp_path),
+        "labels": {
+            "com.quality-engineering-platform.managed": "true",
+            "com.quality-engineering-platform.run-id": "run-context",
+            "com.quality-engineering-platform.execution-id": "exec-context",
+        },
+    }
+    registry.append(
+        run_id="run-context", execution_id="exec-context",
+        executor_kind="docker", event_type="absent", identity=identity,
+    )
+    adapter = DockerExecutorRecoveryAdapter(
+        _config(tmp_path), registry, process_executor=FakeProcessExecutor()
+    )
+    assert not adapter.verify_absent(
+        run_id="run-context", snapshot={"run_id": "run-context"}
+    )
