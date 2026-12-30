@@ -14,6 +14,7 @@ quality-engineering-platform/
 │   └── quality-engine/
 │       ├── pyproject.toml
 │       ├── README.md
+│       └── tests/                    # Backend unit and integration tests
 │       └── src/api_discovery/
 │           ├── adapters/             # Java scanners; Python/PHP adapter placeholders
 │           ├── ai_analysis/          # AI risk analysis and test proposals
@@ -23,9 +24,9 @@ quality-engineering-platform/
 │           ├── discovery/            # API/schema relationship discovery
 │           ├── execution/            # Local process and Docker executors
 │           ├── projects/             # Project registry and Git project operations
-│           ├── regression.py         # Regression selection
-│           ├── regression_plans.py   # RegressionPlan persistence/service
-│           ├── test_assets/          # TestScenario/TestCase domain and persistence
+│           ├── test_assets/          # TestScenario/TestCase and regression planning
+│           │   ├── regression.py     # Regression selection
+│           │   └── regression_plans.py # RegressionPlan persistence/service
 │           ├── verification/         # Runs, results, gates, findings, repair workflows
 │           ├── versioning/           # Revision/snapshot management
 │           └── web/                  # Python Web server and static HTML/JS
@@ -41,7 +42,6 @@ quality-engineering-platform/
 │   ├── dev/
 │   ├── integrations/ruoyi/
 │   └── verification/
-├── tests/                            # Backend/platform tests
 ├── PROJECT_CHARTER.md
 ├── PROJECT_CONTEXT.md
 ├── README.md
@@ -88,7 +88,7 @@ Do not create empty placeholder directories merely to match this diagram. Stage 
 
 - `backend/quality-engine/src/api_discovery/`: platform backend source and domain capabilities.
 - `backend/quality-engine/src/api_discovery/web/`: current Web server and browser assets.
-- `tests/`: deterministic tests for platform code.
+- `backend/quality-engine/tests/{unit,integration}/`: deterministic backend unit and integration tests.
 - `infrastructure/`: platform runtime/verification Docker and Compose definitions.
 - `scripts/integrations/ruoyi/`: bootstrap/runtime integration for the external RuoYi fixture.
 - `docs/`: architecture, specifications, decisions, product workflow, and verification policy.
