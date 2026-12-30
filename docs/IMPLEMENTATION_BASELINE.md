@@ -30,7 +30,7 @@ These statuses are not interchangeable. A service may be Implemented while its W
 | P4 TestScenario/TestCase lifecycle and coverage | Implemented | Partial Web workflow | Full create/edit/author/review workbench remains a gap |
 | Regression selection and RegressionPlan | Implemented | Web connected for selection/create/view | Execution orchestration is a separate capability |
 | P5.1 LocalProcessExecutor | Implemented | Backend execution foundation | Trusted command only; not a sandbox |
-| P5.2 DockerExecutor | Implemented | Backend execution foundation | Isolation controls implemented; exact-SHA CI/independent evidence must be inspected per target |
+| P5.2 DockerExecutor | Implemented | Backend execution foundation; launch remains disabled in current Web UI | At `d9bed08`, exact-SHA CI and focused independent Docker cleanup verification passed; see `PROJECT_CONTEXT.md` for evidence and remaining non-blocking timing observation |
 | P5.3.1 run/result/artifact records and persistence | Implemented | No complete results workbench | Single-host JSON persistence |
 | P5.3.2 approved-case workload and HTTP execution | Implemented | Launch workflow incomplete | Do not infer UI execution from backend capability |
 | P5.3.3 JUnit parsing and reconciliation | Implemented | No complete result/report workflow | Bounded parser and validation |
@@ -75,6 +75,8 @@ The Stage 3 frontend backlog is maintained in [Product Delivery Plan](PRODUCT_DE
 
 The current default platform data root is `.workspace/platform/` (subject to environment-variable overrides). The inventory below describes code-defined storage, not the actual contents of a developer's local workspace.
 
+The Web server also configures a verification coordination root via `QE_VERIFICATION_ROOT`, defaulting to `.workspace/platform/verification/`. This is a runtime/locking root, distinct from the JSON business-record repository `verification-records/`.
+
 | Data | Current implementation/default location | Migration direction |
 |---|---|---|
 | Project registry | SQLite: `projects.sqlite3` | PostgreSQL relational tables |
@@ -107,7 +109,7 @@ See [Storage Migration Baseline](STORAGE_MIGRATION_BASELINE.md) for migration ri
 - The current run was checked for conclusion, but its complete job logs/test totals were not retrieved during this documentation review. Do not copy the previous SHA's totals onto the current SHA.
 - A green CI workflow does not prove all runtime integrations or all product workflows.
 - No local `.workspace` contents were inspected; only code-defined paths and repository implementations were inventoried.
-- Latest independent acceptance of the P5.3.4 hardening on the current main SHA was not available in the reviewed evidence.
+- Subsequent validation at `d9bed08fbf947a92e2786c2b8ddb6ee6619f7c4d` passed the Docker cleanup focused independent verification and the exact-SHA CI run (real Docker integration plus complete pytest). This later evidence does not retroactively change the historical `aa2276d` baseline or its CI totals.
 
 ## 6. Active engineering sequence
 
