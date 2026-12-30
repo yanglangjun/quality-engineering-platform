@@ -1,0 +1,22 @@
+# Build the pinned external RuoYi SB3 checkout from the repository-root build context.
+FROM maven:3.9.9-eclipse-temurin-17 AS builder
+
+WORKDIR /build
+COPY .workspace/ruoyi/ ./
+
+RUN mvn -B -ntp -pl ruoyi-admin -am clean package -DskipTests \
+    && test -n "$(find ruoyi-admin/target -maxdepth 1 -type f -name '*.jar' ! -name '*.original' -print -quit)"
+
+# Keep the runtime image small: no Maven and no source tree.
+FROM eclipse-temurin:17-jre
+
+WORKDIR /app
+RUN groupadd --system ruoyi \
+    && useradd --system --gid ruoyi --home-dir /app ruoyi \
+    && mkdir -p /home/ruoyi/logs \
+    && chown -R ruoyi:ruoyi /home/ruoyi
+COPY --from=builder /build/ruoyi-admin/target/*.jar /app/app.jar
+
+USER ruoyi
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

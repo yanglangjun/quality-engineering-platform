@@ -1,0 +1,44 @@
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Java / Maven
+target/
+*.class
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local downloaded system under test and generated baseline
+.workspace/
+
+# Runtime artifacts
+logs/
+reports/
+artifacts/
+tmp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python package metadata
+*.egg-info/

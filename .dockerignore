@@ -1,0 +1,18 @@
+# Keep the build context focused on the pinned external RuoYi checkout.
+**
+!.workspace/
+!.workspace/ruoyi/
+!.workspace/ruoyi/**
+
+# Never send local Git metadata, build output, secrets, or generated artifacts.
+.workspace/ruoyi/.git
+.workspace/ruoyi/**/target/
+.env
+.env.*
+!.env.example
+.git
+**/.git
+**/node_modules/
+**/target/
+reports/
+artifacts/
