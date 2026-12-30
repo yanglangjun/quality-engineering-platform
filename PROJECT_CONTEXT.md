@@ -4,7 +4,7 @@
 
 **Last reviewed:** 2026-12-30  
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
-**Current repository baseline:** `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main`. Original Stage 1 and its follow-up documentation revisions passed exact-SHA independent acceptance.
+**Current implementation baseline:** `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main` (Stage 1B changes are Markdown-only; consult current `main` for the latest document commit). Original Stage 1 and its follow-up documentation revisions passed exact-SHA independent acceptance.
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
 

@@ -4,16 +4,18 @@
 
 This document tracks the platform's **functional capability roadmap** (P0–P6). It is distinct from the four-stage engineering upgrade plan in [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md).
 
-Use these status terms consistently:
+Use the following independent dimensions; do not model them as a single linear state machine:
 
-- **Planned** — an agreed direction or requirement; no meaningful implementation yet.
-- **Specified** — behavior and boundaries are documented; implementation may not exist.
-- **Implemented** — source code exists; this alone does not prove that a user workflow is exposed or reliable.
-- **CI Verified** — relevant automated checks ran successfully for an identified commit. A green workflow proves only what it actually ran.
-- **Independently Accepted** — read-only independent verification passed for an exact commit and scope.
-- **Productized** — a complete usable workflow is exposed to its intended user, connected to real backend behavior, and has the required operational, security, and acceptance evidence.
+| Dimension | Values | Meaning |
+|---|---|---|
+| Planning | Planned / Specified | Direction agreed; behavioral contract may exist |
+| Implementation | Not Implemented / Partial / Implemented | Actual source/domain/service state |
+| Exposure | Not Exposed / API or CLI Exposed / Web Partial / Web Connected | Real entry points and workflow completeness |
+| CI evidence | Not Verified / CI Verified (SHA + scope) | Automated checks that actually ran for an exact SHA |
+| Independent evidence | Not Accepted / Independently Accepted (SHA + scope) | Read-only independent verification for an exact SHA |
+| Productization | Not Productized / Partial / Productized | Complete intended-user workflow with operational, security and acceptance evidence |
 
-A capability can have different statuses at different layers. Do not collapse backend implementation, Web/API exposure, CI evidence, independent acceptance, and productization into one label.
+These dimensions are independent. A backend service can be implemented and CI-verified while no Web workflow exists. A previously productized workflow can have a newer change awaiting verification. Record exact SHA, scope and evidence date. See [Implementation Baseline](IMPLEMENTATION_BASELINE.md) for the capability inventory and evidence boundaries.
 
 ## P0 — Source-backed quality asset discovery
 
