@@ -15,6 +15,8 @@ The platform currently combines:
 
 The Web server's default platform data root is `.workspace/platform/`. Exact roots may be overridden by environment variables; the inventory describes defaults defined by the code, not local runtime contents.
 
+The Web server also uses `QE_VERIFICATION_ROOT` for verification coordination/locking data. Its default is `.workspace/platform/verification/`; this runtime root is separate from the JSON business-record repository `verification-records/`.
+
 ### SQLite
 
 **Project registry**
