@@ -4,7 +4,7 @@
 
 **Last reviewed:** 2026-12-30  
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
-**Current baseline at authoring:** `c2ef45714082b0450ec5de50480aed4f42658995`.
+**Current baseline at authoring:** `24ab1f4f0294952f579dd67eaf634278009d2a14`.
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
 
@@ -58,7 +58,10 @@ The project has been developed in coherent capability increments. Use the detail
 - CI at `c52f455e69e874d0bbbd82ba2db15f5d2355fb31`: **493 passed, 3 skipped, 0 failed** on GitHub Actions / Ubuntu / Python 3.11 (37.24 seconds). The three skips are opt-in Docker/RuoYi runtime tests whose prerequisites are not provisioned in hosted CI; they are not counted as passes.
 - A deterministic HTTP integration test now exercises the real `DurableRegressionExecutionService` and JSON task repository through the operator endpoint. It seeds a quarantined task and terminal P5 Run, injects only the executor-absence probe, then verifies the persisted task transition and append-only audit event.
 - Commit `c2ef45714082b0450ec5de50480aed4f42658995` CI run [52671971010](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52671971010): **494 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 36.75 seconds).
-- The next acceptance action is independent local Claude verification of `c2ef457` via `/verify-commit <SHA>`, focusing on actual Docker daemon/resource behavior, restart/crash recovery, and the server-side operator authorization boundary. CI does not prove real Docker daemon behavior. Do not mark the stage independently accepted until this verification is complete.
+- Independent local Claude verification of `c2ef457` found two defects: (1) Docker daemon/socket/context failures containing broad phrases such as "no such" or "not found" could be misclassified as resource absence; (2) opt-in Docker integration test monkeypatches still accepted only one argument after `_container_name` gained the optional `run_id` parameter. The same report recorded PASS for the other real Docker ownership/recovery probes, crash recovery, and HTTP security probes; CI count retrieval was BLOCKED, and full pytest / RuoYi runtime checks were SKIPPED as instructed.
+- Commit `24ab1f4f0294952f579dd67eaf634278009d2a14` fixes both findings. Docker absence is now recognized only from a complete resource-specific inspect error naming the exact container/network; socket, daemon, context, timeout, other-resource, and unrecognized diagnostics fail closed. The cleanup path shares the same strict predicate. Docker integration monkeypatches accept `(execution_id, run_id=None)`. Deterministic regression tests cover daemon/socket/context failures, wrong resource names, malformed/multiline diagnostics, explicit absence, and cleanup behavior.
+- Commit `24ab1f4f0294952f579dd67eaf634278009d2a14` CI run [52675323950](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52675323950): **508 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 37.71 seconds). The three skips remain opt-in Docker/RuoYi runtime tests without hosted prerequisites.
+- The next acceptance action is a focused independent local Claude re-verification of `24ab1f4f0294952f579dd67eaf634278009d2a14` via `/verify-commit <SHA>`: re-run the exact missing-socket and invalid-context recovery probes and the real Docker executor integration tests. Previously passing crash-recovery and HTTP-security probes need not be repeated unless the verifier finds a reason. CI does not prove real Docker daemon behavior. Do not mark the stage independently accepted until the focused re-verification is complete.
 
 ## 3. RuoYi fixture and known baselines
 
@@ -138,9 +141,9 @@ Canonical policy: `docs/development/VERIFICATION_STRATEGY.md`; operational skill
 
 At the time this document was last reviewed:
 
-- `main` head: `c2ef45714082b0450ec5de50480aed4f42658995`.
+- `main` head: `24ab1f4f0294952f579dd67eaf634278009d2a14`.
 - `dd502c8` introduced `.github/workflows/quality-engine-tests.yml`; `7bf1af9` established CI-first layered testing governance; `9ef3a51` added this durable project context handoff.
-- The latest exact-SHA workflow run is [52671971010](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52671971010): **494 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 36.75 seconds).
+- The latest exact-SHA workflow run is [52675323950](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52675323950) for `24ab1f4f0294952f579dd67eaf634278009d2a14`: **508 passed, 3 skipped, 0 failed** (Ubuntu, Python 3.11; 37.71 seconds).
 - The three skips are opt-in Docker/RuoYi runtime tests whose required local prerequisites are not provisioned in hosted CI. They are not counted as passes.
 - The operator resolution endpoint is covered both by route-level authorization/configuration tests and a deterministic integration test using the real durable service and JSON task repository.
 - This CI result is a snapshot for `c2ef457` only. Always inspect the latest run for the exact commit being changed or accepted.
