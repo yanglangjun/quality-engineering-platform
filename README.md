@@ -43,30 +43,11 @@ Project and revision → quality asset discovery → asset relationships → ver
 
 ## Current implementation status
 
-Implemented and verified in the current development baseline:
-- Technology-neutral API discovery core, adapter protocol, registry, dispatcher, and normalization boundary.
-- Java Tree-sitter Spring MVC Controller discovery, including API lifecycle/deprecation metadata.
-- Java DTO/schema discovery, including declared fields, source-backed parent references, validation/Jackson metadata, and Evidence.
-- Effective inherited schema projection and API/DTO relationship discovery.
-- Immutable revision-bound quality snapshots, semantic fingerprints, structured diffs, and deterministic impact analysis.
-- P4 test asset management: TestScenario/TestCase models, declarative steps/assertions, concurrency-safe JSON persistence, and deterministic API/schema/risk coverage analysis (independently verified: 68 tests passed; frozen at `fd2bea29110b039d06694151156e9987955646f1`).
+The current implementation is broader than the original discovery-only baseline. Implemented backend capabilities include Java API/DTO discovery, D2 relationships, D3 revisioned snapshots and diffs, P3 AI analysis/proposals, P4 test assets, P5 execution/result foundations, and P6 quality-governance/repair service layers.
 
-Implemented and independently verified; P5.1 and P5.2 are frozen:
-- P5.1 execution foundation: validated execution requests, Executor contract, and trusted LocalProcessExecutor with bounded streaming output, timeout, cancellation, process-group cleanup, and structured process outcomes (independently verified: 80 tests passed; frozen at `6761f16b12485348bb5364c3000008486120522d`).
-- P5.2 DockerExecutor: non-root containers, dropped capabilities, no-new-privileges, read-only root filesystem, bounded CPU/memory/PIDs/tmpfs, network disabled, workspace-only mount, explicit environment forwarding, timeout/cancellation, and reconciled container cleanup. Independently verified at `7d2115d0b12cb02e958dc10bd8c3a99bc369f3f0` (98 passed, 2 skipped, zero failures/warnings; real Docker integration 2 passed; 12 stress iterations with zero orphan containers).
+Implementation does not imply that every capability is exposed through the browser. The current frontend remains the HTML/JavaScript application under `backend/quality-engine/src/api_discovery/web/`; execution launch is not available in the current UI, and P6 governance/repair workflows are not yet exposed as complete Web journeys. There is no standalone React frontend.
 
-P5.3 specification is committed. P5.3.1 run/result persistence is implemented, independently verified, and frozen at `fbe2f273d7750912390b86d4aa13c3bc96da9a70`:
-- Five validated domain records: VerificationRun, ExecutionRecord, TestCaseResult, TestReport, and ArtifactRecord.
-- Versioned single-host JSON persistence with atomic writes, path/symlink protections, per-record locks, optimistic concurrency, and cross-record integrity checks.
-- Independent acceptance: 141 passed, 2 opt-in Docker tests skipped in the default suite, 0 failed, 0 warnings; warnings-as-errors and preflight/run-tests/postflight passed; Repository integrity probes 27/27 passed. Both real-Docker opt-in integration probes were separately executed and passed.
-- This slice establishes persistence only; it does not claim test execution or JUnit parsing.
-
-P5.3.2 is implemented, independently verified, and frozen at `b0a43d474db965a4db177f5ffd9a21cc9f3cd2b1` (196 passed, 2 default-suite Docker opt-in skips, 0 failed, 0 collection warnings; both real-Docker integration tests separately passed):
-- P5.3.2: approved-case workload compiler, fixed pytest runner, platform dispatch, secret redaction, controlled Docker HTTP networking, and path/symlink protections.
-- P5.3.3 is implemented, independently verified, and frozen at `1616cd107dd53ef6137e62139b1c8259c6fb9ba2` (230 passed, 2 opt-in Docker skips, 0 failures/warnings; 34 P5.3.3 unit tests passed; 24/24 security probes passed, including BOM-less UTF-16/UTF-32 entity rejection before XML parsing; real pytest JUnit integration passed; real Docker integration 2 passed).
-- P5.3.4: real RuoYi success, assertion-failure, and transport-error workflows are independently verified and frozen at `d2b5fd7cb8bc794c1abf9a16cc744352fa81df1f` (243 passed, 3 opt-in skips, 0 failed; warnings-as-errors, compileall, real Docker, and both RuoYi paths passed).
-
-P6.1–P6.10 are independently verified and frozen. P6.11 CI quality-gate status CLI adapter is implemented at `98aa6e51b862e998fceadf1d893aa17fe9bfce18`; its prior acceptance was reported as passing, but detailed test totals are not recorded here.
+The current exact-SHA implementation inventory, browser/backend mapping, storage inventory, and evidence limitations are maintained in [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md). Status terms distinguish Planned, Specified, Implemented, CI Verified, Independently Accepted, and Productized.
 
 ## V1 local project workspace
 
@@ -110,17 +91,16 @@ V2 adds a real browser workflow over the existing Java/Spring source discovery, 
 
 The quality asset workspace is available from each project's detail page. See [V2 Quality Asset Workspace](docs/product/V2_QUALITY_ASSET_WORKSPACE.md) for its workflow, API, storage, and safety contract.
 
-## Next product delivery
+## Next engineering stages
 
-The repository currently has no standalone frontend application. The next stage is to establish the web application and deliver real user workflows incrementally, with frontend and backend work in the same independently accepted commit. V1 project workspace and V2 quality asset explorer are implemented as complete frontend-plus-backend slices. Remaining planned vertical slices cover:
-- V3 AI risk analysis and human-reviewed proposals.
-- V4 test asset management.
-- V5 verification execution and results.
-- V6 quality governance, history, gates, and findings.
-- V7 repair collaboration and regression traceability.
-- V8 CI/observability integrations and operational settings.
+The active engineering upgrade is strictly serial:
 
-See the [Integrated Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md) for slice boundaries, acceptance requirements, and the updated delivery rule.
+1. Documentation and implementation-baseline calibration.
+2. PostgreSQL storage architecture migration.
+3. Complete missing browser workflows using the existing HTML/JavaScript frontend.
+4. Introduce a separate React + TypeScript + Vite frontend only after stage 3 acceptance.
+
+See [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), and [Integrated Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
 
 ## Quality governance
 

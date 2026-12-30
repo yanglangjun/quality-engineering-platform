@@ -2,102 +2,100 @@
 
 ## Purpose
 
-This repository is the source monorepo for the Quality Engineering Platform. It contains the platform applications, backend services, shared contracts, examples, infrastructure, scripts, tests, and documentation.
+This document distinguishes the **current tracked repository** from the **future target layout**. A target directory is not present merely because it appears in an architecture proposal.
 
-It is not a general-purpose workspace for unrelated products.
+## Current tracked layout (main baseline)
 
-## Target layout
-
-~~~text
+```text
 quality-engineering-platform/
-├── apps/
-│   └── web/                       # The platform's single web application
+├── .claude/                         # Claude rules and local verification skills
+├── .github/workflows/               # GitHub Actions CI
 ├── backend/
-│   └── quality-engine/            # Python modular-monolith backend
-├── packages/
-│   ├── api-contracts/             # Cross-application API contracts, when shared
-│   └── shared-types/              # Cross-application types, when genuinely shared
-├── examples/                      # Small, maintained sample systems under test
-├── infrastructure/
-│   ├── docker/                    # Dockerfiles and image build definitions
-│   ├── compose/                   # Compose application definitions
-│   ├── database/
-│   └── observability/
-├── scripts/
-│   ├── dev/                       # Local developer environment entry points
-│   ├── build/
-│   ├── verification/
-│   ├── integrations/
-│   │   └── ruoyi/                 # RuoYi bootstrap/runtime/database scripts only
-│   └── maintenance/
-├── tests/
-│   ├── e2e/
-│   └── system/
+│   └── quality-engine/
+│       ├── pyproject.toml
+│       ├── README.md
+│       └── src/api_discovery/
+│           ├── adapters/             # Java scanners; Python/PHP adapter placeholders
+│           ├── ai_analysis/          # AI risk analysis and test proposals
+│           ├── cli/                  # CI quality-gate status CLI
+│           ├── core/                 # Adapter protocol, registry, dispatcher
+│           ├── diff/                 # Deterministic asset diff
+│           ├── discovery/            # API/schema relationship discovery
+│           ├── execution/            # Local process and Docker executors
+│           ├── projects/             # Project registry and Git project operations
+│           ├── regression.py         # Regression selection
+│           ├── regression_plans.py   # RegressionPlan persistence/service
+│           ├── test_assets/          # TestScenario/TestCase domain and persistence
+│           ├── verification/         # Runs, results, gates, findings, repair workflows
+│           ├── versioning/           # Revision/snapshot management
+│           └── web/                  # Python Web server and static HTML/JS
 ├── docs/
-│   ├── product/
 │   ├── architecture/
+│   ├── decisions/
 │   ├── development/
-│   ├── api/
-│   ├── testing/
-│   ├── operations/
-│   └── decisions/
-├── .claude/
-├── .github/
-└── repository-level configuration files
-~~~
+│   └── product/
+├── infrastructure/
+│   ├── compose/
+│   └── docker/
+├── scripts/
+│   ├── dev/
+│   ├── integrations/ruoyi/
+│   └── verification/
+├── tests/                            # Backend/platform tests
+├── PROJECT_CHARTER.md
+├── PROJECT_CONTEXT.md
+├── README.md
+└── AGENTS.md / CLAUDE.md
+```
 
-This is the target organization, not a requirement to create empty directories in advance. Create directories when they contain maintained assets.
+The exact file inventory evolves; inspect the Git tree at the target SHA for authoritative path-level detail. The current Web UI is served from the backend package. There is no root-level `frontend/`, no `apps/web/`, and no independent Node/React build or test project.
 
-## Directory ownership and boundaries
+## Runtime data (not repository source)
 
-- apps/: runnable user-facing applications. The initial product has one web application; business capabilities are modules inside it, not separate deployable apps by default.
-- backend/: platform backend services. Keep the current Python distribution/import package name api_discovery during the directory migration; package renaming is a separate change.
-- packages/: code or machine-readable contracts genuinely shared across application boundaries. Do not move backend domain logic here merely to make it look reusable.
-- examples/: small platform-owned sample systems used for demonstrations and deterministic tests. User-registered projects are runtime data, not repository contents.
-- infrastructure/: container, database, deployment, and observability configuration. RuoYi's Dockerfile and Compose definition are under infrastructure/docker/ and infrastructure/compose/.
-- scripts/: maintained developer, build, verification, integration, and maintenance entry points. Local Compose commands use scripts/dev/compose.sh to anchor paths and the root .env; RuoYi fixture operations live under scripts/integrations/ruoyi/.
-- tests/: cross-application end-to-end and system tests. Tests tightly coupled to a backend package remain with that package.
-- docs/: product, architecture, API, development, testing, operations, and decision records.
-- .claude/ and .github/: repository-level agent guidance and automation.
+The following are runtime/workspace locations and are not expected to be committed:
 
-## Git and delivery rules
+- `.workspace/platform/projects.sqlite3` — default project registry.
+- `.workspace/platform/quality-assets/`
+- `.workspace/platform/ai-analyses/`
+- `.workspace/platform/test-assets/`
+- `.workspace/platform/regression-plans/`
+- `.workspace/platform/execution-tasks/`
+- `.workspace/platform/verification-records/`
+- `.workspace/platform/executor-resources/`
+- `.workspace/ruoyi/` — external system-under-test checkout, not platform source.
 
-1. Use one Git repository and one canonical integration branch, main.
-2. Do not create long-lived frontend/backend branches.
-3. Deliver each user-visible vertical slice with its required frontend, backend, contracts, tests, and documentation in one commit whenever practical; that commit SHA is the independent acceptance target.
-4. Keep each application independently buildable/testable through its own manifest and scripts, while retaining repository-level integration checks.
-5. CI path filters may optimize jobs, but shared-contract or dependency changes must trigger all affected consumers. Path filters are not a substitute for dependency analysis.
-6. Use Sparse Checkout only as an optional local working-tree optimization. It does not provide repository, history, or permission isolation.
-7. Do not introduce Submodule or Subtree unless a component becomes independently versioned, permissioned, and maintained for a concrete reason.
+Runtime roots can be overridden by environment variables and repository-specific settings. This document describes code-defined defaults, not the contents of any developer's local `.workspace`.
 
-## External systems under test: RuoYi
+## Future target layout
 
-RuoYi is an external system under test and remains in its own upstream Git repository. This repository must not vendor, subtree-merge, or submodule the RuoYi source.
+The following is a direction, not the current repository:
 
-The platform repository may contain:
-- Bootstrap, health-check, start/stop, and integration-test scripts.
-- Docker build/Compose configuration that consumes an external checkout.
-- A documented upstream repository URL and an explicit tested ref/commit.
+```text
+quality-engineering-platform/
+├── frontend/                         # Stage 4: React + TypeScript + Vite
+├── backend/
+│   └── quality-engine/               # Python modular monolith
+├── packages/                         # Only when contracts/types are truly shared
+├── infrastructure/
+├── scripts/
+├── tests/
+└── docs/
+```
 
-The checkout belongs in the ignored workspace/cache .workspace/ruoyi, not tracked platform source. Integration tests must treat maintained RuoYi source as read-only.
+Do not create empty placeholder directories merely to match this diagram. Stage 3 completes the existing HTML/JavaScript workflows first. Stage 4 introduces `frontend/` only after stage 3 independent acceptance.
 
-The current fixture is pinned to 72973e0687b1aa371c942cc7d7727c2f4d5635ce from https://gitee.com/y_project/RuoYi-Vue.git, with springboot3 recorded as branch provenance. Bootstrap and runtime startup must verify this exact commit. A moving branch must never silently define the test baseline.
+## Ownership and boundaries
 
-## Migration policy
+- `backend/quality-engine/src/api_discovery/`: platform backend source and domain capabilities.
+- `backend/quality-engine/src/api_discovery/web/`: current Web server and browser assets.
+- `tests/`: deterministic tests for platform code.
+- `infrastructure/`: platform runtime/verification Docker and Compose definitions.
+- `scripts/integrations/ruoyi/`: bootstrap/runtime integration for the external RuoYi fixture.
+- `docs/`: architecture, specifications, decisions, product workflow, and verification policy.
+- `.workspace/`: local runtime data and external checkouts; never treat it as tracked source or migrate customer source into the platform database.
 
-- Migrate paths and update references without simultaneously renaming packages or changing business behavior.
-- Preserve Git history where possible through normal Git moves (Git detects renames from content similarity).
-- Update Docker build contexts, Compose file paths, Python packaging/test configuration, CI workflows, scripts, documentation, and Claude verification instructions in the same migration slice as the affected paths.
-- Do not delete the old path until all references are updated and the standard verification workflow passes.
-- Each migration slice is committed and independently verified before the next dependent slice.
-- Do not create placeholder directories with no owned content.
+## Repository strategy
 
-## Current migration sequence
+This is a folder-partitioned monorepo. Cross-layer product slices are developed and accepted on `main` against exact commit SHAs. RuoYi remains a separate system under test and must not be mistaken for platform application source.
 
-1. Establish this structure and the Monorepo decision record.
-2. Move api-discovery/ to backend/quality-engine/, preserving the Python package/import name.
-3. Move Docker/Compose assets and organize RuoYi integration scripts; make the external checkout reproducible and pinned.
-4. Classify existing documentation and scripts, updating all references.
-5. Create apps/web/ when the V1 frontend implementation begins.
-
-The migration is complete only when the standard verification workflow and the relevant real integration checks work from the new paths.
+See [ADR-001: Monorepo Strategy](decisions/ADR-001-monorepo-strategy.md).

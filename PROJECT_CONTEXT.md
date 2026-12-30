@@ -229,3 +229,19 @@ Avoid duplicating P4 design-time test assets or P5 execution/result records. Def
 4. **Product capability later:** Add AI-assisted triage and regression-design proposals, human review, controlled execution in the correct customer environment, and recurrence/prevention effectiveness reporting.
 
 Acceptance of this architecture direction does not mean the feature is implemented. Detailed implementation requires a dedicated specification and staged design review.
+
+
+## 9. Documentation calibration snapshot (2026-12-30)
+
+**Reviewed baseline:** `main` at `aa2276d08c78bf7ad15c2602b0811d678fa3ad4d`.
+
+- Exact-SHA GitHub Actions workflow #52682029411 completed successfully. The complete job logs/test totals were not retrieved during this review; do not reuse historical test counts as current-SHA totals.
+- The current frontend is `backend/quality-engine/src/api_discovery/web/server.py` plus `web/static/index.html`. There is no standalone React/Node frontend project.
+- P3 AI analysis is implemented and has a connected browser workflow; P4 test asset management is implemented in the backend but only partially exposed in the browser.
+- P5 execution/result foundations and P6 governance/repair service layers exist. Their existence must not be described as complete Web productization. Execution launch is disabled in the current UI and its server route returns `503 execution_unavailable`; P6 governance/repair workflows have no complete browser surface.
+- Platform persistence is currently SQLite for the project registry plus JSON repositories for multiple domain records and filesystem artifact/workspace data. PostgreSQL is not yet the platform store.
+- The code-defined default data root is `.workspace/platform/`. No local `.workspace` runtime contents were inspected in this review.
+- The current four-stage engineering sequence is: documentation calibration → PostgreSQL migration → complete existing HTML/JS frontend → separate React + TypeScript + Vite frontend. Stages are strictly serial and require independent exact-SHA acceptance.
+- Canonical current-state references: [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
+
+Historical status notes elsewhere in this file are preserved as historical snapshots. When a historical SHA or CI result differs from the reviewed baseline, the exact SHA controls the scope of that evidence.

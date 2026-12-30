@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define technology-neutral, traceable asset concepts used by discovery, change analysis, AI-assisted engineering, test management, and verification. This document specifies the logical contract; it does not claim all objects are implemented or persisted yet.
+Define technology-neutral, traceable asset concepts used by discovery, change analysis, AI-assisted engineering, test management, and verification. This document records both the logical model and the implementation boundary; it does not imply that every downstream record is exposed as a Web product feature.
 
 ## Project and revision identity
 
@@ -10,27 +10,20 @@ Define technology-neutral, traceable asset concepts used by discovery, change an
 - **ProjectRevision:** immutable source revision, normally a commit SHA plus branch/tag metadata where available.
 - **AssetSnapshot:** a discovery snapshot for a project revision, including adapter/schema versions and completion status.
 
-A revision and its snapshot must be identifiable independently of mutable branch names.
+The project registry currently persists project records in SQLite. Revision and quality snapshot capabilities are implemented in the versioning/quality-asset layer. A branch name is mutable and must never replace an immutable commit identity.
 
 ## API assets
 
 An API asset represents a logical operation and its exposed endpoint(s).
 
-Core facts:
-- Stable api_id within a project.
-- Project and source revision/snapshot reference.
-- Endpoint path and uppercase HTTP methods.
-- Operation name/controller/summary where known.
-- Parameters and explicit security/permission facts.
-- Lifecycle status and source-backed deprecation details.
-- Evidence and extraction confidence.
+Core facts include stable project-scoped identity, project/revision/snapshot reference, endpoint path and HTTP methods, operation/controller metadata, parameters, explicit security/permission facts, lifecycle/deprecation status, and source Evidence.
 
 Rules:
 - Paths are absolute and begin with /.
 - One logical operation may expand to multiple endpoints.
 - Authentication and permission requirements are distinct.
 - Authentication is true, false, or unknown.
-- Absence of a permission annotation is not proof that an endpoint is public unless the framework semantics establish that conclusion.
+- Absence of a permission annotation is not proof that an endpoint is public unless framework semantics establish that conclusion.
 - Deprecation is distinct from HTTP DELETE or other operation semantics.
 
 ## Schema assets
@@ -40,21 +33,15 @@ Rules:
 - **ValidationConstraint:** validation rule, value, message, groups, and Evidence.
 - **SchemaReference:** relationship to parent, nested, request, or response schemas.
 
-Preserve declared inheritance and nested references. An effective schema view may later resolve inherited fields, but it must not erase the source declaration or create duplicate field identities.
+The Java DTO scanner, inherited-field projection, and API/schema relationship discovery are implemented. Preserve declared inheritance and nested references; effective schema projection must not erase source declarations or create duplicate field identities.
 
 ## API-to-schema relationships
 
-Represent request and response relationships explicitly, including binding location (body, path, query, header, or framework-specific), direction, confidence, and Evidence. A DTO reused by multiple APIs remains one reusable schema asset.
+Request and response relationships include binding location (body, path, query, header, or framework-specific), direction, confidence, and Evidence. A DTO reused by multiple APIs remains one reusable schema asset. D2 relationship discovery is implemented; exact extraction limits and ambiguity behavior are defined by the Java scanner specifications.
 
 ## Evidence
 
-Evidence records where a fact came from and how it was extracted:
-- source type and location;
-- extraction method;
-- optional line range and symbol;
-- optional excerpt.
-
-Evidence supports traceability, not correctness by itself. A fact may have multiple evidence records. Avoid storing secrets or unnecessarily large source excerpts.
+Evidence records source type/location, extraction method, optional line range and symbol, and optional excerpt. Evidence supports traceability, not correctness by itself. A fact may have multiple evidence records. Avoid storing secrets or unnecessarily large source excerpts.
 
 ## Version and change model
 
@@ -62,11 +49,11 @@ Evidence supports traceability, not correctness by itself. A fact may have multi
 - **AssetChange:** added, removed, or modified asset with before/after references and changed properties.
 - **ImpactRelation:** explainable relationship from a changed asset to potentially affected APIs, schemas, tests, or findings.
 
-Change analysis must be reproducible from snapshots. AI may enrich risk interpretation but cannot alter the underlying diff facts.
+Snapshot, structured diff, and deterministic impact capabilities are implemented. AI may enrich risk interpretation but cannot alter underlying diff facts.
 
-## Test and quality records
+## Related quality records
 
-Test scenarios/cases, verification runs, individual executions, case results, quality reports, findings, and execution artifacts are specified in [Quality Execution Architecture](QUALITY_EXECUTION_ARCHITECTURE.md) and the roadmap. They are related quality records, not fields to embed wholesale inside API assets.
+TestScenario/TestCase, RegressionPlan, VerificationRun, ExecutionRecord, TestCaseResult, TestReport, ArtifactRecord, QualityGateEvaluation, Finding, and RepairTask are separate related records. Their current implementation and persistence boundaries are inventoried in [Implementation Baseline](../IMPLEMENTATION_BASELINE.md) and [Storage Migration Baseline](../STORAGE_MIGRATION_BASELINE.md).
 
 ## Modeling rules
 
@@ -74,11 +61,11 @@ Test scenarios/cases, verification runs, individual executions, case results, qu
 - Adapter-specific facts are optional and namespaced.
 - Unknown values remain null/unknown rather than guessed.
 - IDs must be stable across irrelevant source line changes.
-- Every relationship should identify its provenance and revision context.
+- Every relationship should identify provenance and revision context.
 - Schema serialization must be versioned before long-term persistence is introduced.
 
 ## Implementation status
 
-Implemented: initial API asset, endpoint, operation, security, deprecation, Evidence, and basic object/field/constraint models.
+**Implemented:** initial API/endpoint/operation/security/deprecation/Evidence models; Java DTO/object/field/constraint models; D2 relationship discovery; revision-bound snapshots; structured diff and impact records.
 
-Planned: full DTO extraction, API-schema relationships, persisted revisions/snapshots, change/impact records, and durable storage.
+**Not implied by the above:** PostgreSQL persistence, multi-host storage semantics, complete Web workflows for every related quality record, or support for every source language/framework. Those are separate roadmap items.
