@@ -49,9 +49,15 @@ def _docker_inspect_confirms_absent(kind: str, name: str, result: ExecutionResul
     if result.exit_code is None or result.exit_code == 0:
         return False
 
-    diagnostic = "\n".join(
-        part.strip() for part in (result.stderr, result.stdout) if part and part.strip()
-    )
+    # Docker CLI emits an empty JSON array on stdout for a missing inspect target,
+    # while the resource-specific daemon diagnostic is written to stderr.
+    # Accept only that exact benign stdout payload; any other stdout means the
+    # command produced additional/unexpected output and remains unverifiable.
+    if result.stdout.strip() not in {"", "[]"}:
+        return False
+    diagnostic = result.stderr.strip()
+    if not diagnostic:
+        return False
     escaped_name = re.escape(name)
     if kind == "container":
         patterns = (
