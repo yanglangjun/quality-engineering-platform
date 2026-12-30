@@ -259,3 +259,40 @@ Historical status notes elsewhere in this file are preserved as historical snaps
 - PostgreSQL remains Stage 2 and must not start until Stage 1B passes exact-SHA independent acceptance.
 - Canonical target architecture: docs/architecture/AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md.
 - Canonical current/target data design: docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md.
+
+
+## 10. Durable collaboration automation workflow (2026-12-30)
+
+**This section is the default collaboration model for every new ChatGPT conversation.** The canonical detailed contract is `docs/REPOSITORY_AUTOMATION_WORKFLOW.md`; `WORKFLOW.md` and `CLAUDE.md` are aligned with it.
+
+### End-to-end flow
+
+1. ChatGPT plans and implements changes in this public repository, committing directly to `main`.
+2. Every Claude acceptance task is bound to the exact full 40-character SHA of the implementation commit.
+3. ChatGPT publishes the task/prompt to the private transport repository `yanglangjun/-qe-collaboration`.
+4. The local qe-monitor watches that repository, detects and retrieves the task, and starts an independent Claude verification thread.
+5. Claude performs verification only and writes its complete report to a local file at the destination specified by the qe-monitor integration contract.
+6. qe-monitor collects that local report and publishes it back to the private collaboration repository.
+7. The user explicitly triggers ChatGPT to retrieve and review the report. ChatGPT checks task identity, exact target SHA, acceptance criteria, and exact-SHA CI evidence.
+8. The user makes the final acceptance/continuation decision. A Claude PASS does not itself authorize the next stage; ChatGPT must not automatically inspect reports or start another development round.
+
+### Responsibility boundaries
+
+- **ChatGPT:** planning, implementation, maintained-document updates, public `main` commits, task prompt preparation/publication, and report review only when explicitly triggered by the user.
+- **qe-monitor:** private-repository monitoring, task retrieval, Claude dispatch, local report collection, and report return.
+- **Claude Code:** independent exact-SHA verification and local report creation only. No maintained-asset modification, bug fixing, Git staging/commit/push, or direct report publication.
+- **User:** product/scope decisions, explicit report-review trigger, and final acceptance authorization.
+- **Private collaboration repository:** transport for tasks and reports; it is not the public code source of truth and not an approval mechanism.
+
+### Operational invariants
+
+- The task and returned report must preserve a stable task identity and exact target SHA. Never substitute a moving branch name for the target SHA.
+- GitHub Actions owns deterministic/repeatable tests. Claude focuses on complex, non-deterministic, real-environment, or independent acceptance checks not reliably covered by CI. Standard `/verify-commit <SHA>` should not redundantly rerun the full deterministic suite by default.
+- The private collaboration repository and qe-monitor integration contract define the concrete task schema, intake path, report destination, and return convention. Inspect their current documentation before publishing a task; never guess paths, filenames, or payload formats.
+- Claude writes the report locally and stops. qe-monitor is the only report-return actor. Claude must never commit or push reports.
+- No automatic approval, stage transition, or next-round implementation follows report publication.
+- If repository instructions conflict, reconcile them before dispatch. The current `docs/REPOSITORY_AUTOMATION_WORKFLOW.md` and `CLAUDE.md` supersede historical wording that asks Claude to push reports.
+
+### New ChatGPT conversation startup
+
+Read `AGENTS.md`, `PROJECT_CONTEXT.md`, `WORKFLOW.md`, `CLAUDE.md`, and `ACCEPTANCE.md` before development or verification planning. Then inspect the current `main` SHA and active-stage specifications. Before creating an acceptance task, inspect the private collaboration repository and qe-monitor integration contract for the current transport details. Do not assume a previous report was reviewed or a stage accepted unless the user explicitly triggered that review.
