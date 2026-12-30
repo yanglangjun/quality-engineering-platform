@@ -36,6 +36,35 @@ def _docker_daemon_fingerprint(environment: Mapping[str, str]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _docker_inspect_confirms_absent(kind: str, name: str, result: ExecutionResult) -> bool:
+    """Return true only for an explicit Docker inspect response that names a missing resource.
+
+    Docker daemon, socket, context, timeout, and CLI failures can themselves contain
+    phrases such as "no such file" or "not found". Those are not evidence that the
+    inspected container/network is absent, so only accept the complete resource-
+    specific error lines emitted by Docker inspect.
+    """
+    if kind not in {"container", "network"} or result.status is not ExecutionStatus.FAILED:
+        return False
+    if result.exit_code is None or result.exit_code == 0:
+        return False
+
+    diagnostic = "\n".join(
+        part.strip() for part in (result.stderr, result.stdout) if part and part.strip()
+    )
+    escaped_name = re.escape(name)
+    if kind == "container":
+        patterns = (
+            rf"(?:Error: No such container:|Error response from daemon: No such container:)\s*{escaped_name}",
+            rf"(?:Error: No such object:|Error response from daemon: No such object:)\s*{escaped_name}",
+        )
+    else:
+        patterns = (
+            rf"(?:Error: network|Error response from daemon: network)\s*{escaped_name}\s+not found",
+        )
+    return any(re.fullmatch(pattern, diagnostic, flags=re.IGNORECASE) for pattern in patterns)
+
+
 def _default_container_user() -> str:
     uid = os.getuid() if hasattr(os, "getuid") else 10001
     gid = os.getgid() if hasattr(os, "getgid") else 10001
@@ -197,8 +226,7 @@ class DockerExecutor:
                 ))
                 time.sleep(0.05)
                 continue
-            diagnostic = (inspect.stderr + ' ' + inspect.stdout).lower()
-            absent = inspect.status is ExecutionStatus.FAILED and ('no such' in diagnostic or 'not found' in diagnostic)
+            absent = _docker_inspect_confirms_absent("container", container_name, inspect)
             if not absent:
                 return inspect
             if quiet_since is None:
@@ -508,10 +536,7 @@ class DockerExecutorRecoveryAdapter:
         ))
         if result.status is ExecutionStatus.SUCCEEDED:
             return False
-        if result.status is not ExecutionStatus.FAILED:
-            return False
-        diagnostic = (result.stdout + " " + result.stderr + " " + (result.error_message or "")).lower()
-        return "no such" in diagnostic or "not found" in diagnostic
+        return _docker_inspect_confirms_absent(kind, name, result)
 
     @property
     def _workspace_root(self) -> Path:

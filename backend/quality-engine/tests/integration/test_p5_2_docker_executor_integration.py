@@ -29,7 +29,7 @@ def test_real_container_security_workspace_and_cleanup(tmp_path, monkeypatch):
         cpus=0.5, memory="256m", pids_limit=64,
     ))
     container_name = "qe-p5-2-integration-probe"
-    monkeypatch.setattr(executor, "_container_name", lambda _execution_id: container_name)
+    monkeypatch.setattr(executor, "_container_name", lambda _execution_id, _run_id=None: container_name)
     probe = (
         "import os,pathlib; "
         "assert os.getuid()!=0, os.getuid(); "
@@ -70,7 +70,7 @@ def test_real_container_timeout_and_cancellation_are_cleaned(tmp_path):
     ))
 
     timeout_name = "qe-p5-2-timeout-probe"
-    executor._container_name = lambda _execution_id: timeout_name
+    executor._container_name = lambda _execution_id, _run_id=None: timeout_name
     timed_out = executor.execute(ExecutionRequest(
         execution_id="timeout-probe", command=("python", "-c", "import time; time.sleep(30)"),
         working_directory=str(workspace), timeout_seconds=0.5,
@@ -82,7 +82,7 @@ def test_real_container_timeout_and_cancellation_are_cleaned(tmp_path):
     assert timeout_inspect.returncode != 0, timeout_inspect.stdout
 
     cancel_name = "qe-p5-2-cancel-probe"
-    executor._container_name = lambda _execution_id: cancel_name
+    executor._container_name = lambda _execution_id, _run_id=None: cancel_name
     cancel = threading.Event()
     timer = threading.Timer(0.5, cancel.set)
     timer.start()

@@ -23,6 +23,50 @@ def _result(execution_id, status=ExecutionStatus.SUCCEEDED, *, exit_code=0, stde
     )
 
 
+@pytest.mark.parametrize(
+    ("kind", "diagnostic"),
+    [
+        ("container", "Error: No such container: qe-missing"),
+        ("container", "Error: No such object: qe-missing"),
+        ("network", "Error: network qe-missing not found"),
+        ("container", "Error response from daemon: No such container: qe-missing"),
+        ("network", "Error response from daemon: network qe-missing not found"),
+    ],
+)
+def test_docker_inspect_absence_requires_exact_resource_error(kind, diagnostic):
+    from api_discovery.execution.docker import _docker_inspect_confirms_absent
+
+    result = _result("inspect", ExecutionStatus.FAILED, exit_code=1, stderr=diagnostic)
+    assert _docker_inspect_confirms_absent(kind, "qe-missing", result)
+
+
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock: "
+        "dial unix /var/run/docker.sock: connect: no such file or directory",
+        'context "missing-context" not found: open /tmp/docker/context: no such file or directory',
+        "Error response from daemon: network qe-other not found",
+        "Error: No such container: qe-other",
+        "Error: No such container: qe-missing\nadditional diagnostic output",
+    ],
+)
+def test_docker_inspect_does_not_treat_daemon_or_other_resource_errors_as_absence(diagnostic):
+    from api_discovery.execution.docker import _docker_inspect_confirms_absent
+
+    result = _result("inspect", ExecutionStatus.FAILED, exit_code=1, stderr=diagnostic)
+    assert not _docker_inspect_confirms_absent("container", "qe-missing", result)
+    assert not _docker_inspect_confirms_absent("network", "qe-missing", result)
+
+
+def test_docker_inspect_non_failed_status_never_confirms_absence():
+    from api_discovery.execution.docker import _docker_inspect_confirms_absent
+
+    assert not _docker_inspect_confirms_absent(
+        "container", "qe-missing", _result("inspect", ExecutionStatus.ERROR, error_type="Timeout")
+    )
+
+
 class FakeProcessExecutor:
     def __init__(self, results=None):
         self.requests = []
@@ -37,7 +81,7 @@ class FakeProcessExecutor:
         if len(command) >= 4 and command[1:3] == ("container", "inspect"):
             name = command[3]
             if name in self.removed:
-                return _result(request.execution_id, ExecutionStatus.FAILED, exit_code=1, stderr="No such container")
+                return _result(request.execution_id, ExecutionStatus.FAILED, exit_code=1, stderr=f"Error: No such container: {name}")
             return _result(request.execution_id)
         if len(command) >= 4 and command[1:3] == ("rm", "--force"):
             self.removed.add(command[3])
@@ -395,10 +439,11 @@ def test_delayed_daemon_container_creation_is_reconciled_after_cli_timeout(tmp_p
         def execute(self, request, *, cancel_event=None):
             command = request.command
             if len(command) >= 4 and command[1:3] == ("container", "inspect"):
+                name = command[3]
                 self.inspect_count += 1
                 if self.inspect_count < 3:
                     self.requests.append((request, cancel_event))
-                    return _result(request.execution_id, ExecutionStatus.FAILED, exit_code=1, stderr="No such container")
+                    return _result(request.execution_id, ExecutionStatus.FAILED, exit_code=1, stderr=f"Error: No such container: {name}")
             return super().execute(request, cancel_event=cancel_event)
 
     process = DelayedCreateProcess()
@@ -460,12 +505,21 @@ def test_docker_executor_recovery_adapter_requires_record_and_confirms_absence(t
     assert adapter.verify_absent(run_id="run-owned", snapshot={"run_id": "run-owned"})
 
 
-def test_docker_executor_recovery_adapter_fails_closed_on_daemon_errors(tmp_path):
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        "Cannot connect to the Docker daemon",
+        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock: "
+        "dial unix /var/run/docker.sock: connect: no such file or directory",
+        'context "missing-context" not found: open /tmp/docker/context: no such file or directory',
+    ],
+)
+def test_docker_executor_recovery_adapter_fails_closed_on_daemon_errors(tmp_path, diagnostic):
     class DaemonUnavailable:
         def execute(self, request, *, cancel_event=None):
             return _result(
                 request.execution_id, ExecutionStatus.FAILED,
-                exit_code=1, stderr="Cannot connect to the Docker daemon",
+                exit_code=1, stderr=diagnostic,
             )
 
     registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
@@ -491,6 +545,21 @@ def test_docker_executor_recovery_adapter_fails_closed_on_daemon_errors(tmp_path
     assert not adapter.verify_absent(run_id="run-unknown", snapshot={"run_id": "run-unknown"})
 
 
+def test_docker_cleanup_does_not_treat_daemon_socket_failure_as_container_absence(tmp_path):
+    process = FakeProcessExecutor([
+        _result(
+            "inspect", ExecutionStatus.FAILED, exit_code=1,
+            stderr="dial unix /var/run/docker.sock: connect: no such file or directory",
+        )
+    ])
+    executor = DockerExecutor(_config(tmp_path), process_executor=process)
+
+    cleanup = executor._cleanup_container("qe-cleanup-probe")
+
+    assert cleanup is not None
+    assert cleanup.status is ExecutionStatus.FAILED
+
+
 def test_run_scoped_docker_executor_requires_resource_registry(tmp_path):
     executor = DockerExecutor(_config(tmp_path), process_executor=FakeProcessExecutor())
     with pytest.raises(ValueError, match="durable resource registry"):
@@ -509,7 +578,7 @@ def test_run_scoped_docker_executor_tracks_and_verifies_internal_network(tmp_pat
                 name = command[3]
                 if name in self.removed_networks:
                     return _result(request.execution_id, ExecutionStatus.FAILED,
-                                   exit_code=1, stderr="No such network")
+                                   exit_code=1, stderr=f"Error: network {name} not found")
                 return _result(request.execution_id)
             if len(command) >= 4 and command[1:3] == ("network", "rm"):
                 self.removed_networks.add(command[3])
@@ -548,9 +617,10 @@ def test_docker_recovery_adapter_does_not_ignore_a_remaining_network(tmp_path):
         def execute(self, request, *, cancel_event=None):
             command = request.command
             if len(command) >= 4 and command[1:3] == ("network", "inspect"):
-                if command[3] in self.removed_networks:
+                name = command[3]
+                if name in self.removed_networks:
                     return _result(request.execution_id, ExecutionStatus.FAILED,
-                                   exit_code=1, stderr="No such network")
+                                   exit_code=1, stderr=f"Error: network {name} not found")
                 return _result(request.execution_id)
             return super().execute(request, cancel_event=cancel_event)
 
@@ -594,11 +664,12 @@ def test_docker_recovery_requires_quiet_window_after_unfinished_launch(tmp_path)
         def execute(self, request, *, cancel_event=None):
             command = request.command
             if len(command) >= 4 and command[1:3] == ("container", "inspect"):
+                name = command[3]
                 self.inspect_count += 1
                 if self.inspect_count < 3:
                     self.requests.append((request, cancel_event))
                     return _result(request.execution_id, ExecutionStatus.FAILED,
-                                   exit_code=1, stderr="No such container")
+                                   exit_code=1, stderr=f"Error: No such container: {name}")
                 return _result(request.execution_id)
             return super().execute(request, cancel_event=cancel_event)
 
