@@ -634,7 +634,7 @@ def test_docker_recovery_accepts_real_cli_empty_array_stdout_and_waits_quiet_win
             )
             return _result(
                 request.execution_id, ExecutionStatus.FAILED, exit_code=1,
-                stderr=diagnostic, stdout="[]\\n",
+                stderr=diagnostic, stdout="[]\n",
             )
 
     registry = ExecutionResourceRegistry(tmp_path / "resource-ledger")
