@@ -4,10 +4,10 @@ Store one independent acceptance report per review round.
 
 ## Naming
 
-- Required pattern: `acceptance-YYYY-MM-DD.md` (ISO 8601 calendar date).
-- Store reports directly in this directory: `reports/acceptance-2026-12-30.md`.
-- Use the actual date the review is performed, not the contract creation date.
-- Do not overwrite or delete previous reports. If a same-day rerun is needed, append a clear suffix such as `-rerun-2` and explain why; preserve the original.
+- Required pattern: `acceptance-YYYY-MM-DDTHH-mm-ssZ.md` (UTC timestamp, ISO 8601 date/time with filename-safe separators, seconds precision).
+- Store reports directly in this directory; for example: `reports/acceptance-2026-12-30T12-34-56Z.md`.
+- Use the actual UTC instant when the report is created, not the contract creation time. Record it in the report as ISO 8601 UTC, e.g. `2026-12-30T12:34:56Z`.
+- Do not overwrite or delete previous reports. If a same-second collision or rerun is needed, append a clear suffix such as `-rerun-2` and explain why; preserve the original.
 
 ## Required report fields
 
@@ -33,7 +33,7 @@ Do not fabricate missing output or exit codes. Preserve output verbatim, except 
 Copy this template into a new dated report and complete every section:
 
 ```markdown
-# Acceptance Report — YYYY-MM-DD
+# Acceptance Report — YYYY-MM-DDTHH:mm:ssZ
 
 ## Metadata
 - Executor:
