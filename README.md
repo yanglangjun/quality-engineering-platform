@@ -73,12 +73,15 @@ Install the package, configure trusted project roots, and start the service:
 ```bash
 python -m pip install -e ".[dev]"
 export QE_ALLOWED_PROJECT_ROOTS="/absolute/path/to/workspaces"
+export QE_DATABASE_URL="postgresql+psycopg://qep:change-me@127.0.0.1:5433/qep"
+# Apply the schema explicitly before starting the service.
+(cd backend/quality-engine && alembic upgrade head)
 # Optional: explicitly identify the already-cloned built-in RuoYi project.
 export QE_BUILTIN_PROJECT_PATH="/absolute/path/to/workspaces/ruoyi"
 qe-platform-web
 ```
 
-Open http://127.0.0.1:8765. Existing RuoYi can be marked as a built-in project through `QE_BUILTIN_PROJECT_PATH` (or automatically detected as `ruoyi` beneath the first allowed root / an existing RuoYi-Vue registration). New UI registrations use Git Clone and require a selected remote branch. Clones are stored beneath the first configured allowed root in `clones/`. Project records are stored in `.workspace/platform/projects.sqlite3` by default; `QE_PROJECT_DATABASE`, `QE_QUALITY_ASSET_ROOT`, `QE_HOST`, and `QE_PORT` override the defaults. The server binds to localhost by default. Do not expose this initial single-user service to an untrusted network. Discovery is read-only; cloning writes only into the platform-managed clone directory. Git URLs must not embed credentials; configure HTTPS/SSH credentials in the local Git environment.
+Open http://127.0.0.1:8765. Existing RuoYi can be marked as a built-in project through `QE_BUILTIN_PROJECT_PATH` (or automatically detected as `ruoyi` beneath the first allowed root / an existing RuoYi-Vue registration). New UI registrations use Git Clone and require a selected remote branch. Clones are stored beneath the first configured allowed root in `clones/`. Project records are stored in the independent PostgreSQL database configured by `QE_DATABASE_URL`; filesystem-backed quality assets and collaboration inboxes default beneath `QE_PLATFORM_DATA_ROOT` (`.workspace/platform`). `QE_QUALITY_ASSET_ROOT`, `QE_HOST`, and `QE_PORT` override their respective defaults. The former `QE_PROJECT_DATABASE` SQLite file is now a migration source only and is never opened by the application. The server binds to localhost by default. Do not expose this initial single-user service to an untrusted network. Discovery is read-only; cloning writes only into the platform-managed clone directory. Git URLs must not embed credentials; configure HTTPS/SSH credentials in the local Git environment.
 
 
 ## V2.2 Git project onboarding and metadata management
@@ -110,9 +113,7 @@ The quality asset workspace is available from each project's detail page. See [V
 
 The long-term target architecture contains three core systems—Quality Engineering, Quality Knowledge and Quality Intelligence—organized through eight logical layers inside a modular monolith initially. Quality Experience is the evidence-backed foundation between engineering execution and trusted knowledge. These target systems are not all implemented today.
 
-The original Stage 1 documentation calibration passed exact-SHA independent acceptance at f5afe51463f1348b1f18831a702d6739c7bd9678. Stage 1B now deepens product, domain and data architecture using Markdown only. PostgreSQL migration remains blocked until Stage 1B is independently accepted.
-
-The strictly serial engineering sequence is Stage 1B architecture/documentation calibration; Stage 2 PostgreSQL migration; Stage 3 completion of the current HTML/JavaScript workflows; Stage 4 an independent React + TypeScript + Vite frontend. Stages 5–8 then build Quality Experience, Quality Knowledge, Quality Intelligence and controlled self-evolving quality engineering.
+The integrated modernization roadmap is now the active implementation sequence. PostgreSQL foundation and Project Registry read/write cutover have begun; SQLite import remains an explicit, read-only, separately reconciled operation. The independent React frontend scaffold is established under `frontend/`. System Testing and Acceptance Testing vertical slices follow the persistence and API foundations. The legacy HTML/JavaScript UI remains frozen as a reference and is retired only after accepted React workflows replace it.
 
 See [Integrated Architecture Implementation Roadmap](docs/architecture/IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md), [Modernization Baseline Audit](docs/architecture/BASELINE_AUDIT_2026-12-31.md), [PostgreSQL Tooling ADR](docs/architecture/ADR-003-postgresql-persistence-tooling.md), [Implementation Task Breakdown](docs/architecture/IMPLEMENTATION_TASK_BREAKDOWN.md), [Frontend Architecture](docs/architecture/FRONTEND_ARCHITECTURE.md), [PostgreSQL Migration Plan](docs/architecture/POSTGRESQL_MIGRATION_PLAN.md), [Quality Domain and Data Architecture](docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), and [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
 
