@@ -58,7 +58,7 @@ The first implementation remains a focused, backend-oriented single-project work
 
 The current implementation is broader than the original discovery-only baseline. Implemented backend capabilities include Java API/DTO discovery, D2 relationships, D3 revisioned snapshots and diffs, P3 AI analysis/proposals, P4 test assets, P5 execution/result foundations, and P6 quality-governance/repair service layers.
 
-Implementation does not imply that every capability is exposed through the browser. The current frontend remains the HTML/JavaScript application under `backend/quality-engine/src/api_discovery/web/`; execution launch is not available in the current UI, and P6 governance/repair workflows are not yet exposed as complete Web journeys. There is no standalone React frontend.
+Implementation does not imply that every capability is exposed through the browser. The currently deployed/implemented legacy frontend remains the HTML/JavaScript application under `backend/quality-engine/src/api_discovery/web/`; execution launch is not available in that legacy UI, and P6 governance/repair workflows are not yet exposed as complete Web journeys. The adopted modernization target is a standalone React frontend under the repository-root `frontend/` directory. The legacy UI is frozen as historical/reference material and will not receive new product workflows; it will be retired only after corresponding React workflows are accepted.
 
 The current exact-SHA implementation inventory, browser/backend mapping, storage inventory, and evidence limitations are maintained in [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md). Status terms distinguish Planned, Specified, Implemented, CI Verified, Independently Accepted, and Productized.
 
@@ -112,7 +112,7 @@ The original Stage 1 documentation calibration passed exact-SHA independent acce
 
 The strictly serial engineering sequence is Stage 1B architecture/documentation calibration; Stage 2 PostgreSQL migration; Stage 3 completion of the current HTML/JavaScript workflows; Stage 4 an independent React + TypeScript + Vite frontend. Stages 5–8 then build Quality Experience, Quality Knowledge, Quality Intelligence and controlled self-evolving quality engineering.
 
-See [Autonomous Quality Engineering Architecture](docs/architecture/AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md), [Quality Domain and Data Architecture](docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), and [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
+See [Integrated Architecture Implementation Roadmap](docs/architecture/IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md), [Implementation Task Breakdown](docs/architecture/IMPLEMENTATION_TASK_BREAKDOWN.md), [Frontend Architecture](docs/architecture/FRONTEND_ARCHITECTURE.md), [PostgreSQL Migration Plan](docs/architecture/POSTGRESQL_MIGRATION_PLAN.md), [Quality Domain and Data Architecture](docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), and [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
 
 ## Quality governance
 
