@@ -45,3 +45,51 @@ jobs:
       - name: Run complete pytest suite
         working-directory: backend/quality-engine
         run: python -m pytest -v
+
+
+  postgres-schema:
+    name: PostgreSQL schema migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: qep_test
+          POSTGRES_USER: qep
+          POSTGRES_PASSWORD: qep_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qep -d qep_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      QE_DATABASE_URL: postgresql+psycopg://qep:qep_test_password@localhost:5432/qep_test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/quality-engine/pyproject.toml
+
+      - name: Install package and migration dependencies
+        working-directory: backend/quality-engine
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+
+      - name: Upgrade empty database to head
+        working-directory: backend/quality-engine
+        run: alembic upgrade head
+
+      - name: Verify migration head
+        working-directory: backend/quality-engine
+        run: alembic current
+
+      - name: Verify downgrade and re-upgrade
+        working-directory: backend/quality-engine
+        run: alembic downgrade base && alembic upgrade head
