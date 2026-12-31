@@ -66,3 +66,20 @@ def test_join_path_preserves_explicit_trailing_slash():
     assert _join_path("/system/user", "/") == "/system/user/"
     assert _join_path("/system/user/", "/") == "/system/user/"
     assert _join_path("/system/user", "/list") == "/system/user/list"
+
+
+def test_discover_includes_controller_when_project_root_is_named_build(tmp_path):
+    root = tmp_path / "build"
+    root.mkdir()
+    (root / "BuildController.java").write_text("""
+package demo;
+import org.springframework.web.bind.annotation.*;
+@RestController
+class BuildController {
+    @GetMapping("/health")
+    public String health() { return "ok"; }
+}
+""", encoding="utf-8")
+    assets = JavaSpringMvcControllerScanner().discover(make_project(root))
+    assert len(assets) == 1
+    assert assets[0].endpoint.path == "/health"
