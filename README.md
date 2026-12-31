@@ -19,6 +19,14 @@ The platform is responsible for:
 
 AI capabilities are replaceable collaborators. They can analyze quality context, propose risk assessments and test designs, and help diagnose failures. AI-generated conclusions are not execution results: the platform validates structured outputs, and only actual execution plus deterministic result processing can establish test outcomes.
 
+## Manual Claude independent verification
+
+QEP can dispatch a manual, exact-commit review task to the separate local qe-monitor service through a shared filesystem inbox. The task carries a repository URL, branch, full Commit SHA and immutable prompt snapshot/hash. qe-monitor validates the repository/branch relationship and checks out the exact SHA before running the read-only Agent SDK.
+
+The result is persisted as a project/revision-linked **IndependentVerificationRecord** with the task lifecycle, Agent verdict, report, findings, evidence and append-only human acceptance decisions. It is intentionally separate from reusable TestScenario/TestCase assets and from P5 platform-executed VerificationRun/TestCaseResult/TestReport records. A Claude PASS or PASS_WITH_WARNINGS is not proof that a platform test case ran or passed.
+
+Configure QEP and qe-monitor with the same absolute `QE_COLLABORATION_TASK_INBOX`. QEP record storage is configured by `QE_VERIFICATION_RECORD_ROOT`; P5 artifact storage uses `QE_VERIFICATION_ARTIFACT_ROOT` (default: `QE_VERIFICATION_ROOT/artifacts`). See [Manual Claude Task Deployment](docs/development/CLAUDE_TASK_INBOX_DEPLOYMENT.md) for event/report schemas, permissions and operational checks.
+
 ## Product workflow
 
 Project and revision → quality asset discovery → asset relationships → version diff and impact analysis → AI-assisted risk analysis and test design → reviewed test assets → platform-managed execution → structured results and evidence → quality governance.

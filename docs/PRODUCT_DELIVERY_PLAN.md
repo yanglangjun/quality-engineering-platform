@@ -35,7 +35,8 @@ This plan's V1–V8 labels are product workflow groupings, not authorization to 
 | Regression selection and RegressionPlan creation/view | Implemented and connected |
 | Execution task list/detail | Partial |
 | Execution launch and complete task control | Not available; launch is disabled and server reports `execution_unavailable` |
-| VerificationRun / case result / report / artifact browser | Not complete |\n| Claude independent verification history and report browser | Task submission/status panel only; no durable quality record or project/revision history |
+| VerificationRun / case result / report / artifact browser | Read-only list/detail, per-case outcomes, report provenance, artifact metadata and hash-verified artifact download implemented; no execution launch |
+| Claude independent verification history and report browser | Task submission/status, durable project/revision-linked history, findings/evidence, filters and append-only human decisions implemented |
 | Quality gates and quality history | No complete Web workflow |
 | Finding lifecycle | No complete Web workflow |
 | RepairTask / fix commit / regression verification | No complete Web workflow |
