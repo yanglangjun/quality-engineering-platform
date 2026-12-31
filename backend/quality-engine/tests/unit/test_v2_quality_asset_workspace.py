@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sqlite3
+from sqlalchemy import delete
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -9,6 +10,8 @@ from urllib.request import Request, urlopen
 import pytest
 
 from api_discovery.projects import ProjectRegistry
+from api_discovery.persistence.metadata import projects as projects_table
+from api_discovery.persistence.project_registry_import import import_sqlite_project_registry
 from api_discovery.quality_assets import QualityAssetError, QualityAssetService
 from api_discovery.web.server import create_handler
 
@@ -213,13 +216,28 @@ def test_unified_asset_reference_resolves_api_and_schema_without_404(tmp_path):
     assert service.get_asset_reference(project["id"], schema_item["id"])["asset_type"] == "schemas"
 
 
-def test_legacy_database_migration_repairs_language_framework_and_branch(tmp_path):
+def test_legacy_database_import_repairs_language_framework_and_branch(tmp_path):
     project_path, _, registry, project, _ = make_project(tmp_path)
-    with sqlite3.connect(registry.database) as db:
-        db.execute("UPDATE projects SET language='Jave', framework='SpringBoot', test_branch=NULL WHERE project_id=?",
-                   (project["id"],))
-    migrated = ProjectRegistry(registry.database, [project_path.parent])
-    item = migrated.get(project["id"])
+    legacy = tmp_path / "legacy-projects.sqlite3"
+    with registry.engine.begin() as connection:
+        connection.execute(delete(projects_table).where(projects_table.c.project_id == project["id"]))
+    with sqlite3.connect(legacy) as db:
+        db.execute("""CREATE TABLE projects (
+            project_id TEXT PRIMARY KEY, name TEXT NOT NULL, source_path TEXT NOT NULL UNIQUE,
+            language TEXT, framework TEXT, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+            source_type TEXT NOT NULL DEFAULT 'local', repository_url TEXT,
+            default_branch TEXT, test_branch TEXT
+        )""")
+        db.execute(
+            """INSERT INTO projects
+            (project_id, name, source_path, language, framework, notes, created_at,
+             source_type, repository_url, default_branch, test_branch)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (project["id"], project["name"], str(project_path), "Jave", "SpringBoot",
+             project["notes"], project["created_at"], "local", None, None, None),
+        )
+    import_sqlite_project_registry(legacy, registry.engine)
+    item = registry.get(project["id"])
     assert item["language"] == "Java"
     assert item["framework"] == "Spring Boot"
     assert item["test_branch"] == "main"
