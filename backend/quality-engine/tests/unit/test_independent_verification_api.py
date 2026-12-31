@@ -1,5 +1,7 @@
 import json
-import sqlite3
+from sqlalchemy import update
+
+from api_discovery.persistence.metadata import projects
 import subprocess
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -27,9 +29,10 @@ def test_project_scoped_independent_verification_history_and_human_decision(tmp_
     _git(workspace, "commit", "-m", "initial")
     registry = ProjectRegistry(tmp_path / "state" / "projects.sqlite3", [tmp_path])
     project = registry.register(name="Demo", path=str(workspace))
-    with sqlite3.connect(registry.database) as db:
-        db.execute("UPDATE projects SET repository_url=? WHERE project_id=?",
-                   ("https://github.com/example/demo", project["id"]))
+    with registry.engine.begin() as connection:
+        connection.execute(update(projects).where(projects.c.project_id == project["id"]).values(
+            repository_url="https://github.com/example/demo"
+        ))
     records = JsonIndependentVerificationRepository(tmp_path / "state" / "verification-records")
     task_id = "a" * 32
     prompt = "Review the target commit."
