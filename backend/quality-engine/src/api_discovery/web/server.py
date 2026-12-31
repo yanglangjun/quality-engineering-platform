@@ -1,5 +1,5 @@
 """Dependency-free local HTTP server for the project workspace."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nfrom dataclasses import asdict
 import json
 import math
 import mimetypes
@@ -110,6 +110,64 @@ def read_task_report(inbox, task_id):
         raise TaskRecordCorruptError("The task report violates the supported report contract")
     return report
 
+def read_task_snapshot(inbox, task_id):
+    matches = [Path(inbox) / folder / (task_id + ".json") for folder in _TASK_STATUS_DIRS]
+    matches = [path for path in matches if path.is_file()]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise TaskRecordCorruptError("The task snapshot exists in multiple lifecycle directories")
+    try:
+        task = json.loads(matches[0].read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise TaskRecordCorruptError("The immutable task snapshot could not be read or decoded") from exc
+    required = {"schema_version", "task_id", "created_at", "repository_url", "branch",
+                "target_commit_sha", "acceptance_prompt", "prompt_sha256", "status"}
+    if (not isinstance(task, dict) or set(task) != required
+            or type(task.get("schema_version")) is not int or task["schema_version"] != 1
+            or task.get("task_id") != task_id or task.get("status") != "queued"
+            or not isinstance(task.get("acceptance_prompt"), str)
+            or not task["acceptance_prompt"].strip()
+            or sha256(task["acceptance_prompt"].encode("utf-8")).hexdigest() != task.get("prompt_sha256")
+            or not re.fullmatch(r"[0-9a-f]{64}", str(task.get("prompt_sha256", "")))
+            or not re.fullmatch(r"[0-9a-f]{40}", str(task.get("target_commit_sha", "")))):
+        raise TaskRecordCorruptError("The immutable task snapshot violates the task contract")
+    try:
+        datetime.fromisoformat(task["created_at"].replace("Z", "+00:00"))
+        validate_task_repository_url(task["repository_url"])
+        validate_task_branch(task["branch"])
+    except (ValueError, ProjectError) as exc:
+        raise TaskRecordCorruptError("The immutable task snapshot contains invalid metadata") from exc
+    return task
+
+
+def canonical_repository_url(value):
+    parsed = urlparse(str(value or ""))
+    if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
+        return None
+    parts = parsed.path.strip("/").split("/")
+    if len(parts) != 2:
+        return None
+    return ("https://github.com/" + parts[0].casefold() + "/" +
+            re.sub(r"[.]git$", "", parts[1], flags=re.IGNORECASE).casefold())
+
+
+def resolve_project_for_repository(registry, repository_url):
+    canonical = canonical_repository_url(repository_url)
+    if canonical is None:
+        return None
+    matches = [item["id"] for item in registry.list()
+               if canonical_repository_url(item.get("repository_url")) == canonical]
+    return matches[0] if len(matches) == 1 else None
+
+
+def independent_verification_payload(record):
+    value = asdict(record)
+    value["created_at"] = record.created_at.isoformat()
+    value["updated_at"] = record.updated_at.isoformat()
+    value["human_decision"] = record.human_decision
+    return value
+
 
 def validate_task_repository_url(repository_url):
     parsed = urlparse(repository_url)
@@ -147,6 +205,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     regression_plans = RegressionPlanService(registry, regression, test_asset_root, plan_root)
     execution_task_root = Path(os.environ.get("QE_EXECUTION_TASK_ROOT", registry.database.parent / "execution-tasks"))
     execution_tasks = JsonExecutionTaskRepository(execution_task_root)
+    verification_record_root = Path(os.environ.get("QE_VERIFICATION_RECORD_ROOT", registry.database.parent / "verification-records"))
+    independent_verifications = JsonIndependentVerificationRepository(verification_record_root)
 
     def build_operator_resolution_service(project_id):
         operator_token = os.environ.get("QE_OPERATOR_TOKEN")
@@ -437,22 +497,69 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
             return True
 
         def do_GET(self):
-            path = urlparse(self.path).path
+            parsed_path = urlparse(self.path)
+            path = parsed_path.path
+            verification_match = re.fullmatch(r"/api/projects/([^/]+)/independent-verifications(?:/([a-f0-9]{32}))?", path)
+            if verification_match:
+                project_id, verification_id = verification_match.groups()
+                try:
+                    registry.get(project_id)
+                    if verification_id:
+                        record = independent_verifications.load(verification_id)
+                        if record.project_id != project_id:
+                            self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                            return
+                        self.send_json(200, {"verification": independent_verification_payload(record)})
+                    else:
+                        query = parse_qs(parsed_path.query)
+                        records = independent_verifications.list_for_project(project_id, limit=100)
+                        commit_filter = query.get("commit_sha", [""])[0].lower()
+                        verdict_filter = query.get("verdict", [""])[0].upper()
+                        decision_filter = query.get("decision", [""])[0].lower()
+                        records = [item for item in records
+                                   if (not commit_filter or item.target_commit_sha.startswith(commit_filter))
+                                   and (not verdict_filter or item.verdict == verdict_filter)
+                                   and (not decision_filter or item.human_decision == decision_filter)]
+                        self.send_json(200, {"verifications": [independent_verification_payload(item) for item in records]})
+                except ProjectNotFoundError:
+                    self.error(404, "project_not_found", "Project was not found")
+                except VerificationRecordNotFoundError:
+                    self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                except ValueError as exc:
+                    self.error(500, "independent_verification_corrupt", str(exc))
+                return
             task_match = re.fullmatch(r"/api/claude-test-tasks/([a-f0-9]{32})", path)
             if task_match:
                 task_id = task_match.group(1)
                 try:
                     inbox = collaboration_inbox_path(registry)
-                    task_file = any((inbox / folder / (task_id + ".json")).is_file() for folder in _TASK_STATUS_DIRS)
+                    task = read_task_snapshot(inbox, task_id)
                     events = read_task_events(inbox, task_id)
                     report = read_task_report(inbox, task_id)
-                    if not task_file and not events and report is None:
+                    if task is None and not events and report is None:
                         self.error(404, "task_not_found", "Claude test task was not found")
                         return
+                    record = None
+                    if task is not None:
+                        project_id = resolve_project_for_repository(registry, task["repository_url"])
+                        record = independent_verifications.sync_task(task, events, report, project_id=project_id)
+                    else:
+                        try:
+                            record = independent_verifications.load(task_id)
+                        except VerificationRecordNotFoundError:
+                            pass
                     latest = events[-1] if events else None
                     self.send_json(200, {"task_id": task_id, "status": latest.get("status") if latest else "queued",
-                                         "latest_event": latest, "report": report})
+                                         "latest_event": latest, "report": report,
+                                         "task": ({"repository_url": task["repository_url"], "branch": task["branch"],
+                                                   "target_commit_sha": task["target_commit_sha"],
+                                                   "prompt_sha256": task["prompt_sha256"], "created_at": task["created_at"]}
+                                                  if task else None),
+                                         "verification_id": record.verification_id if record else None,
+                                         "project_id": record.project_id if record else None})
                 except TaskInboxConfigurationError as exc:
+                    if record_created:
+                        independent_verifications.delete(task_id)
                     self.error(503, "task_inbox_misconfigured", str(exc))
                 except PermissionError:
                     self.error(503, "task_inbox_unavailable", "The shared collaboration task inbox is not readable")
@@ -526,7 +633,37 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
             if self.handle_quality_assets("POST"):
                 return
             path = urlparse(self.path).path
+            decision_match = re.fullmatch(r"/api/projects/([^/]+)/independent-verifications/([a-f0-9]{32})/decisions", path)
+            if decision_match:
+                project_id, verification_id = decision_match.groups()
+                try:
+                    data = self.read_body()
+                    registry.get(project_id)
+                    record = independent_verifications.load(verification_id)
+                    if record.project_id != project_id:
+                        self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                        return
+                    decision = str(data.get("decision", "")).strip().lower()
+                    note = data.get("note", "")
+                    if decision not in {"accepted", "rejected", "accepted_with_follow_up"} or not isinstance(note, str):
+                        raise ProjectError("decision or note is invalid")
+                    updated = independent_verifications.append_decision(
+                        verification_id, decision=decision, actor="local-user", note=note
+                    )
+                    self.send_json(201, {"verification": independent_verification_payload(updated)})
+                except ProjectNotFoundError:
+                    self.error(404, "project_not_found", "Project was not found")
+                except VerificationRecordNotFoundError:
+                    self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                except VerificationRecordConflictError as exc:
+                    self.error(409, "independent_verification_conflict", str(exc))
+                except (ProjectError, ValueError) as exc:
+                    self.error(400, "invalid_independent_verification_decision", str(exc))
+                return
             if path == "/api/claude-test-tasks":
+                record_created = False
+                task_target = None
+                task_inbox = None
                 try:
                     content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
                     if content_type != "application/json":
@@ -559,6 +696,11 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     inbox.mkdir(parents=True, exist_ok=True)
                     inbox = inbox.resolve(strict=True)
                     target = inbox / (task_id + ".json")
+                    task_inbox = inbox
+                    task_target = target
+                    project_id = resolve_project_for_repository(registry, repository_url)
+                    independent_verifications.sync_task(task, [], None, project_id=project_id)
+                    record_created = True
                     temporary = inbox / (task_id + ".json.tmp")
                     try:
                         with temporary.open("x", encoding="utf-8") as stream:
@@ -581,16 +723,36 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                         "status": "queued", "repository_url": repository_url, "branch": branch,
                         "target_commit_sha": target_sha, "prompt_sha256": prompt_digest}})
                 except RequestTooLargeError as exc:
+                    if record_created:
+                        independent_verifications.delete(task_id)
                     self.error(413, "request_too_large", str(exc))
                 except TaskInboxConfigurationError as exc:
                     self.error(503, "task_inbox_misconfigured", str(exc))
                 except ProjectError as exc:
+                    if record_created:
+                        independent_verifications.delete(task_id)
                     self.error(400, "invalid_claude_test_task", str(exc))
                 except FileExistsError:
+                    if record_created:
+                        independent_verifications.delete(task_id)
                     self.error(409, "task_id_conflict", "A task with this ID already exists")
                 except OSError:
+                    if record_created:
+                        independent_verifications.delete(task_id)
+                    if task_target is not None:
+                        try:
+                            task_target.unlink()
+                        except FileNotFoundError:
+                            pass
                     self.error(503, "task_inbox_unavailable", "The shared collaboration task inbox is unavailable")
                 except Exception:
+                    if record_created:
+                        independent_verifications.delete(task_id)
+                    if task_target is not None:
+                        try:
+                            task_target.unlink()
+                        except FileNotFoundError:
+                            pass
                     self.error(500, "internal_error", "The Claude test task could not be created")
                 return
             if path not in {"/api/projects", "/api/projects/clone"}:
