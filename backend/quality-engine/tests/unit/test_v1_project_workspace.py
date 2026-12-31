@@ -62,7 +62,12 @@ def test_http_registration_revision_and_static_app(tmp_path,repo):
             assert response.status==201; item=json.loads(response.read())["project"]
         with urlopen(base+"/api/projects/"+item["id"]+"/revisions") as response:
             assert len(json.loads(response.read())["revisions"])==2
-        with urlopen(base+"/") as response: assert "项目空间" in response.read().decode()
+        with urlopen(base+"/") as response:
+            page=response.read().decode()
+            assert "项目空间" in page
+            assert 'id="claude-sha" required disabled' in page
+            assert "loadClaudeRevisions" in page
+            assert "/revisions?limit=50&refresh=1" in page
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)
 
