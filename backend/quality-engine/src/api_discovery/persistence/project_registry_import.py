@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 from typing import Any
 
 from sqlalchemy import select
@@ -44,6 +45,21 @@ def _normalize_framework(value: Any) -> str | None:
     if normalized in {"springboot", "spring-mvc", "springmvc", "spring"}:
         return "Spring Boot"
     return label or None
+
+
+def _legacy_test_branch(source_path: str) -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "-C", source_path, "branch", "--show-current"],
+            capture_output=True,
+            check=True,
+            text=True,
+            timeout=10,
+            shell=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None
 
 
 def import_sqlite_project_registry(source: str | Path, engine: Engine) -> dict[str, int | str]:
@@ -86,7 +102,7 @@ def import_sqlite_project_registry(source: str | Path, engine: Engine) -> dict[s
                     "source_type": str(row["source_type"] or "local") if "source_type" in columns else "local",
                     "repository_url": row["repository_url"] if "repository_url" in columns else None,
                     "default_branch": row["default_branch"] if "default_branch" in columns else None,
-                    "test_branch": row["test_branch"] if "test_branch" in columns else None,
+                    "test_branch": (row["test_branch"] if "test_branch" in columns else None) or _legacy_test_branch(str(row["source_path"])),
                 }
                 result = target.execute(
                     pg_insert(projects)
