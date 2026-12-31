@@ -28,9 +28,9 @@ WP-00 Baseline audit and decisions
   |      +--> WP-11 Legacy persistence boundary and retirement assessment
   |              +--> WP-14 P1 test-asset-to-worker-claim persistence vertical slice
   |                      +--> WP-20 System Testing backend vertical slice
-  |                      +--> WP-30 Acceptance Testing backend slice
-  |                              +--> WP-40 Evidence/diagnostic workbench
-  |                                      +--> WP-50 Worker/Runtime expansion
+  |                              +--> WP-30 Acceptance Testing backend slice
+  |                                      +--> WP-40 Evidence/diagnostic workbench
+  |                                              +--> WP-50 Worker/Runtime expansion
   |
   +--> WP-12 Frontend scaffold and design system
          +--> WP-13 API client and application shell
