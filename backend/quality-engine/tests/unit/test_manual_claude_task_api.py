@@ -84,6 +84,40 @@ def test_report_rejects_wrong_identity_and_invalid_verdict(tmp_path):
         read_task_report(tmp_path, task_id)
 
 
+def test_report_preserves_bounded_agent_diagnostics_and_raw_output(tmp_path):
+    task_id = "d" * 32
+    path = tmp_path / "reports" / (task_id + ".json")
+    path.parent.mkdir()
+    base = {"task_id": task_id, "execution_status": "failed", "verdict": "INSUFFICIENT_EVIDENCE",
+            "summary": "Agent response was not valid JSON.", "findings": [], "evidence": [],
+            "agent": {"model": "deepseek-v4-flash"},
+            "agent_diagnostics": {"schema_version": 1, "stage": "structured_output_validation",
+                                  "status": "invalid", "error_code": "invalid_json",
+                                  "error_type": "JSONDecodeError", "error_message": "Expecting value",
+                                  "output_sha256": "a" * 64, "output_excerpt": "plain text"},
+            "raw_output": "plain text"}
+    path.write_text(json.dumps(base), encoding="utf-8")
+    assert read_task_report(tmp_path, task_id)["agent_diagnostics"]["error_code"] == "invalid_json"
+    assert read_task_report(tmp_path, task_id)["raw_output"] == "plain text"
+
+
+def test_report_rejects_oversized_raw_output_and_invalid_diagnostic_schema(tmp_path):
+    task_id = "e" * 32
+    path = tmp_path / "reports" / (task_id + ".json")
+    path.parent.mkdir()
+    base = {"task_id": task_id, "execution_status": "failed", "verdict": "INSUFFICIENT_EVIDENCE",
+            "summary": "invalid", "findings": [], "evidence": [], "agent": {"model": "test"},
+            "raw_output": "x" * 50001}
+    path.write_text(json.dumps(base), encoding="utf-8")
+    with pytest.raises(TaskRecordCorruptError):
+        read_task_report(tmp_path, task_id)
+    base["raw_output"] = "x"
+    base["agent_diagnostics"] = {"schema_version": 99, "stage": "bad", "status": "invalid"}
+    path.write_text(json.dumps(base), encoding="utf-8")
+    with pytest.raises(TaskRecordCorruptError):
+        read_task_report(tmp_path, task_id)
+
+
 @pytest.fixture
 def http_server(tmp_path):
     registry = ProjectRegistry(tmp_path / "state" / "projects.sqlite3", [tmp_path])
