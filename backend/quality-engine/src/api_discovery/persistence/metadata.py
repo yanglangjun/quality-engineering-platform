@@ -9,6 +9,7 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
+    PrimaryKeyConstraint,
     String,
     Table,
     Text,
@@ -79,7 +80,7 @@ Index("ix_test_scenarios_project_status_updated", test_scenarios.c.project_id, t
 test_cases = Table(
     "test_cases",
     metadata,
-    Column("project_id", String(36), nullable=False),
+    Column("project_id", String(36), primary_key=True),
     Column("case_id", String(128), primary_key=True),
     Column("scenario_id", String(128), nullable=False),
     Column("name", String(240), nullable=False),
