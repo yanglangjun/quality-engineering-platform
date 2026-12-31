@@ -40,11 +40,14 @@ def test_project_scoped_independent_verification_history_and_human_decision(tmp_
             "repository_url": "https://github.com/example/demo", "branch": "main",
             "target_commit_sha": "b" * 40, "acceptance_prompt": prompt,
             "prompt_sha256": sha256(prompt.encode()).hexdigest()}
+    event = {"schema_version": 1, "event_id": "c" * 32, "task_id": task_id,
+             "status": "completed", "occurred_at": created_at,
+             "details": {"execution_status": "completed", "test_verdict": "PASS_WITH_WARNINGS"}}
     report = {"task_id": task_id, "execution_status": "completed",
               "verdict": "PASS_WITH_WARNINGS", "summary": "Reviewed.",
               "findings": [], "evidence": [], "agent": {"model": "test-model"}}
     records.sync_task(task, [], None, project_id=project["id"])
-    records.sync_task(task, [], report, project_id=project["id"])
+    records.sync_task(task, [event], report, project_id=project["id"])
     server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(registry))
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
