@@ -20,7 +20,8 @@ from .findings import FindingService
 from .repair_tasks import RepairTaskService
 from .repair_operations import RepairOperationsService, RepairOperationsSummary, RepairTaskOperationalEntry
 from .quality_feedback import QualityFeedbackService, QualityFeedbackTimeline, RevisionQualityFeedback
-from .ci_status import CIQualityGateStatus, QualityGateStatusService\nfrom .independent import IndependentVerificationRecord, JsonIndependentVerificationRepository
+from .ci_status import CIQualityGateStatus, QualityGateStatusService
+from .independent import IndependentVerificationRecord, JsonIndependentVerificationRepository
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "FindingEvent", "FindingRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
@@ -36,4 +37,5 @@ __all__ = [
     "CIQualityGateStatus", "QualityGateStatusService",
     "ExecutionTask", "ExecutionTaskConflict", "ExecutionTaskError", "ExecutionTaskNotFound",
     "JsonExecutionTaskRepository", "DurableExecutionServiceError", "DurableRegressionExecutionService",
+    "IndependentVerificationRecord", "JsonIndependentVerificationRepository",
 ]
