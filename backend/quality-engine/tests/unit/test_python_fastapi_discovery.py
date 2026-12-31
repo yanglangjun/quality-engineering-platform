@@ -201,37 +201,37 @@ def test_python_qualified_imports_annotated_defaults_and_helper_metadata(tmp_pat
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "base_models.py").write_text(
-        "from pydantic import BaseModel\\n"
-        "class SharedBase(BaseModel):\\n"
-        "    shared_id: int\\n",
+        "from pydantic import BaseModel\n"
+        "class SharedBase(BaseModel):\n"
+        "    shared_id: int\n",
         encoding="utf-8",
     )
     models = project_path / "models.py"
     models.write_text(
         models.read_text(encoding="utf-8")
-        + "\\nimport pkg.base_models\\n"
-        + "import pydantic\\n"
-        + "import pydantic.main\\n"
-        + "import pydantic as pyd\\n"
-        + "class PackageChild(pkg.base_models.SharedBase):\\n"
-        + "    factory_values: list[str] = Field(default_factory=list)\\n"
-        + "class QualifiedChild(pydantic.BaseModel):\\n"
-        + "    value: str\\n"
-        + "class MainQualifiedChild(pydantic.main.BaseModel):\\n"
-        + "    value: str\\n"
-        + "class AliasedChild(pyd.BaseModel):\\n"
-        + "    value: str\\n",
+        + "\nimport pkg.base_models\n"
+        + "import pydantic\n"
+        + "import pydantic.main\n"
+        + "import pydantic as pyd\n"
+        + "class PackageChild(pkg.base_models.SharedBase):\n"
+        + "    factory_values: list[str] = Field(default_factory=list)\n"
+        + "class QualifiedChild(pydantic.BaseModel):\n"
+        + "    value: str\n"
+        + "class MainQualifiedChild(pydantic.main.BaseModel):\n"
+        + "    value: str\n"
+        + "class AliasedChild(pyd.BaseModel):\n"
+        + "    value: str\n",
         encoding="utf-8",
     )
     main = project_path / "main.py"
     main.write_text(
         main.read_text(encoding="utf-8")
-        + "\\nfrom typing import Annotated\\n"
-        + "from fastapi import Path, Query, Security\\n"
-        + "@app.get('/annotated-defaults')\\n"
+        + "\nfrom typing import Annotated\n"
+        + "from fastapi import Path, Query, Security\n"
+        + "@app.get('/annotated-defaults')\n"
         + "def annotated_defaults(q: Annotated[str, Query(default='abc')], "
-        + "required_path: str = Path(), token: str = Security(...)):\\n"
-        + "    return {'q': q}\\n",
+        + "required_path: str = Path(), token: str = Security(...)):\n"
+        + "    return {'q': q}\n",
         encoding="utf-8",
     )
     git(project_path, "add", ".")
@@ -268,9 +268,9 @@ def test_python_file_exclusion_is_relative_to_project_root(tmp_path):
 
     root = tmp_path / "build"
     (root / "src").mkdir(parents=True)
-    (root / "src" / "routes.py").write_text("def visible(): pass\\n", encoding="utf-8")
+    (root / "src" / "routes.py").write_text("def visible(): pass\n", encoding="utf-8")
     (root / "venv" / "lib").mkdir(parents=True)
-    (root / "venv" / "lib" / "hidden.py").write_text("def hidden(): pass\\n", encoding="utf-8")
+    (root / "venv" / "lib" / "hidden.py").write_text("def hidden(): pass\n", encoding="utf-8")
 
     files = {item.relative_to(root).as_posix() for item in _python_files(root)}
     assert "src/routes.py" in files
