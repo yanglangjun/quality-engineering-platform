@@ -742,6 +742,12 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     repository_url = parse_qs(urlparse(self.path).query).get("url", [""])[0]
                     self.send_json(200, registry.remote_branches(repository_url))
                     return
+                if path == "/api/git/inspect":
+                    query = parse_qs(parsed_path.query)
+                    repository_url = query.get("url", [""])[0]
+                    branch = query.get("branch", [""])[0] or None
+                    self.send_json(200, registry.inspect_remote(repository_url, branch))
+                    return
                 branch_match = re.fullmatch(r"/api/projects/([^/]+)/branches", path)
                 if branch_match:
                     self.send_json(200, registry.branches(branch_match.group(1)))
@@ -754,7 +760,13 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     elif action == "connection":
                         self.send_json(200, registry.connection(project_id))
                     elif action == "revisions":
-                        self.send_json(200, {"revisions": registry.revisions(project_id)})
+                        query = parse_qs(parsed_path.query)
+                        try:
+                            limit = int(query.get("limit", ["50"])[0])
+                        except ValueError:
+                            raise ProjectError("limit must be an integer")
+                        refresh = query.get("refresh", ["0"])[0] == "1"
+                        self.send_json(200, {"revisions": registry.revisions(project_id, limit=limit, refresh=refresh)})
                     else:
                         item = registry.get(project_id)
                         item["connection"] = registry.connection(project_id)
@@ -951,6 +963,19 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 self.error(400, "invalid_project", str(exc))
             except Exception:
                 self.error(500, "internal_error", "The server could not complete the request")
+
+        def do_DELETE(self):
+            match = re.fullmatch(r"/api/projects/([0-9a-f-]{36})", urlparse(self.path).path)
+            if not match:
+                self.error(404, "not_found", "Resource was not found")
+                return
+            try:
+                item = registry.delete(match.group(1))
+                self.send_json(200, {"deleted_project": item, "working_copy_preserved": True})
+            except ProjectNotFoundError as exc:
+                self.error(404, "not_found", str(exc))
+            except Exception:
+                self.error(500, "internal_error", "The project could not be unregistered")
 
         def send_static(self):
             target = (STATIC / "index.html").resolve()
