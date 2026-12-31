@@ -146,7 +146,7 @@ The command writes the versioned JSON payload to stdout and returns exit code 0 
 
 ## Repository collaboration and acceptance
 
-The single-branch collaboration handoff is defined in [WORKFLOW.md](WORKFLOW.md). The current round's exact target SHA, acceptance items, commands and expected results are maintained in [ACCEPTANCE.md](ACCEPTANCE.md). Independent Claude Code reports and the reusable report template are stored in [reports/](reports/README.md). ChatGPT pushes the contract first; Claude pulls, verifies and pushes the report afterward. Pushes are serialized on `main`, and CI evidence must be checked against the exact commit SHA under review.
+The single-branch collaboration handoff is defined in [WORKFLOW.md](WORKFLOW.md). [ACCEPTANCE.md](ACCEPTANCE.md) is a historical contract for the WP-10/WP-11 PostgreSQL Project Registry cutover and must not be reused as the current round contract. Current acceptance tasks are issued against each exact target SHA through the qe-monitor collaboration handoff. Independent Claude Code reports and the reusable report template are stored in [reports/](reports/README.md). Claude performs read-only verification and returns its report through the collaboration workflow; it does not modify, commit or push repository files. Pushes to `main` are serialized, and CI evidence must be checked against the exact commit SHA under review.
 
 ## Development and verification
 

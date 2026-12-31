@@ -7,6 +7,8 @@
 **Current implementation baseline:** `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main` (Stage 1B changes are Markdown-only; consult current `main` for the latest document commit). Original Stage 1 and its follow-up documentation revisions passed exact-SHA independent acceptance.
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
+>
+> **Persistence decision update (2027-01-01):** The older stage and migration snapshots below are historical context, not active instructions. The repository owner adopted [ADR-004](docs/architecture/ADR-004-no-historical-data-migration.md): the redesigned system starts from an empty PostgreSQL business database; historical SQLite/JSON/JSONL records are not imported. [Persistence Architecture](docs/architecture/PERSISTENCE_ARCHITECTURE.md) and the integrated implementation roadmap are authoritative. Preserve validated business rules, but do not migrate historical records or clean existing databases/workspaces.
 
 ## 1. Product intent and boundaries
 
@@ -242,9 +244,9 @@ Acceptance of this architecture direction does not mean the feature is implement
 - The current frontend is `backend/quality-engine/src/api_discovery/web/server.py` plus `web/static/index.html`. There is no standalone React/Node frontend project.
 - P3 AI analysis is implemented and has a connected browser workflow; P4 test asset management is implemented in the backend but only partially exposed in the browser.
 - P5 execution/result foundations and P6 governance/repair service layers exist. Their existence must not be described as complete Web productization. Execution launch is disabled in the current UI and its server route returns `503 execution_unavailable`; P6 governance/repair workflows have no complete browser surface.
-- Platform persistence is currently SQLite for the project registry plus JSON repositories for multiple domain records and filesystem artifact/workspace data. PostgreSQL is not yet the platform store.
+- Historical snapshot only (observed before the PostgreSQL Project Registry cutover): persistence was SQLite for the Project Registry plus JSON repositories and filesystem artifacts. This is not the current platform status; PostgreSQL is now used for the Project Registry, and the redesigned persistence target is defined by ADR-004 and PERSISTENCE_ARCHITECTURE.
 - The code-defined default data root is `.workspace/platform/`. No local `.workspace` runtime contents were inspected in this review.
-- The current four-stage engineering sequence is: documentation calibration → PostgreSQL migration → complete existing HTML/JS frontend → separate React + TypeScript + Vite frontend. Stages are strictly serial and require independent exact-SHA acceptance.
+- The former four-stage sequence is historical and superseded. The active implementation sequence is the integrated architecture roadmap; PostgreSQL foundation and Project Registry persistence are established, while the broader persistence model is rebuilt from an empty business database without importing legacy records.
 - Canonical current-state references: [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
 
 Historical status notes elsewhere in this file are preserved as historical snapshots. When a historical SHA or CI result differs from the reviewed baseline, the exact SHA controls the scope of that evidence.
@@ -254,9 +256,9 @@ Historical status notes elsewhere in this file are preserved as historical snaps
 
 - Original Stage 1 documentation calibration: **closed / PASS** at f5afe51463f1348b1f18831a702d6739c7bd9678. Exact-SHA CI Run 52689928662 succeeded; independent follow-up verification passed.
 - Active work: **Stage 1B — Product architecture and data architecture deepening**, Markdown-only.
-- Stage 1B clarifies the Autonomous Quality Engineering System positioning, three core systems, eight logical layers, current capability evidence, PostgreSQL target boundaries and eight-stage evolution.
-- Stage 1B does not implement PostgreSQL, Agent Runtime, Quality Experience capture, Knowledge Repository, Quality Intelligence, SaaS tenancy or React.
-- PostgreSQL remains Stage 2 and must not start until Stage 1B passes exact-SHA independent acceptance.
+- Historical Stage 1B documentation clarified the Autonomous Quality Engineering System positioning, three core systems, eight logical layers, capability evidence, PostgreSQL target boundaries and eight-stage evolution.
+- The statement that Stage 1B did not implement PostgreSQL was accurate only at that historical checkpoint; PostgreSQL foundation and the Project Registry application cutover have since been implemented.
+- The former Stage 2 PostgreSQL migration gate is superseded. Follow the current integrated roadmap and ADR-004; do not treat historical stage labels as active authorization.
 - Canonical target architecture: docs/architecture/AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md.
 - Canonical current/target data design: docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md.
 

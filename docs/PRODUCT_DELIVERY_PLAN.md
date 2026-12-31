@@ -2,11 +2,11 @@
 
 ## Purpose and relationship to engineering stages
 
-This document describes the user-facing product workflow and the frontend gaps to close. It does not override the serial engineering upgrade sequence in [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md).
+This document describes the user-facing product workflow and the frontend gaps to close. It does not override the integrated engineering sequence in [Integrated Architecture Implementation Roadmap](architecture/IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md). Historical Stage 1B/Stage 2/Stage 3/Stage 4 sequencing below has been superseded.
 
-The repository currently has one server-rendered/static HTML + JavaScript Web application under `backend/quality-engine/src/api_discovery/web/`. There is no standalone frontend application, React project, Node package manifest, frontend build pipeline, or frontend test project. Backend service/domain capabilities are materially broader than the current browser workflow.
+The original baseline for this plan had one server-rendered/static HTML + JavaScript Web application under `backend/quality-engine/src/api_discovery/web/` and no standalone frontend. A root-level React + TypeScript + Vite scaffold has since been established; consult the current frontend architecture and repository state rather than treating this baseline description as current. Backend service/domain capabilities are materially broader than the current browser workflow.
 
-The engineering sequence is strictly gated: original Stage 1 documentation calibration is closed; Stage 1B is deepening product/data architecture using Markdown only; Stage 2 PostgreSQL migration remains blocked until Stage 1B independent acceptance; Stage 3 completes browser workflows in the existing HTML/JavaScript application; Stage 4 creates a root-level React + TypeScript + Vite frontend only after Stage 3 acceptance.
+The former serial sequence (Stage 1B documentation calibration → Stage 2 PostgreSQL migration → Stage 3 legacy HTML completion → Stage 4 React frontend) is a historical plan and is no longer active. The PostgreSQL foundation and independent React scaffold are established. Persistence is being rebuilt against an empty PostgreSQL business database under ADR-004; product delivery follows the integrated roadmap.
 
 This plan's V1–V8 labels are product workflow groupings, not authorization to bypass those engineering gates.
 

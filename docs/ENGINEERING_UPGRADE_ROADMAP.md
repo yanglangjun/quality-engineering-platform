@@ -1,11 +1,11 @@
 # Engineering Upgrade Roadmap
 
-> This roadmap has been superseded by the integrated architecture modernization approved on 2026-12-31.
+> This roadmap is a historical transition document. Its former PostgreSQL historical-data migration wording is superseded by [ADR-004: No Historical Business-Data Migration](architecture/ADR-004-no-historical-data-migration.md) and [Persistence Architecture](architecture/PERSISTENCE_ARCHITECTURE.md). The integrated architecture roadmap is authoritative. No historical SQLite, JSON or JSONL business records are to be imported.
 
 The former strictly serial Stage 2 PostgreSQL migration → Stage 3 legacy HTML completion → Stage 4 frontend migration plan is no longer the active delivery sequence.
 
 The adopted plan coordinates:
-- PostgreSQL as the independent authoritative platform business database, including migration from the SQLite Project Registry and JSON/JSONL business repositories;
+- PostgreSQL as the independent authoritative platform business database, with a clean schema foundation and no historical SQLite, JSON or JSONL business-data import under [ADR-004](architecture/ADR-004-no-historical-data-migration.md);
 - an independent React + TypeScript + Vite frontend under this repository's `frontend/` directory;
 - Commit-Driven System Testing and Feature-oriented Acceptance Testing;
 - evidence-backed findings and diagnostics;

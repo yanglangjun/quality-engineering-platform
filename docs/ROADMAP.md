@@ -1,5 +1,7 @@
 # Product Capability Roadmap
 
+> **Historical capability/roadmap snapshot.** The PostgreSQL and frontend stage statements below reflect an earlier baseline and are superseded by the integrated implementation roadmap, [ADR-004](architecture/ADR-004-no-historical-data-migration.md), and [Persistence Architecture](architecture/PERSISTENCE_ARCHITECTURE.md). Do not use this file to plan historical-data migration or infer current implementation status.
+
 ## Purpose and status vocabulary
 
 This document tracks the platform's **functional capability roadmap** (P0–P6). It is distinct from the four-stage engineering upgrade plan in [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md).
@@ -70,8 +72,8 @@ P6 service/model implementation does not imply that corresponding Web API routes
 
 - **CI/observability integrations:** provider-neutral contracts and CLI consumption exist in part; broader integrations and operational settings remain future product work.
 - **Defect-to-regression learning loop:** an adopted architecture and engineering practice, not a completed defect-management subsystem. See [Defect-to-Regression Architecture](development/DEFECT_TO_REGRESSION_ARCHITECTURE.md).
-- **PostgreSQL:** planned engineering migration, not current platform persistence.
-- **React frontend:** planned fourth engineering stage; do not start before the preceding stages pass their independent acceptance gates.
+- **PostgreSQL:** foundation and Project Registry persistence have since been established; the remaining persistence model is rebuilt from an empty business database. Historical SQLite/JSON/JSONL records are not imported.
+- **React frontend:** a root-level React + TypeScript + Vite scaffold has since been established. Follow the integrated implementation roadmap for current delivery status.
 
 ## Long-term autonomous growth roadmap
 
@@ -84,4 +86,4 @@ These are long-term plans, not current implementations. A run is not automatical
 
 ## Current engineering sequence
 
-Original Stage 1 documentation calibration is closed / independently accepted at f5afe51463f1348b1f18831a702d6739c7bd9678. Active Stage 1B is Markdown-only product, domain and data architecture deepening. The eight stages and exact exit gates are maintained in [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md). A later stage must not begin until the prior stage has passed independent acceptance for its exact commit.
+This was the former stage sequence and is retained as historical context only. The active sequence and exact exit gates are maintained in [Integrated Architecture Implementation Roadmap](architecture/IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md).

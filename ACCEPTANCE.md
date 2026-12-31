@@ -1,4 +1,6 @@
-# Acceptance Contract
+# Historical Acceptance Contract — WP-10/WP-11 PostgreSQL Project Registry Cutover
+
+> **Historical record only — superseded for current and future work.** This contract is bound exclusively to target SHA `bbbe2820f6f40fce93c6166a293a2771863f1098`. It does not govern the persistence rebuild or any later commit. Its importer review criteria and former follow-up import/reconciliation plan must not be treated as authorization to import historical data. [ADR-004](docs/architecture/ADR-004-no-historical-data-migration.md) and [Persistence Architecture](docs/architecture/PERSISTENCE_ARCHITECTURE.md) are authoritative for the adopted no-historical-data-migration decision.
 
 > Contract owner: ChatGPT (repository maintainer)
 > Acceptance executor: Claude Code (DeepSeek API)
@@ -137,4 +139,4 @@ Return exactly one of PASS, PASS_WITH_WARNINGS, FAIL or BLOCKED, with:
 - any persistence, migration, data-loss, concurrency or security findings;
 - explicit confirmation that no real SQLite source, JSON/JSONL data, artifact data or stable environment was modified.
 
-After acceptance, the next step is a controlled backup and read-only inventory of the actual legacy SQLite/JSON source data, followed by an isolated Project Registry import/reconciliation. JSON/JSONL domain migrations proceed only after that checkpoint.
+This was the next-step proposal for the historical WP-10/WP-11 round only and is superseded. No backup-and-import, Project Registry reconciliation, JSON/JSONL migration or historical data adoption is authorized by this document. Do not execute the former proposal. Any future exception requires a separate explicit decision by the repository owner.

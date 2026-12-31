@@ -5,6 +5,8 @@
 > Exact-SHA GitHub Actions workflow: [Quality Engine Tests #52689928662](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52689928662) — completed successfully, including real Docker executor integration and the complete pytest suite.
 >
 > Original Stage 1 documentation calibration and follow-up documentation revisions are independently accepted (PASS) at this exact repository baseline.
+>
+> **Historical implementation snapshot:** this document records implementation and storage inventory at the stated 2026-12-30 baseline. It is not the current persistence specification. Its SQLite/JSON storage inventory and former migration targets are retained for historical code understanding only. [ADR-004](architecture/ADR-004-no-historical-data-migration.md) supersedes all historical-data migration expectations; [Persistence Architecture](architecture/PERSISTENCE_ARCHITECTURE.md) defines the current target.
 
 ## 1. Status semantics
 
@@ -45,7 +47,7 @@ These dimensions are independent. A capability may be implemented but not expose
 | P6 repair feedback/operations analytics | Implemented in service/domain layer | No complete Web workflow | Read-only analysis capabilities |
 | P6 CI quality-gate status CLI | Implemented | CLI, not Web UI | Read-only persisted status consumer |
 | Defect-to-regression learning loop | Specified / adopted engineering direction | Not implemented as a formal product subsystem | Architecture document is not feature evidence |
-| PostgreSQL platform persistence | Planned | Not applicable | Current storage is SQLite + JSON + files |
+| PostgreSQL platform persistence | Implemented for Project Registry; broader persistence rebuild in progress | Backend PostgreSQL foundation | Historical baseline status only; no historical data import under ADR-004 |
 | React + TypeScript + Vite frontend | Planned | Not present | No independent frontend package/build/test setup |
 
 ## 3. Current frontend and backend mapping
@@ -102,7 +104,7 @@ The current default platform data root is `.workspace/platform/` (subject to env
 
 The Web server also configures a verification coordination root via `QE_VERIFICATION_ROOT`, defaulting to `.workspace/platform/verification/`. This is a runtime/locking root, distinct from the JSON business-record repository `verification-records/`.
 
-| Data | Current implementation/default location | Migration direction |
+| Data | Historical implementation/default location at this baseline | Former target (superseded; no historical data import) |
 |---|---|---|
 | Project registry | SQLite: `projects.sqlite3` | PostgreSQL relational tables |
 | Quality snapshots and diffs | JSON repositories under `quality-assets/` | Relational identity/index + JSONB payload |
@@ -125,7 +127,7 @@ The Web server also configures a verification coordination root via `QE_VERIFICA
 - Secrets and environment configuration remain in secure configuration/secret management, not JSON business records or database payloads.
 - JSON business records are not the same as JSON configuration files. Do not migrate every JSON file indiscriminately.
 
-See [Storage Migration Baseline](STORAGE_MIGRATION_BASELINE.md) for migration risks and target boundaries.
+See [Persistence Architecture](architecture/PERSISTENCE_ARCHITECTURE.md) and [ADR-004](architecture/ADR-004-no-historical-data-migration.md) for current storage boundaries and the no-historical-data-import decision. The inventory above is not an instruction to migrate those records.
 
 ## 6. Evidence and limitations
 
@@ -137,6 +139,6 @@ See [Storage Migration Baseline](STORAGE_MIGRATION_BASELINE.md) for migration ri
 
 ## 7. Active engineering sequence
 
-Original Stage 1 is closed at f5afe51463f1348b1f18831a702d6739c7bd9678. Active work is Stage 1B: product/domain/data architecture calibration, Markdown only. Stage 2 PostgreSQL migration must not begin until Stage 1B passes exact-SHA independent acceptance.
+This section records the former engineering sequence and is retained as historical evidence only. The Stage 1B/Stage 2 gate is superseded by the integrated implementation roadmap and ADR-004. The PostgreSQL foundation and Project Registry application cutover are established; the remaining persistence work rebuilds the required domain model from an empty database without importing historical business records.
 
-The complete Stage 1B–Stage 8 sequence is maintained in [Engineering Upgrade Roadmap](ENGINEERING_UPGRADE_ROADMAP.md).
+See [Integrated Architecture Implementation Roadmap](architecture/IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md), [Persistence Architecture](architecture/PERSISTENCE_ARCHITECTURE.md), and [ADR-004](architecture/ADR-004-no-historical-data-migration.md).

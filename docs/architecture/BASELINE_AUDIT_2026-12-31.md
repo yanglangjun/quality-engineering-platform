@@ -1,5 +1,7 @@
 # QEP Modernization Baseline Audit — 2026-12-31
 
+> **Historical audit snapshot, not current architecture authority.** This audit records repository/code facts and recommendations as observed at the stated baseline. Its original recommendation to migrate historical SQLite and JSON/JSONL business records was superseded by the repository owner's later decision in [ADR-004](ADR-004-no-historical-data-migration.md). Preserve this file as historical evidence; do not execute its former migration recommendations. The current persistence contract is [Persistence Architecture](PERSISTENCE_ARCHITECTURE.md).
+
 > Audited repository: `yanglangjun/quality-engineering-platform`
 > Audited code baseline: `461a2863474d47c9ba4788a8e1ad90f6279210b3`
 > Audit type: read-only GitHub source/document inspection
@@ -58,7 +60,7 @@ Representative implementations:
 - `verification/repository.py`
 - `verification/durable_execution.py`
 
-Some repositories use atomic temporary-file replacement and single-host file locking. These guarantees must be explicitly translated to PostgreSQL transactions, uniqueness constraints, optimistic concurrency and append-only event records; they must not be lost during migration.
+Some repositories use atomic temporary-file replacement and single-host file locking. These validated guarantees must be preserved or deliberately strengthened in the redesigned domain model through PostgreSQL transactions, uniqueness constraints, optimistic concurrency and append-only event records. This is a behavior-preservation requirement, not a historical-data migration requirement.
 
 ### Filesystem and external state
 
@@ -95,7 +97,7 @@ Binding constraints:
 
 - Adopt the integrated roadmap and task breakdown.
 - Adopt React frontend under `frontend/`; freeze legacy HTML UI as reference until accepted migration.
-- Adopt PostgreSQL as the authoritative platform business database; migrate both SQLite and JSON/JSONL business records, not just the Project Registry.
+- Adopt PostgreSQL as the authoritative platform business database. Under the later ADR-004 decision, initialize the redesigned system from an empty database; do not import historical SQLite, JSON or JSONL business records.
 - Adopt SQLAlchemy 2.x Core + Alembic + psycopg 3 through [ADR-003](ADR-003-postgresql-persistence-tooling.md).
 - Keep large artifact bytes and external workspaces outside PostgreSQL.
 - Continue with WP-10/WP-12 after this baseline; no runtime code or database has been modified in this audit.

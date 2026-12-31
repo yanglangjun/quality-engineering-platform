@@ -25,9 +25,11 @@ The Controller adapter reads source and extracts routes from `@RestController` /
 
 ## Persistence boundary
 
-The Project Registry now reads and writes PostgreSQL through SQLAlchemy Core; `QE_DATABASE_URL` is required and the backend refuses to start when PostgreSQL is unavailable or the `projects` migration has not been applied. Schema changes remain explicit Alembic operations; application startup never migrates automatically. The legacy SQLite database is not opened by the application. Use `python -m api_discovery.persistence.project_registry_import --source /absolute/path/to/projects.sqlite3` to import a legacy Project Registry snapshot; the importer opens SQLite read-only, preserves IDs, is idempotent, and rejects conflicting rows. Do not run it against production or stable data until a verified backup and isolated reconciliation plan are approved.
+The Project Registry now reads and writes PostgreSQL through SQLAlchemy Core; `QE_DATABASE_URL` is required and the backend refuses to start when PostgreSQL is unavailable or the `projects` migration has not been applied. Schema changes remain explicit Alembic operations; application startup never migrates automatically. The legacy SQLite database is not opened by the application.
 
-Other business-domain repositories still use versioned JSON/JSONL files and are migrated in subsequent WP-11 groups. Large execution artifacts remain file-based and are represented in PostgreSQL by metadata, checksum and storage reference.
+The legacy `project_registry_import` module is retained only as historical/diagnostic compatibility code for isolated fixtures and source inspection. It is **not** part of the adopted product workflow or deployment procedure. Do not execute it against any real workspace, local, development, production or stable database. ADR-004 explicitly prohibits importing historical SQLite, JSON or JSONL business records into the redesigned system; any exception requires a separate, explicit decision by the repository owner.
+
+Other business-domain JSON/JSONL repositories are legacy implementation/reference material. Required capabilities and validated invariants are being re-established in the new PostgreSQL domain model; historical records are not imported. Large execution artifacts remain file-based, with PostgreSQL storing metadata, checksums and storage references.
 
 ## Adapter boundaries
 
