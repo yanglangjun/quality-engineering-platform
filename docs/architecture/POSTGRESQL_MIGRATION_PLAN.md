@@ -75,3 +75,65 @@ The presence of the importer does not imply that historical data has been import
 - Moving artifact bytes, source repositories, credentials or Docker state into PostgreSQL.
 - Big-bang microservice decomposition.
 - Destructive cleanup of existing local or stable databases/workspaces.
+
+
+## 7. Approved P1 implementation decisions
+
+The repository owner confirmed the P1 decisions recorded in [ADR-005](ADR-005-p1-persistence-implementation-decisions.md):
+
+1. **SQLAlchemy Core:** continue with SQLAlchemy 2.x Core, Alembic and psycopg 3; do not introduce ORM in P1.
+2. **PostgreSQL task queue:** PostgreSQL owns durable enqueue, task state, attempts, events, worker claims and leases. Do not add Redis/RabbitMQ in P1.
+3. **Complete first vertical slice:** implement `TestScenario → TestCase → RegressionPlan → ExecutionTask → Worker Claim`.
+
+These decisions refine the older stage labels above: P1 is not infrastructure-only. It must prove the foundation through the complete backend persistence slice.
+
+## 8. P1 implementation scope and gates
+
+### P1-A — Persistence foundation
+
+- Retain SQLAlchemy Core/Alembic/psycopg 3 and establish explicit connection/session lifecycle.
+- Define repository interfaces/implementations and an explicit Unit of Work or equivalent transaction boundary.
+- Provide isolated PostgreSQL integration fixtures and empty-database migration tests.
+- Keep application startup from silently applying migrations or accessing legacy stores.
+- Verify failure/rollback behavior and safe configuration handling.
+
+### P1-B — Test assets and regression plans
+
+- Implement project-scoped `TestScenario` and `TestCase` relational records and their ownership/validation rules.
+- Implement `RegressionPlan` and ordered plan items with foreign keys, uniqueness and stable ordering.
+- Use JSONB only for bounded, versioned scenario/case definitions where nested structure is genuinely required; identity, ownership, status and relationships remain relational.
+- Add API contracts and PostgreSQL integration tests for CRUD, project isolation, referential integrity and ordering.
+
+### P1-C — Durable execution task queue and worker claim
+
+- Implement `ExecutionTask`, `ExecutionAttempt` and append-only `ExecutionTaskEvent` records.
+- Bind a task to an immutable plan/revision/configuration snapshot.
+- Make task creation, idempotency reservation, initial event and snapshot persistence one atomic transaction.
+- Claim work using `FOR UPDATE SKIP LOCKED` in a short transaction.
+- Persist worker identity, lease expiry and monotonically increasing lease epoch/fencing token.
+- Define heartbeat, expiry, reclaim, retry limits and terminal states.
+- Reject task/attempt writes from stale lease epochs.
+- Never hold a database transaction or row lock while running an external process.
+
+### P1-D — Vertical-slice verification
+
+Acceptance must include:
+- clean Alembic initialization against an empty PostgreSQL database;
+- transaction rollback when any required task/event/idempotency write fails;
+- idempotent duplicate task submission;
+- concurrent claims by multiple workers without duplicate active ownership;
+- lease heartbeat, expiry and safe reclaim;
+- stale-worker fencing;
+- restart/recovery behavior for abandoned claims;
+- deterministic API contract tests and CI PostgreSQL integration tests.
+
+The Worker Claim endpoint/protocol may be tested with lightweight test workers; P1 does not require arbitrary test workload execution, Docker runtime integration, artifact ingestion, findings/repair workflows, frontend UI or a qe-monitor contract change.
+
+## 9. Explicit exclusions and safety
+
+- No historical SQLite/JSON/JSONL business data import, no dual-write and no automatic legacy-file migration.
+- Do not delete or modify legacy data/importer code as part of P1 unless a separate replacement and retirement change is accepted.
+- Do not reset, drop, truncate or clean existing local/stable databases, containers or workspaces.
+- Do not introduce Redis/RabbitMQ merely to implement the P1 task queue.
+- Keep actual process/container state outside PostgreSQL; persist QEP task intent and observed lifecycle facts only.
+- Keep large artifact bytes in filesystem/object storage; PostgreSQL stores artifact metadata and references.
