@@ -13,6 +13,8 @@ import re
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from api_discovery.ai_analysis import AnalysisError, AnalysisNotFoundError, RiskAnalysisService
+from api_discovery.persistence import check_database, create_database_engine
+from sqlalchemy import inspect
 from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
 )
@@ -1018,44 +1020,58 @@ def main():
     roots = tuple(Path(p).expanduser() for p in os.environ.get("QE_ALLOWED_PROJECT_ROOTS", "").split(os.pathsep) if p.strip())
     if not roots:
         raise SystemExit("Set QE_ALLOWED_PROJECT_ROOTS to trusted absolute project directories.")
-    database = os.environ.get("QE_PROJECT_DATABASE", ".workspace/platform/projects.sqlite3")
-    registry = ProjectRegistry(database, roots)
-    builtin_path = os.environ.get("QE_BUILTIN_PROJECT_PATH")
-    if not builtin_path:
-        candidate = roots[0] / "ruoyi"
-        if candidate.is_dir():
-            builtin_path = str(candidate)
-        else:
-            known = next((item for item in registry.list()
-                          if item["name"].casefold() in {"ruoyi-vue", "ruoyi"}
-                          or Path(item["path"]).name.casefold() == "ruoyi"), None)
-            if known:
-                builtin_path = known["path"]
-    if builtin_path:
-        resolved_builtin = Path(builtin_path).expanduser().resolve()
-        if resolved_builtin.exists():
-            try:
-                registry.ensure_builtin(
-                    name=os.environ.get("QE_BUILTIN_PROJECT_NAME", resolved_builtin.name),
-                    path=str(resolved_builtin),
-                    language=os.environ.get("QE_BUILTIN_PROJECT_LANGUAGE", "Java"),
-                    framework=os.environ.get("QE_BUILTIN_PROJECT_FRAMEWORK", "Spring Boot"),
-                    notes=os.environ.get("QE_BUILTIN_PROJECT_NOTES", "平台内置项目"),
-                )
-            except ProjectError as exc:
-                raise SystemExit("Unable to initialize built-in project: " + str(exc)) from exc
-    asset_root = os.environ.get("QE_QUALITY_ASSET_ROOT", str(Path(database).expanduser().parent / "quality-assets"))
-    quality_assets = QualityAssetService(registry, asset_root)
-    host = os.environ.get("QE_HOST", "127.0.0.1")
-    port = int(os.environ.get("QE_PORT", "8765"))
-    server = ThreadingHTTPServer((host, port), create_handler(registry, quality_assets))
-    print("Quality Engineering Workspace: http://{}:{}".format(host, port))
+
+    storage_root = Path(os.environ.get("QE_PLATFORM_DATA_ROOT", ".workspace/platform")).expanduser()
+    storage_root.mkdir(parents=True, exist_ok=True)
+    database = storage_root / "projects.sqlite3"  # retained as a filesystem-root compatibility attribute only
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        engine = create_database_engine()
+        check_database(engine)
+        if not inspect(engine).has_table("projects"):
+            raise SystemExit("QEP PostgreSQL schema is missing; run Alembic migrations before starting the backend.")
+    except Exception as exc:
+        raise SystemExit("QEP PostgreSQL is unavailable or not migrated: " + str(exc)) from exc
+
+    registry = ProjectRegistry(database, roots, engine=engine)
+    try:
+        builtin_path = os.environ.get("QE_BUILTIN_PROJECT_PATH")
+        if not builtin_path:
+            candidate = roots[0] / "ruoyi"
+            if candidate.is_dir():
+                builtin_path = str(candidate)
+            else:
+                known = next((item for item in registry.list()
+                              if item["name"].casefold() in {"ruoyi-vue", "ruoyi"}
+                              or Path(item["path"]).name.casefold() == "ruoyi"), None)
+                if known:
+                    builtin_path = known["path"]
+        if builtin_path:
+            resolved_builtin = Path(builtin_path).expanduser().resolve()
+            if resolved_builtin.exists():
+                try:
+                    registry.ensure_builtin(
+                        name=os.environ.get("QE_BUILTIN_PROJECT_NAME", resolved_builtin.name),
+                        path=str(resolved_builtin),
+                        language=os.environ.get("QE_BUILTIN_PROJECT_LANGUAGE", "Java"),
+                        framework=os.environ.get("QE_BUILTIN_PROJECT_FRAMEWORK", "Spring Boot"),
+                        notes=os.environ.get("QE_BUILTIN_PROJECT_NOTES", "平台内置项目"),
+                    )
+                except ProjectError as exc:
+                    raise SystemExit("Unable to initialize built-in project: " + str(exc)) from exc
+        asset_root = os.environ.get("QE_QUALITY_ASSET_ROOT", str(storage_root / "quality-assets"))
+        quality_assets = QualityAssetService(registry, asset_root)
+        host = os.environ.get("QE_HOST", "127.0.0.1")
+        port = int(os.environ.get("QE_PORT", "8765"))
+        server = ThreadingHTTPServer((host, port), create_handler(registry, quality_assets))
+        print("Quality Engineering Workspace: http://{}:{}".format(host, port))
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
     finally:
-        server.server_close()
+        engine.dispose()
 
 
 if __name__ == "__main__":
