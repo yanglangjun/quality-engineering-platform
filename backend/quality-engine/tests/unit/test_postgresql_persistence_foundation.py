@@ -54,3 +54,82 @@ def test_initial_metadata_contains_project_registry():
         "default_branch",
         "test_branch",
     }
+
+def test_p1_metadata_declares_complete_vertical_slice():
+    expected = {
+        "projects",
+        "test_scenarios",
+        "test_cases",
+        "regression_plans",
+        "regression_plan_items",
+        "execution_tasks",
+        "execution_task_attempts",
+        "execution_task_events",
+    }
+    assert set(metadata.tables) == expected
+
+
+def test_p1_metadata_enforces_project_scoped_relationships():
+    scenarios = metadata.tables["test_scenarios"]
+    cases = metadata.tables["test_cases"]
+    plans = metadata.tables["regression_plans"]
+    items = metadata.tables["regression_plan_items"]
+    tasks = metadata.tables["execution_tasks"]
+
+    assert {column.name for column in scenarios.primary_key.columns} == {
+        "project_id",
+        "scenario_id",
+    }
+    assert {column.name for column in cases.primary_key.columns} == {
+        "project_id",
+        "case_id",
+    }
+    assert {column.name for column in plans.primary_key.columns} == {
+        "project_id",
+        "plan_id",
+    }
+    assert {column.name for column in items.primary_key.columns} == {
+        "project_id",
+        "plan_id",
+        "position",
+    }
+    assert any(
+        {column.name for column in constraint.columns} == {"project_id", "scenario_id"}
+        and [element.target_fullname for element in constraint.elements]
+        == ["test_scenarios.project_id", "test_scenarios.scenario_id"]
+        for constraint in cases.foreign_key_constraints
+    )
+    assert any(
+        {column.name for column in constraint.columns} == {"project_id", "case_id"}
+        and [element.target_fullname for element in constraint.elements]
+        == ["test_cases.project_id", "test_cases.case_id"]
+        for constraint in items.foreign_key_constraints
+    )
+    assert any(
+        {column.name for column in constraint.columns} == {"project_id", "plan_id"}
+        and [element.target_fullname for element in constraint.elements]
+        == ["regression_plans.project_id", "regression_plans.plan_id"]
+        for constraint in tasks.foreign_key_constraints
+    )
+
+
+def test_p1_queue_metadata_has_idempotency_and_active_attempt_guards():
+    tasks = metadata.tables["execution_tasks"]
+    attempts = metadata.tables["execution_task_attempts"]
+    events = metadata.tables["execution_task_events"]
+
+    assert any(
+        {"project_id", "plan_id", "actor", "operation", "idempotency_key"}
+        == {column.name for column in constraint.columns}
+        for constraint in tasks.unique_constraints
+    )
+    assert any(
+        index.unique
+        and index.name == "uq_execution_task_attempts_active"
+        and index.dialect_options["postgresql"]["where"] is not None
+        for index in attempts.indexes
+    )
+    assert any(
+        {"task_id", "sequence_number"} == {column.name for column in constraint.columns}
+        for constraint in events.unique_constraints
+    )
