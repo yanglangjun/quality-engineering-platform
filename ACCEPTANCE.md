@@ -128,7 +128,7 @@ This increment does **not**:
 - retire the legacy HTML frontend;
 - implement the remaining quality-domain tables.
 
-The old SQLite database remains a migration source only. Until a backed-up copy is imported and reconciled in an isolated environment, a PostgreSQL deployment may have an empty Project Registry except for any explicitly configured built-in project. Do not infer that data has already been migrated.
+At the time of this historical WP-10/WP-11 round, the old SQLite database was described as a potential migration source and the PostgreSQL Project Registry could be empty. That description is superseded by ADR-004: the legacy SQLite database is reference material only and is not an approved import source. The redesigned system starts from an empty business database; do not import historical records.
 
 ## 8. Final result
 
