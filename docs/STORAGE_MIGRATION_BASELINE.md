@@ -1,51 +1,63 @@
-# Storage Migration Baseline
+# Storage Baseline — QEP Persistence Rebuild
 
-> Status: Adopted migration direction within the integrated architecture modernization.
-> Detailed plan: [PostgreSQL Migration Plan](architecture/POSTGRESQL_MIGRATION_PLAN.md)
-> Data model: [Quality Domain and Data Architecture](architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md)
+> Status: Supersedes the former historical-data migration baseline
+> Decision: [ADR-004](architecture/ADR-004-no-historical-data-migration.md)
+> Target design: [QEP Persistence Architecture](architecture/PERSISTENCE_ARCHITECTURE.md)
+> Tooling: [ADR-003](architecture/ADR-003-postgresql-persistence-tooling.md)
 
-## Verified current baseline
+## Adopted direction
 
-- Project Registry: SQLite via Python standard-library `sqlite3`; default `.workspace/platform/projects.sqlite3`.
-- Business repositories: project-scoped JSON records for quality snapshots/assets/diffs, AI analyses, TestScenario/TestCase, RegressionPlan, ExecutionTask, verification records and executor-resource ownership data.
-- Some workflow/audit records use append-only JSON/JSONL files.
-- Artifact metadata is stored in records; JUnit XML, logs, screenshots and other bytes remain in filesystem storage.
-- Source repositories/worktrees remain external. `.workspace/ruoyi` is an external system-under-test fixture.
-- RuoYi Compose MySQL and Redis belong to the system under test, not QEP platform persistence.
-- These are code-defined defaults; local `.workspace` runtime contents are not assumed to have been inspected.
+QEP is rebuilding its persistence architecture for the next-generation product. Historical business records are not migrated. The new system is initialized from an empty PostgreSQL database and establishes business data through its own APIs and workflows.
 
-## Adopted target
+This decision supersedes the former requirement to migrate the legacy SQLite Project Registry and JSON/JSONL business repositories. It does not authorize deleting, truncating or modifying any existing local or stable database, workspace, artifact directory or legacy repository.
 
-PostgreSQL becomes the authoritative QEP platform business database. Migrate the SQLite Project Registry and JSON/JSONL business records into relational tables with selective, bounded JSONB payloads.
+## Current implementation facts
 
-Keep source checkouts, Git credentials, secrets, external process/container state and large artifact bytes outside ordinary PostgreSQL payloads. Store artifact identity, ownership, size, hash and storage key in PostgreSQL.
+- The backend Project Registry has a PostgreSQL persistence implementation using SQLAlchemy Core, Alembic and psycopg 3.
+- A read-only SQLite Project Registry importer exists as legacy tooling. It is not part of the adopted new-system initialization path and must not be invoked automatically.
+- Other legacy business domains may still contain JSON/JSONL repository implementations. Their presence is historical implementation state, not an approved target architecture.
+- Large execution artifacts remain filesystem-backed; future object storage can be introduced behind an artifact-storage interface.
+- Source checkouts, credentials and actual process/container state remain outside the QEP business database.
+- The RuoYi MySQL/Redis services belong to the external system under test, not QEP platform persistence.
+
+These statements describe repository implementation, not the contents or condition of any user's local workspace or database.
+
+## Target storage boundaries
+
+| Data | New authoritative owner |
+|---|---|
+| Projects, commits, Features, acceptance criteria | PostgreSQL |
+| Test scenarios, tasks, attempts and execution lifecycle | PostgreSQL |
+| Observations, evaluations, findings and human decisions | PostgreSQL |
+| Formal audit/workflow event history | PostgreSQL |
+| Artifact metadata, integrity hashes and storage keys | PostgreSQL |
+| JUnit XML, logs, reports, screenshots and other large bytes | Filesystem initially; object storage adapter later |
+| Source repositories and worktrees | External workspace |
+| Git credentials and provider secrets | Secure environment/credential facilities |
+| Actual process/container/Worker state | External executor/Worker, reconciled by QEP |
+| qe-monitor transport | Explicit integration contract; not a second QEP business database |
+
+PostgreSQL is the sole system of record for formal QEP business records. JSON/JSONL may be used for transport, bounded payloads, configuration and export/import formats, but not as a parallel authoritative repository for the same aggregate.
 
 ## Required invariants
 
-1. Relational columns/constraints own identity, scope, lifecycle, relationships, concurrency, idempotency and queryable state.
-2. JSONB is for bounded, versioned nested payloads; do not replace domain modeling with a generic document store.
-3. Task state, attempt allocation, immutable snapshot reference and idempotency binding commit atomically.
-4. Append-only audit/workflow events are transactionally consistent with authoritative state changes.
-5. ExecutionTask and VerificationRun remain separate state machines.
-6. External process/container ownership must be reconciled against the real executor; PostgreSQL cannot prove an external resource is absent.
-7. Artifact bytes, source checkouts, credentials and secrets remain outside ordinary relational payloads.
-8. Migration is deterministic, restartable, reconciled, backed up and restore-tested.
-9. Do not use indefinite dual-write. A rollback after PostgreSQL accepts new writes must preserve/replay those writes or use a forward-fix.
-10. Stable database cutover is separate, manually authorized and prohibited during ordinary development/acceptance.
-
-## Tooling decision
-
-WP-00 records the final persistence toolchain ADR before implementation. Preferred candidate: SQLAlchemy 2.x + Alembic + psycopg 3; direct psycopg remains an alternative only if the code-backed assessment shows the ORM/repository abstraction adds unjustified complexity.
+1. A fresh database can be initialized from Alembic migrations without legacy workspace files.
+2. No historical SQLite, JSON or JSONL business records are automatically imported.
+3. Validated domain rules and lifecycle semantics are reimplemented and tested; legacy data shapes are not copied by default.
+4. Relational constraints own identity, scope, lifecycle, relationships, idempotency and concurrency.
+5. JSONB is limited to bounded, versioned nested payloads.
+6. State changes and required append-only audit events commit atomically.
+7. Artifact metadata is verifiably linked to durable bytes by size/hash/storage key.
+8. External runtime state is reconciled against the real executor.
+9. PostgreSQL and artifact storage have a coordinated backup/restore strategy.
+10. No existing database or workspace is reset or deleted without separate explicit authorization.
 
 ## Delivery
 
-PostgreSQL foundation and frontend foundation are coordinated workstreams after baseline review. Data migration and reconciliation must be accepted in an isolated environment before any stable cutover. See the integrated roadmap and task breakdown for stage gates.
+1. Adopt ADR-004 and the target persistence design.
+2. Prove clean PostgreSQL initialization and application startup without legacy stores.
+3. Implement the minimum new domain aggregates and transaction boundaries required by the first product workflow.
+4. Add artifact storage, audit, recovery and reconciliation capabilities as their owning workflows are implemented.
+5. Retire legacy repository code only after replacement behavior is accepted and call-site dependencies are removed.
 
-
-## Current implementation status (2026-12-31)
-
-- The backend Project Registry now reads and writes PostgreSQL; it no longer creates or opens the legacy SQLite file.
-- The first PostgreSQL schema migration and isolated PostgreSQL CI test service are active.
-- A read-only, idempotent SQLite Project Registry importer is implemented and covered by PostgreSQL-backed tests.
-- GitHub Actions run [#52986368529](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52986368529) passed (571 passed, 3 skipped; PostgreSQL migration and frontend build jobs also passed).
-- No user workspace SQLite file has been imported or modified. The remaining JSON/JSONL repositories are still on their original storage and will be migrated in bounded WP-11 groups.
+No bulk data migration, dual-write period or historical cutover is part of this plan.
