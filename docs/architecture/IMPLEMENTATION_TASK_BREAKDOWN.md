@@ -264,10 +264,23 @@ Acceptance:
 - No accepted backend workflow regresses.
 - Legacy removal is separately verified and accepted.
 
+## Current execution status
+
+| Work package | Status | Evidence / next action |
+|---|---|---|
+| WP-00 | Partially complete | Code-backed inventory and ADR-003 are committed. Confirm remaining qe-monitor boundary details and freeze the first System Testing API/evidence contract before the first end-to-end slice. |
+| WP-10 | Foundation started | SQLAlchemy Core/Alembic/psycopg dependencies, PostgreSQL URL guard, metadata, initial Project Registry migration and PostgreSQL CI job are committed. Next: validate CI, add migration tests and wire a repository/unit-of-work boundary. |
+| WP-12 | Scaffold started | React/TypeScript/Vite/React Router application exists under `frontend/`. Next: install/build verification, commit lockfile, add frontend test foundation and CI. |
+| WP-11 | Not started | Begins after WP-10 schema/repository contract is accepted. |
+| WP-13 | Not started | Begins after WP-12 scaffold and verified backend API contract. |
+| WP-20 / WP-21 | Not started | First complete System Testing vertical slice after persistence and API foundations. |
+
 ## Current execution queue
 
-1. WP-00: complete the code-backed inventory and database tooling decision.
-2. WP-10 + WP-12: start PostgreSQL and frontend foundations as coordinated workstreams after WP-00.
-3. WP-11 + WP-13: data migration and frontend API shell.
-4. WP-20 + WP-21: first complete System Testing slice.
-5. Continue in dependency order; do not skip independent acceptance gates.
+1. Verify the PostgreSQL migration CI job and correct any migration/runtime issues.
+2. Independently verify the frontend scaffold; establish its lockfile and deterministic CI build.
+3. Complete WP-00's qe-monitor contract and first System Testing API/evidence contract.
+4. Implement PostgreSQL repository/unit-of-work and migrate Project Registry without deleting the SQLite source.
+5. Migrate the JSON business repositories in bounded, independently accepted groups.
+6. Connect the React shell to verified project/commit APIs, then implement the System Testing vertical slice.
+7. Continue in dependency order; do not skip independent acceptance gates.
