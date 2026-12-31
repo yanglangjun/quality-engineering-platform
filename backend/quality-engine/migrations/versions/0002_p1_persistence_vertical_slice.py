@@ -123,7 +123,7 @@ def upgrade() -> None:
         sa.Column("case_id", sa.String(length=128), nullable=False),
         sa.Column("case_updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("case_fingerprint", sa.String(length=64), nullable=False),
-        sa.CheckConstraint("position >= 0", name=op.f("ck_regression_plan_items_regression_plan_item_position_nonnegative")),
+        sa.CheckConstraint("position >= 0", name=op.f("ck_regression_plan_items_plan_item_position_nonnegative")),
         sa.ForeignKeyConstraint(["project_id", "case_id"], ["test_cases.project_id", "test_cases.case_id"], name="fk_regression_plan_items_case", ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["project_id", "plan_id"], ["regression_plans.project_id", "regression_plans.plan_id"], name="fk_regression_plan_items_plan", ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("project_id", "plan_id", "position", name="pk_regression_plan_items"),
