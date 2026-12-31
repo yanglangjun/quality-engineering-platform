@@ -297,9 +297,23 @@ class PythonPydanticSchemaScanner:
                 if isinstance(node, ast.ImportFrom):
                     for alias in node.names:
                         imports[alias.asname or alias.name] = f"{node.module}.{alias.name}" if node.module else alias.name
-            for node in (item for item in tree.body if isinstance(item, ast.ClassDef)):
+            class_nodes = [item for item in tree.body if isinstance(item, ast.ClassDef)]
+            direct_models = {
+                item.name for item in class_nodes
+                if "BaseModel" in {_annotation_name(base) for base in item.bases}
+            }
+            model_names = set(direct_models)
+            changed = True
+            while changed:
+                changed = False
+                for item in class_nodes:
+                    bases = {_annotation_name(base) for base in item.bases}
+                    if item.name not in model_names and bases.intersection(model_names):
+                        model_names.add(item.name)
+                        changed = True
+            for node in class_nodes:
                 bases = {_annotation_name(base) for base in node.bases}
-                if not ({"BaseModel"} & bases):
+                if node.name not in model_names:
                     continue
                 name = f"{module}.{node.name}"
                 fields = []
@@ -352,9 +366,9 @@ class PythonPydanticSchemaScanner:
                 parent_refs = []
                 for base in node.bases:
                     base_name = _annotation_name(base)
-                    if base_name == "BaseModel":
+                    if base_name in {"BaseModel", "Generic", "object"}:
                         continue
-                    if base_name:
+                    if base_name and (base_name in model_names or base_name in imports):
                         parent_refs.append(imports.get(base_name, f"{module}.{base_name}"))
                 class_evidence = _evidence(path, source, node, name, "python_ast_pydantic_model")
                 schemas.append(ObjectSchema(
