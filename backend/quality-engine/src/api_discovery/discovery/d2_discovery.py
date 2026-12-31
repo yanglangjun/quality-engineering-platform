@@ -161,10 +161,15 @@ class JavaSchemaRelationshipDiscovery:
                     continue
                 key = (relative, item.line_start, candidate.operation.name)
                 api_by_source_method.setdefault(key, []).append(candidate)
-        java_paths = [
-            path for path in sorted(root.rglob("*.java"))
-            if not any(part in {".git", "target", "build", ".idea"} for part in path.parts)
-        ]
+        java_paths = []
+        for path in sorted(root.rglob("*.java")):
+            try:
+                relative_parts = path.resolve().relative_to(root).parts
+            except (OSError, ValueError):
+                continue
+            if any(part in {".git", "target", "build", ".idea"} for part in relative_parts):
+                continue
+            java_paths.append(path)
         # Legacy/manually-created ApiAssets may not carry source Evidence. Permit
         # a conservative fallback only when the controller+method declaration
         # is unique in the project; never guess across overloads or packages.
