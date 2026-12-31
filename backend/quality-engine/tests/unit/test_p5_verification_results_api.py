@@ -59,8 +59,8 @@ def test_p5_verification_runs_results_and_artifact_download_are_project_scoped(t
                         parser_version="test-parser", counts={"passed": 1})
     repository.save_run(run)
     repository.save_case_result(result)
-    repository.save_report(report)
     repository.save_artifact(artifact)
+    repository.save_report(report)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(registry))
     thread = Thread(target=server.serve_forever, daemon=True)
