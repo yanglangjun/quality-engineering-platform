@@ -8,13 +8,15 @@
 > Implementation owner: ChatGPT (repository maintainer)
 > Independent verifier: Claude Code via `/verify-commit <SHA>`
 
+> **Persistence decision amendment (2027-01-01):** This roadmap is governed by [ADR-004](ADR-004-no-historical-data-migration.md) and [QEP Persistence Architecture](PERSISTENCE_ARCHITECTURE.md). QEP will not migrate historical SQLite, JSON or JSONL business records. The PostgreSQL foundation is rebuilt from an empty business database. Validated domain rules and transaction/recovery invariants are retained and redesigned; legacy data/code remain untouched as reference until separately reviewed. Any older migration wording below is superseded by this amendment.
+
 ## 1. Purpose
 
 This document supersedes the previous strictly serial Stage 2–4 plan where PostgreSQL migration, completion of the legacy HTML UI, and the independent React frontend were separate sequential stages. The repository owner has decided to coordinate the following changes as one integrated architecture modernization:
 
 1. Evolve QEP into a Commit-Driven Quality Engineering platform with separate System Testing and Acceptance Testing domains.
 2. Establish a standalone React frontend in this repository's `frontend/` directory.
-3. Replace SQLite and scattered JSON business-record repositories with an independently deployed PostgreSQL persistence layer.
+3. Rebuild the persistence architecture around independently deployed PostgreSQL, without importing historical business records; retain filesystem/object storage for large evidence artifacts and external workspaces for source repositories.
 4. Preserve filesystem storage for large evidence artifacts and external workspaces for source repositories.
 5. Gradually establish the control-plane / execution-plane boundary and pluggable Runtime Providers without premature microservice decomposition.
 6. Preserve the existing stable-environment, exact-Commit-SHA, persistent-sandbox and human-promotion guardrails.
@@ -86,8 +88,8 @@ The initial deployment remains a **modular monolith** for the QEP backend plus a
 - Use JSONB only for bounded, versioned nested payloads, not as a replacement for domain modeling.
 - Preserve filesystem storage for JUnit XML, logs, screenshots, attachments and other large artifacts. PostgreSQL stores their metadata, hashes, sizes, ownership and storage keys.
 - Source checkouts, Git credentials, provider secrets and external process/container state remain outside ordinary PostgreSQL payloads.
-- Current SQLite Project Registry and JSON repositories are migrated through a deterministic, restartable and reconcilable migration. Do not use indefinite dual-write.
-- Existing `docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md` and `docs/STORAGE_MIGRATION_BASELINE.md` remain the detailed storage inventory and data-boundary references; this roadmap changes their delivery sequencing, not their core data-boundary principles.
+- Do not migrate historical SQLite, JSON or JSONL business records. Design new aggregates and persistence contracts from current product responsibilities; initialize from an empty PostgreSQL database.
+- The adopted target and data boundaries are specified in `docs/architecture/PERSISTENCE_ARCHITECTURE.md` and `docs/STORAGE_MIGRATION_BASELINE.md`; ADR-004 supersedes prior historical-data migration requirements.
 
 ### 3.4 Execution plane
 
@@ -105,7 +107,7 @@ The initial deployment remains a **modular monolith** for the QEP backend plus a
 |---|---|---|
 | QEP-DEC-001 | Modular monolith first | Establish module contracts; do not split services prematurely |
 | QEP-DEC-002 | React frontend under `frontend/` in this repository | No new product UI in `backend/web`; legacy UI is frozen as reference until migration acceptance |
-| QEP-DEC-003 | PostgreSQL is the authoritative platform business database | Migrate SQLite and JSON business records; keep large artifacts/files and external workspaces outside DB |
+| QEP-DEC-003 | PostgreSQL is the authoritative platform business database | Rebuild the persistence model from an empty database; do not import historical business records; keep large artifacts/files and external workspaces outside DB |
 | QEP-DEC-004 | System Testing and Acceptance Testing are separate quality domains | Separate purpose, scope, evaluation and reports even when execution is shared |
 | QEP-DEC-005 | Full Commit SHA is mandatory for change-bound execution | Validate repository identity and checked-out HEAD before execution |
 | QEP-DEC-006 | qe-monitor owns source acquisition and persistent sandbox lifecycle | QEP does not take over arbitrary source/Docker operations |
@@ -123,8 +125,8 @@ Stages are ordered by dependency. Frontend foundation and PostgreSQL foundation 
 
 Work:
 - Reconfirm the exact main SHA and inspect the latest implementation, existing tests, CI workflow and current architecture documents.
-- Inventory every SQLite table, JSON repository, JSONL event stream, artifact root, external workspace and environment-variable override.
-- Map all current read/write call sites and transaction/idempotency/recovery invariants.
+- Inventory current persistence call sites and dependencies to define replacement scope and safe legacy retirement; do not build a historical data migration inventory.
+- Map current business capabilities and transaction/idempotency/recovery invariants that must be re-established in the new model.
 - Inspect the current QEP API routes and identify which workflows can be exposed through stable APIs without relying on legacy HTML.
 - Confirm the qe-monitor source/sandbox contract and the Worker/Runtime boundary; do not infer unavailable qe-monitor internals.
 - Confirm the actual AEW React/TypeScript/Vite/Router baseline and frontend conventions.
@@ -141,10 +143,10 @@ Two coordinated workstreams:
 - Add PostgreSQL connection configuration and health/readiness behavior.
 - Add versioned schema migrations and deterministic test-database provisioning.
 - Establish repository/unit-of-work boundaries for relational data.
-- Migrate Project Registry and then JSON-backed business domains in bounded groups.
-- Preserve IDs, ownership, event order, task/run state machines, idempotency and artifact references.
-- Add export/import, dry-run, reconciliation, restart and restore verification.
-- Keep the old SQLite/JSON source snapshot unchanged until migration acceptance and explicit cutover.
+- Implement the new Project/Commit and business-domain persistence contracts in bounded vertical slices; do not import legacy records.
+- Preserve validated business semantics—ownership, event meaning, task/run lifecycle, idempotency and evidence provenance—without preserving legacy IDs or storage layouts.
+- Add fresh-install, transaction, failure-recovery, artifact reconciliation and backup/restore verification.
+- Keep legacy SQLite/JSON/JSONL data and code untouched as read-only reference during transition; no import or cutover is planned.
 
 **1B. Independent frontend**
 - Create `frontend/` with React + TypeScript + Vite + React Router.
@@ -154,7 +156,7 @@ Two coordinated workstreams:
 - Add independent frontend build/type-check/unit-test/browser-test commands and CI coverage.
 - Do not implement speculative screens for endpoints that have not been verified.
 
-**Exit:** PostgreSQL schema/migration infrastructure is independently verified; representative legacy data migrates and reconciles in an isolated environment; frontend builds independently and connects to a verified health/project API; no stable QEP/database cutover.
+**Exit:** PostgreSQL schema initializes from an empty database; backend startup and core tests do not depend on legacy workspace stores; frontend builds independently and connects to a verified health/project API; no stable QEP/database cutover.
 
 ### Stage 2 — Core quality domain and System Testing vertical slice
 
