@@ -221,3 +221,55 @@ Legacy data may remain in its original repository/workspace as read-only histori
 - Rebuilding qe-monitor or guessing its private transport schema.
 - Full SaaS tenancy, billing or enterprise RBAC before a demonstrated product requirement.
 - Historical business-data migration or automatic legacy import.
+
+
+## 13. P1 approved implementation decisions and first vertical slice
+
+The implementation choices and scope in [ADR-005](ADR-005-p1-persistence-implementation-decisions.md) are accepted and govern P1. Where the earlier delivery sequence in Section 11 describes P1 as foundation-only and execution as a later phase, ADR-005 and this section refine that sequence: P1 must prove the persistence foundation through one complete backend vertical slice.
+
+### 13.1 Technology and transaction pattern
+
+- Data access is SQLAlchemy 2.x Core + Alembic + psycopg 3. SQLAlchemy ORM is not introduced in P1.
+- Domain objects and application services remain database-library independent.
+- Repositories encapsulate SQL mapping and query logic.
+- Explicit application/unit-of-work boundaries own transaction commit and rollback.
+- PostgreSQL remains the only authoritative store for formal QEP business records.
+
+### 13.2 PostgreSQL task queue
+
+PostgreSQL is both the durable task queue and the task business system of record for P1. No Redis/RabbitMQ dependency is added.
+
+- Task submission atomically persists task identity, idempotency reservation, immutable execution snapshot and initial event.
+- Worker claim uses a short transaction with `FOR UPDATE SKIP LOCKED`.
+- A claim records worker identity, lease expiry and monotonically increasing lease epoch/fencing token.
+- Heartbeat, lease expiry, retry/attempt allocation and terminal transitions have explicit state rules.
+- Task state and its append-only event are committed atomically.
+- Stale lease epochs cannot update the active task attempt or publish terminal results.
+- No database transaction or row lock is held while a Worker executes external work.
+- PostgreSQL stores task intent and observed lifecycle facts; the external runtime remains authoritative for actual process/container state.
+
+A future broker is a separately justified architecture change and must use a transactional outbox/inbox boundary without becoming a second business system of record.
+
+### 13.3 P1 vertical slice
+
+The first complete persistence slice is:
+
+`TestScenario → TestCase → RegressionPlan → ExecutionTask → Worker Claim`
+
+It includes project-scoped scenario/case records, ordered plan membership, immutable task snapshots, idempotent submission, task events, attempt allocation, worker claim/lease/fencing and API contracts for the supported operations.
+
+P1 acceptance requires PostgreSQL integration tests for:
+- empty-database Alembic initialization;
+- repository constraints and project-scope isolation;
+- transaction rollback across task plus event/idempotency writes;
+- duplicate submission with the same idempotency key;
+- concurrent workers claiming distinct eligible tasks without duplicate active claims;
+- lease heartbeat, expiry and reclaim;
+- rejection of writes from a stale lease epoch;
+- recovery behavior after a Worker disappears.
+
+The slice proves durable queue and claim semantics; it does not require a full executor, Docker runtime, artifact pipeline, findings/repair workflow, React journey or qe-monitor protocol redesign.
+
+### 13.4 Updated P1/P2 boundary
+
+P1 now includes the persistence foundation and the vertical slice above. Later execution of real test workloads, runtime providers, artifact/evidence processing, findings/repair domains and frontend journeys remain subsequent work packages. This is a scope refinement, not permission to bypass independent acceptance or alter existing stable services/data.
