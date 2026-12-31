@@ -17,8 +17,8 @@ GitHub Actions owns deterministic tests. Local Claude Code verifies only uncover
 
 1. Confirm the current directory is the repository root (or navigate to it).
 2. Run `git status --short`. If maintained-file changes or other local changes are present, stop and report them; do not stash, reset, clean, or overwrite them.
-3. Pull only from `origin/main` using `git pull --ff-only origin main` when the worktree is clean.
-4. Confirm `git rev-parse HEAD` equals the requested target SHA. If not, stop and report the mismatch; do not silently verify another commit.
+3. When the worktree is clean, run the repository preflight script with the exact requested target SHA: `bash scripts/verification/preflight.sh <requested-target-sha>`. This script performs the fast-forward-only pull, confirms that updated `HEAD` exactly matches the requested SHA, then runs the local `restart-qe-platform-web.sh` script and records the verification target. Do not run a separate `git pull`. If preflight fails for any reason, stop and report the error; do not continue verification.
+4. Confirm `git rev-parse HEAD` still equals the requested target SHA. If not, stop and report the mismatch; do not silently verify another commit.
 5. Inspect the GitHub Actions workflow run for the exact target SHA (use the repository's available GitHub integration/API or a user-provided run link):
    - Report run URL, workflow, conclusion, job result, test counts, failures, and skips.
    - If the run is missing, stale, cancelled, failed, or cannot be inspected, report deterministic CI evidence as incomplete.
