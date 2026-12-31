@@ -1,7 +1,9 @@
 import hashlib
 import json
 import os
-import sqlite3
+from sqlalchemy import update
+
+from api_discovery.persistence.metadata import projects
 import subprocess
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -31,9 +33,10 @@ def test_p5_verification_runs_results_and_artifact_download_are_project_scoped(t
     _git(workspace, "commit", "-m", "initial")
     registry = ProjectRegistry(state / "projects.sqlite3", [tmp_path])
     project = registry.register(name="P5 Demo", path=str(workspace))
-    with sqlite3.connect(registry.database) as db:
-        db.execute("UPDATE projects SET repository_url=? WHERE project_id=?",
-                   ("https://github.com/example/p5-demo", project["id"]))
+    with registry.engine.begin() as connection:
+        connection.execute(update(projects).where(projects.c.project_id == project["id"]).values(
+            repository_url="https://github.com/example/p5-demo"
+        ))
 
     records_root = state / "verification-records"
     artifact_root = state / "verification" / "artifacts"
