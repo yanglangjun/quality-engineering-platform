@@ -77,3 +77,58 @@ def test_http_invalid_project_returns_structured_400(tmp_path,repo):
         assert json.loads(error.value.read())["error"]["code"]=="invalid_project"
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)
+
+
+def test_remote_inspection_uses_configured_git_access_and_detects_language(tmp_path, monkeypatch):
+    registry = ProjectRegistry(tmp_path / "db.sqlite3", [tmp_path])
+
+    def fake_run(args, **kwargs):
+        if args[1] == "ls-remote":
+            return "ref: refs/heads/main HEAD\\n" + "a" * 40 + "\\trefs/heads/main\\n"
+        if args[1] == "clone":
+            target = Path(args[-1])
+            target.mkdir(parents=True)
+            (target / "pyproject.toml").write_text("[project]\\nname='private-demo'\\n", encoding="utf-8")
+            (target / "requirements.txt").write_text("fastapi\\n", encoding="utf-8")
+            return ""
+        raise AssertionError("Unexpected Git command: " + repr(args))
+
+    monkeypatch.setattr(registry, "_run", fake_run)
+    result = registry.inspect_remote("https://github.com/example/private-demo")
+    assert result["default_branch"] == "main"
+    assert result["selected_branch"] == "main"
+    assert result["language"] == "Python"
+    assert result["framework"] == "FastAPI"
+
+
+def test_delete_unregisters_project_but_preserves_working_copy(tmp_path, repo):
+    root, project = repo
+    registry = ProjectRegistry(tmp_path / "db.sqlite3", [root])
+    item = registry.register(name="Demo", path=str(project))
+    removed = registry.delete(item["id"])
+    assert removed["id"] == item["id"]
+    assert project.is_dir()
+    with pytest.raises(Exception, match="Project was not found"):
+        registry.get(item["id"])
+
+
+def test_http_project_delete_preserves_local_clone(tmp_path, repo):
+    root, project = repo
+    registry = ProjectRegistry(tmp_path / "db.sqlite3", [root])
+    item = registry.register(name="HTTP Demo", path=str(project))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(registry))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        request = Request("http://127.0.0.1:{}/api/projects/{}".format(server.server_port, item["id"]), method="DELETE")
+        with urlopen(request) as response:
+            payload = json.loads(response.read())
+            assert response.status == 200
+            assert payload["working_copy_preserved"] is True
+        assert project.is_dir()
+        with pytest.raises(Exception):
+            registry.get(item["id"])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
