@@ -1,0 +1,451 @@
+"""Source-only FastAPI and Pydantic discovery adapters.
+
+The scanner parses Python syntax with the standard-library AST. It never imports
+or executes target project modules.
+"""
+from __future__ import annotations
+
+import ast
+import hashlib
+from pathlib import Path
+from typing import Iterable
+
+from api_discovery.models import (
+    ApiAsset, ApiEndpoint, ApiOperation, ApiParameter, ApiSource, Evidence,
+    FieldSchema, ObjectSchema, SchemaAnnotation, SchemaDiagnostic,
+    SecurityInfo, TypeReference, ValidationConstraint,
+)
+from api_discovery.models.project import ProjectDescriptor
+from api_discovery.models.relationships import EffectiveObjectSchema, SchemaRelationship
+
+
+_EXCLUDED = {".git", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache", "build", "dist", "site-packages"}
+_SCALARS = {"str", "int", "float", "bool", "bytes", "None", "NoneType", "Any", "dict", "list", "tuple", "set"}
+_CONSTRAINTS = {"gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", "pattern", "regex", "min_items", "max_items"}
+_PARAM_HELPERS = {"Path": "path", "Query": "query", "Header": "header", "Cookie": "cookie", "Body": "body", "Form": "body", "File": "body"}
+
+
+def _walk(node: ast.AST):
+    yield node
+    for child in ast.iter_child_nodes(node):
+        yield from _walk(child)
+
+
+def _unparse(node: ast.AST | None) -> str | None:
+    if node is None:
+        return None
+    try:
+        return ast.unparse(node)
+    except Exception:
+        return None
+
+
+def _literal(node: ast.AST | None):
+    if node is None:
+        return None
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError):
+        return _unparse(node)
+
+
+def _annotation_name(node: ast.AST | None) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Subscript):
+        return _annotation_name(node.value)
+    return ""
+
+
+def _call_keywords(node: ast.Call) -> dict[str, ast.AST]:
+    return {item.arg: item.value for item in node.keywords if item.arg}
+
+
+def _evidence(path: Path, source: str, node: ast.AST, symbol: str, method: str) -> Evidence:
+    lines = source.splitlines()
+    start = getattr(node, "lineno", 1)
+    end = getattr(node, "end_lineno", start)
+    excerpt = "\n".join(lines[max(0, start - 1):min(len(lines), end)])[:500]
+    return Evidence(
+        source_type="python", location=path.as_posix(), extraction_method=method,
+        line_start=start, line_end=end, symbol=symbol, excerpt=excerpt,
+    )
+
+
+def _type_ref(node: ast.AST | None) -> TypeReference | None:
+    if node is None:
+        return None
+    if isinstance(node, ast.Constant) and node.value is None:
+        return TypeReference("None")
+    if isinstance(node, ast.Name):
+        return TypeReference(node.id, kind="named" if node.id not in {"Any", "TypeVar"} else "unknown")
+    if isinstance(node, ast.Attribute):
+        return TypeReference(_unparse(node) or node.attr)
+    if isinstance(node, ast.Subscript):
+        name = _unparse(node.value) or "unknown"
+        raw_args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        args = tuple(item for item in (_type_ref(arg) for arg in raw_args) if item is not None)
+        return TypeReference(name, kind="parameterized", arguments=args)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        args = tuple(item for item in (_type_ref(node.left), _type_ref(node.right)) if item is not None)
+        return TypeReference("Union", kind="parameterized", arguments=args)
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return TypeReference(node.value)
+    return TypeReference(_unparse(node) or "unknown", kind="unknown")
+
+
+def _simple_type(ref: TypeReference | None) -> str:
+    if ref is None:
+        return "unknown"
+    if ref.kind == "parameterized":
+        return ref.name + "[" + ", ".join(_simple_type(arg) for arg in ref.arguments) + "]"
+    return ref.name
+
+
+def _module_name(root: Path, path: Path) -> str:
+    relative = path.resolve().relative_to(root.resolve()).with_suffix("")
+    parts = list(relative.parts)
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts) or path.stem
+
+
+def _python_files(root: Path):
+    for path in sorted(root.rglob("*.py")):
+        if any(part in _EXCLUDED for part in path.parts):
+            continue
+        yield path
+
+
+def _parse(path: Path):
+    source = path.read_text(encoding="utf-8")
+    try:
+        return source, ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        return source, None
+
+
+def _decorator_call(node: ast.AST) -> tuple[str, ast.Call | None]:
+    if isinstance(node, ast.Call):
+        return _annotation_name(node.func), node
+    if isinstance(node, ast.Attribute):
+        return node.attr, None
+    return _annotation_name(node), None
+
+
+def _route_path(node: ast.Call | None) -> str | None:
+    if node is None or not node.args:
+        return None
+    value = _literal(node.args[0])
+    return value if isinstance(value, str) else None
+
+
+def _join_path(*parts: str) -> str:
+    values = [part.strip("/") for part in parts if part and part.strip("/")]
+    return "/" + "/".join(values) if values else "/"
+
+
+def _router_prefixes(tree: ast.Module) -> dict[str, str]:
+    prefixes: dict[str, str] = {}
+    include_prefixes: dict[str, str] = {}
+    for node in _walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            value = node.value
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if isinstance(value, ast.Call) and _annotation_name(value.func) == "APIRouter":
+                prefix = _literal(_call_keywords(value).get("prefix")) or ""
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        prefixes[target.id] = prefix
+        if isinstance(node, ast.Call) and _annotation_name(node.func) == "include_router" and node.args:
+            router = node.args[0]
+            if isinstance(router, ast.Name):
+                prefix = _literal(_call_keywords(node).get("prefix")) or ""
+                include_prefixes[router.id] = prefix
+    return {name: _join_path(include_prefixes.get(name, ""), prefix) for name, prefix in prefixes.items()}
+
+
+def _decorator_routes(function: ast.FunctionDef | ast.AsyncFunctionDef, prefixes: dict[str, str]):
+    for decorator in function.decorator_list:
+        name, call = _decorator_call(decorator)
+        if call is None:
+            continue
+        if name.lower() in {"get", "post", "put", "patch", "delete", "options", "head"}:
+            path = _route_path(call)
+            methods = [name.upper()]
+        elif name == "api_route":
+            path = _route_path(call)
+            methods_node = _call_keywords(call).get("methods")
+            methods = _literal(methods_node) or ["GET"]
+        else:
+            continue
+        if not path:
+            continue
+        receiver = decorator.func.value.id if isinstance(decorator.func, ast.Attribute) and isinstance(decorator.func.value, ast.Name) else ""
+        yield _join_path(prefixes.get(receiver, ""), path), tuple(str(item).upper() for item in methods)
+
+
+class PythonFastApiScanner:
+    """Discover FastAPI route declarations without importing the application."""
+
+    adapter_name = "python-fastapi"
+
+    def supports(self, project: ProjectDescriptor) -> bool:
+        return (project.language or "").casefold() == "python" and (project.framework or "").casefold().replace("_", "-") == "fastapi"
+
+    def discover(self, project: ProjectDescriptor) -> list[ApiAsset]:
+        root = Path(project.source_path)
+        if not root.is_dir():
+            raise FileNotFoundError(f"Project source directory does not exist: {root}")
+        assets: list[ApiAsset] = []
+        for path in _python_files(root):
+            source, tree = _parse(path)
+            if tree is None:
+                continue
+            prefixes = _router_prefixes(tree)
+            module = _module_name(root, path)
+            for function in (item for item in tree.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                for route, methods in _decorator_routes(function, prefixes):
+                    symbol = f"{module}.{function.name}"
+                    evidence = _evidence(path, source, function, symbol, "python_ast_fastapi_route")
+                    identity = f"{project.project_id}:{','.join(sorted(methods))}:{route}:{symbol}"
+                    api_id = hashlib.sha1(identity.encode("utf-8")).hexdigest()
+                    parameters = []
+                    path_names = set(__import__("re").findall(r"{([^}:]+)", route))
+                    args = list(function.args.posonlyargs) + list(function.args.args) + list(function.args.kwonlyargs)
+                    defaults = [None] * (len(args) - len(function.args.defaults)) + list(function.args.defaults)
+                    for arg, default in zip(args, defaults):
+                        if arg.arg in {"self", "cls"}:
+                            continue
+                        annotation = arg.annotation
+                        helper = None
+                        if isinstance(default, ast.Call):
+                            helper = _PARAM_HELPERS.get(_annotation_name(default.func))
+                        location = helper or ("path" if arg.arg in path_names else "query")
+                        type_ref = _type_ref(annotation)
+                        parameters.append(ApiParameter(
+                            name=arg.arg, location=location,
+                            required=default is None,
+                            data_type=_simple_type(type_ref),
+                        ))
+                    response_node = next((
+                        _call_keywords(call).get("response_model")
+                        for dec in function.decorator_list
+                        for _, call in [_decorator_call(dec)]
+                        if call is not None and _call_keywords(call).get("response_model") is not None
+                    ), function.returns)
+                    response_type = _unparse(response_node)
+                    assets.append(ApiAsset(
+                        api_id=api_id, project_id=project.project_id,
+                        endpoint=ApiEndpoint(route, methods),
+                        operation=ApiOperation(name=function.name, controller=module),
+                        source=ApiSource("python", "fastapi", self.adapter_name, project.source_revision),
+                        security=SecurityInfo(),
+                        parameters=tuple(parameters), evidence=(evidence,),
+                        confidence="high",
+                        metadata={"response_type": response_type} if response_type else {},
+                    ))
+        return sorted(assets, key=lambda item: (item.endpoint.path, item.endpoint.http_methods, item.operation.name))
+
+
+class PythonPydanticSchemaScanner:
+    """Discover Pydantic BaseModel declarations and source-defined fields."""
+
+    adapter_name = "python-pydantic"
+
+    def supports(self, project: ProjectDescriptor) -> bool:
+        return (project.language or "").casefold() == "python" and (project.framework or "").casefold().replace("_", "-") == "fastapi"
+
+    def discover(self, project: ProjectDescriptor) -> list[ObjectSchema]:
+        root = Path(project.source_path)
+        schemas = []
+        for path in _python_files(root):
+            source, tree = _parse(path)
+            if tree is None:
+                continue
+            module = _module_name(root, path)
+            imports = {}
+            for node in tree.body:
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        imports[alias.asname or alias.name] = f"{node.module}.{alias.name}" if node.module else alias.name
+            for node in (item for item in tree.body if isinstance(item, ast.ClassDef)):
+                bases = {_annotation_name(base) for base in node.bases}
+                if not ({"BaseModel"} & bases):
+                    continue
+                name = f"{module}.{node.name}"
+                fields = []
+                for member in node.body:
+                    if not isinstance(member, ast.AnnAssign) or not isinstance(member.target, ast.Name):
+                        continue
+                    field_name = member.target.id
+                    if field_name.startswith("_"):
+                        continue
+                    ref = _type_ref(member.annotation)
+                    default = member.value
+                    required = default is None
+                    nullable = False
+                    if ref and ref.kind == "parameterized" and ref.name in {"Optional", "Union"}:
+                        nullable = any(arg.name in {"None", "NoneType"} for arg in ref.arguments)
+                    elif isinstance(member.annotation, ast.BinOp) and isinstance(member.annotation.op, ast.BitOr):
+                        nullable = any(isinstance(part, ast.Constant) and part.value is None for part in (member.annotation.left, member.annotation.right))
+                    constraints = []
+                    annotations = []
+                    description = None
+                    field_default = _literal(default) if default is not None and not isinstance(default, ast.Call) else None
+                    if isinstance(default, ast.Call) and _annotation_name(default.func) == "Field":
+                        keywords = _call_keywords(default)
+                        description = _literal(keywords.get("description"))
+                        if "default" in keywords:
+                            field_default = _literal(keywords["default"])
+                            required = False
+                        if "default_factory" in keywords:
+                            annotations.append(SchemaAnnotation("default_factory", {"expression": _unparse(keywords["default_factory"])}, "field"))
+                        for key in _CONSTRAINTS:
+                            if key in keywords:
+                                constraints.append(ValidationConstraint(key, _literal(keywords[key])))
+                        aliases = {key: _literal(value) for key, value in keywords.items() if key in {"alias", "validation_alias", "serialization_alias", "title", "examples"}}
+                        if aliases:
+                            annotations.append(SchemaAnnotation("Field", aliases, "field"))
+                    if ref and ref.name in {"Optional", "Union"}:
+                        nullable = nullable or any(arg.name in {"None", "NoneType"} for arg in ref.arguments)
+                    field_evidence = _evidence(path, source, member, f"{name}.{field_name}", "python_ast_pydantic_field")
+                    fields.append(FieldSchema(
+                        name=field_name, data_type=_simple_type(ref),
+                        required=required, nullable=True if nullable else None,
+                        description=description, default=field_default,
+                        constraints=tuple(constraints), evidence=(field_evidence,),
+                        declaring_schema_ref=name, type_ref=ref,
+                        annotations=tuple(annotations),
+                    ))
+                parent_refs = []
+                for base in node.bases:
+                    base_name = _annotation_name(base)
+                    if base_name == "BaseModel":
+                        continue
+                    if base_name:
+                        parent_refs.append(imports.get(base_name, f"{module}.{base_name}"))
+                class_evidence = _evidence(path, source, node, name, "python_ast_pydantic_model")
+                schemas.append(ObjectSchema(
+                    name=name, fields=tuple(fields), parent_schema_refs=tuple(parent_refs),
+                    evidence=(class_evidence,),
+                ))
+        return sorted(schemas, key=lambda item: item.name)
+
+
+class PythonSchemaRelationshipDiscovery:
+    """Build Python API/schema relationships and inherited field projections."""
+
+    def project_inheritance(self, schemas: Iterable[ObjectSchema]):
+        by_ref = {item.name: item for item in schemas}
+        by_simple = {}
+        for item in schemas:
+            by_simple.setdefault(item.name.rsplit(".", 1)[-1], []).append(item.name)
+        result = {}
+
+        def resolve(ref: str) -> str | None:
+            if ref in by_ref:
+                return ref
+            matches = by_simple.get(ref.rsplit(".", 1)[-1], [])
+            return matches[0] if len(matches) == 1 else None
+
+        def build(ref: str, stack: tuple[str, ...]):
+            if ref in result:
+                return result[ref]
+            schema = by_ref[ref]
+            ordered = {}
+            diagnostics = []
+            for parent_ref in schema.parent_schema_refs:
+                target = resolve(parent_ref)
+                if target is None:
+                    diagnostics.append(SchemaDiagnostic("PARENT_SCHEMA_NOT_FOUND", f"Parent schema {parent_ref} was not discovered", ref, "warning", schema.evidence))
+                    continue
+                if target in stack:
+                    diagnostics.append(SchemaDiagnostic("INHERITANCE_CYCLE", f"Inheritance cycle detected at {target}", ref, "error", schema.evidence))
+                    continue
+                for field in build(target, stack + (ref,)).fields:
+                    ordered[field.name] = field
+            for field in schema.fields:
+                ordered[field.name] = field
+            result[ref] = EffectiveObjectSchema(ref, tuple(ordered.values()), tuple(diagnostics))
+            return result[ref]
+
+        for ref in sorted(by_ref):
+            build(ref, ())
+        return result
+
+    def discover(self, project_root: Path, schemas: Iterable[ObjectSchema], apis: Iterable[ApiAsset]):
+        schemas, apis = tuple(schemas), tuple(apis)
+        by_simple = {}
+        for schema in schemas:
+            by_simple.setdefault(schema.name.rsplit(".", 1)[-1], []).append(schema.name)
+        by_simple = {key: tuple(sorted(value)) for key, value in by_simple.items()}
+        known = {item.name for item in schemas}
+        relationships = []
+
+        def resolve_type(ref: TypeReference | None):
+            if ref is None:
+                return []
+            if ref.kind == "parameterized":
+                found = []
+                for arg in ref.arguments:
+                    found.extend(resolve_type(arg))
+                return found
+            simple = ref.name.rsplit(".", 1)[-1]
+            if ref.name in known:
+                return [ref.name]
+            matches = by_simple.get(simple, ())
+            return [matches[0]] if len(matches) == 1 else []
+
+        for schema in schemas:
+            for parent in schema.parent_schema_refs:
+                target = parent if parent in known else (by_simple.get(parent.rsplit(".", 1)[-1], [None])[0] if len(by_simple.get(parent.rsplit(".", 1)[-1], [])) == 1 else None)
+                if target:
+                    relationships.append(SchemaRelationship(schema.name, target, "inherits", schema.evidence))
+            for field in schema.fields:
+                for target in resolve_type(field.type_ref):
+                    relationships.append(SchemaRelationship(schema.name, target, "field_type", field.evidence))
+
+        root = Path(project_root).resolve()
+        api_lookup = {item.api_id: item for item in apis}
+        for api in apis:
+            try:
+                relative = next(
+                    (Path(item.location).resolve().relative_to(root).as_posix() for item in api.evidence),
+                    None,
+                )
+            except (ValueError, OSError):
+                relative = None
+            if relative is None:
+                continue
+            path = root / relative
+            source, tree = _parse(path)
+            if tree is None:
+                continue
+            function_name = api.operation.name
+            for function in (item for item in tree.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == function_name):
+                for arg in list(function.args.posonlyargs) + list(function.args.args) + list(function.args.kwonlyargs):
+                    ref = _type_ref(arg.annotation)
+                    targets = resolve_type(ref)
+                    if targets:
+                        relation = "api_path_parameter" if "{" + arg.arg + "}" in api.endpoint.path else "api_request"
+                        evidence = (_evidence(path, source, arg, f"{function_name}.{arg.arg}", "python_ast_fastapi_parameter"),)
+                        for target in targets:
+                            relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
+                response = None
+                for decorator in function.decorator_list:
+                    _, call = _decorator_call(decorator)
+                    if call is not None:
+                        response = _call_keywords(call).get("response_model") or response
+                response = response or function.returns
+                for target in resolve_type(_type_ref(response)):
+                    evidence = (_evidence(path, source, function, function_name, "python_ast_fastapi_response"),)
+                    relationships.append(SchemaRelationship(api.api_id, target, "api_response", evidence))
+                break
+
+        unique = {}
+        for item in relationships:
+            unique[(item.source_ref, item.target_ref, item.relation, item.evidence)] = item
+        return self.project_inheritance(schemas), tuple(sorted(unique.values(), key=lambda item: (item.source_ref, item.relation, item.target_ref)))
