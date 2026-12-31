@@ -1,0 +1,273 @@
+# QEP Architecture Modernization — Work Package Breakdown
+
+> Parent roadmap: [Integrated Architecture Implementation Roadmap](IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md)
+> Baseline SHA: `461a2863474d47c9ba4788a8e1ad90f6279210b3`
+> Status: Ready for staged implementation
+> Work on: `main` only
+
+This backlog turns the adopted roadmap into dependency-aware, independently verifiable work packages. IDs are stable planning identifiers; they are not GitHub issue numbers.
+
+## Delivery rules
+
+- One coherent work package or tightly coupled vertical slice per implementation commit/batch.
+- Record the full target SHA in its acceptance contract.
+- ChatGPT implements and commits directly to `main`.
+- Claude Code runs read-only `/verify-commit <SHA>`; it does not edit, stage, commit or push.
+- GitHub Actions handles deterministic checks.
+- The repository owner makes final acceptance and all stable-environment promotion decisions.
+- Frontend visual/interaction acceptance is performed by the repository owner.
+- No task may modify the stable QEP service, its PostgreSQL/SQLite data, containers, ports or external RuoYi environment.
+
+## Dependency overview
+
+```text
+WP-00 Baseline audit and decisions
+  +--> WP-10 PostgreSQL foundation and schema migrations
+  |      +--> WP-11 SQLite + JSON migration and reconciliation
+  |              +--> WP-20 System Testing backend vertical slice
+  |                      +--> WP-30 Acceptance Testing backend slice
+  |                              +--> WP-40 Evidence/diagnostic workbench
+  |                                      +--> WP-50 Worker/Runtime expansion
+  |
+  +--> WP-12 Frontend scaffold and design system
+         +--> WP-13 API client and application shell
+                 +--> WP-21 System Testing frontend
+                         +--> WP-31 Acceptance frontend
+                                 +--> WP-41 Evidence/findings frontend
+                                         +--> WP-60 Legacy UI retirement
+
+WP-20 and WP-21 must converge as one accepted System Testing vertical slice.
+WP-30 and WP-31 must converge as one accepted Acceptance Testing vertical slice.
+```
+
+## WP-00 — Baseline audit and architecture decisions
+
+**Purpose:** remove unknowns and freeze the minimum contracts before runtime changes.
+
+Tasks:
+- Confirm main SHA, existing CI, current test profiles and acceptance tooling.
+- Inventory SQLite schema, JSON repositories, JSONL/event files, artifact roots and all configured overrides.
+- Trace persistence reads/writes, task/run transactions, idempotency, event ordering and recovery.
+- Inspect all current API routes and map reusable backend services to API contracts.
+- Confirm qe-monitor's externally documented inbox/source/sandbox contract; do not infer unreadable internals.
+- Record the actual AEW technology baseline and dependency distinctions.
+- Decide SQLAlchemy 2.x + Alembic + psycopg 3 versus direct psycopg; document the selected choice in an ADR.
+- Define the first System Testing vertical slice and its API/evidence contract.
+
+Acceptance:
+- Code-backed inventory and ownership map are committed.
+- Database toolchain ADR is accepted.
+- First-slice request/response/status/evidence contract is explicit.
+- No application runtime, database, container or stable deployment has been modified.
+
+## WP-10 — PostgreSQL foundation
+
+**Purpose:** make PostgreSQL the new authoritative platform persistence boundary.
+
+Tasks:
+- Add independent PostgreSQL service configuration for development and isolated CI.
+- Add connection settings, connection lifecycle, health/readiness and safe startup failure behavior.
+- Add schema migration framework and initial baseline migration.
+- Define repositories/unit-of-work and transaction boundaries.
+- Add test database creation/cleanup fixtures and migration smoke tests.
+- Add backup/restore operational scripts/documentation without targeting stable data.
+
+Acceptance:
+- Fresh PostgreSQL can be provisioned independently.
+- Backend migrations run from an empty database and upgrade deterministically.
+- Backend health/readiness distinguishes unavailable database from application readiness.
+- No SQLite or JSON production data has been deleted or rewritten.
+
+## WP-11 — Existing data migration
+
+**Purpose:** migrate current platform business records without losing identity, provenance or recovery semantics.
+
+Migration groups:
+1. Project Registry (SQLite `projects` table).
+2. Quality snapshots/assets/diffs.
+3. AI analyses and proposals.
+4. TestScenario/TestCase.
+5. RegressionPlan.
+6. ExecutionTask, immutable snapshots, idempotency and task events.
+7. VerificationRun, ExecutionRecord, TestCaseResult, TestReport, ArtifactRecord and governance/repair records.
+8. Executor ownership events, where the ownership ledger is confirmed as durable business/recovery state.
+
+Tasks:
+- Implement deterministic export/import with stable IDs and source manifest.
+- Use bounded batches and idempotent checkpoints.
+- Reconcile counts, IDs, project ownership, relationships, event order, state versions, artifact metadata and file hashes.
+- Preserve artifact bytes in their existing filesystem roots; migrate only metadata and storage keys.
+- Test interrupted migration and restart from checkpoints.
+- Test restore of PostgreSQL and artifact storage as a coordinated recovery unit.
+- Define the final cutover and rollback/forward-fix policy; do not rely on stale SQLite rollback after new PostgreSQL writes exist.
+
+Acceptance:
+- A representative isolated data set migrates and reconciles exactly.
+- Restart, duplicate execution and partial-failure tests pass.
+- The source SQLite/JSON snapshot remains available and unchanged through acceptance.
+- No RuoYi MySQL/Redis or source checkout is included.
+
+## WP-12 — Independent frontend scaffold
+
+**Purpose:** establish the new frontend application under `frontend/`.
+
+Tasks:
+- Create React 19 + TypeScript 5.8 + Vite 6 + React Router 7 project.
+- Pin dependencies and commit the lockfile.
+- Add the agreed TanStack Query and shadcn/ui/Tailwind foundation when needed; add Vitest and Playwright test infrastructure.
+- Define app bootstrap, route composition, global styles/tokens and accessible shell.
+- Add independent dev/build/type-check/test scripts.
+- Add CI frontend validation without coupling it to backend packaging.
+
+Acceptance:
+- `frontend/` installs and builds independently.
+- Type checking and starter unit test pass.
+- No code has been copied from AEW beyond approved conventions/configuration patterns.
+- No legacy backend/web code is deleted or extended.
+
+## WP-13 — Frontend API client and application shell
+
+**Purpose:** connect the independent frontend to verified backend contracts.
+
+Tasks:
+- Implement typed API client, error normalization and query cache.
+- Add configurable Vite `/api` proxy for local development.
+- Add application shell, navigation, project selection and health/unavailable states.
+- Keep API DTOs separate from presentation models.
+- Add mock-free API integration tests against isolated backend fixtures.
+
+Acceptance:
+- Frontend loads real project data from the backend API.
+- Unavailable backend, invalid input and conflict states are visible.
+- No browser-to-PostgreSQL, browser-to-Docker or privileged Worker access exists.
+
+## WP-20 — System Testing backend domain slice
+
+**Purpose:** create the first product-grade System Testing flow.
+
+Tasks:
+- Add minimal Commit/ChangeSet and System Testing campaign/task scope.
+- Bind project + full SHA + selected approved scenario/check.
+- Enforce repository identity and exact HEAD validation before execution.
+- Delegate source/sandbox preparation to qe-monitor through its approved contract.
+- Execute through the existing controlled execution foundation and temporary runner.
+- Persist actual execution status, case outcomes, observations, evidence, findings and evaluation.
+- Keep deterministic facts separate from AI hypotheses and human decisions.
+
+Acceptance:
+- Exact-SHA task lifecycle is durable and recoverable.
+- No task can run against a mismatched HEAD.
+- A real backend check produces persisted result/evidence/report.
+- Temporary runner cleanup is bounded; persistent Project Sandbox is retained.
+- Existing QEP stable runtime remains untouched.
+
+## WP-21 — System Testing frontend slice
+
+**Purpose:** deliver the System Testing user journey in React.
+
+Tasks:
+- Project/Commit selection and SHA visibility.
+- Select approved check/scenario and start task.
+- Display queued/running/blocked/finished lifecycle.
+- Display test outcome, evidence links, findings and system report.
+- Distinguish execution failure, assertion failure, infrastructure block and unverified scope.
+
+Acceptance:
+- Full browser journey uses real API and isolated test data.
+- Refresh/reopen preserves task/report identity.
+- Repository owner manually accepts visual hierarchy and interactions.
+
+## WP-30 — Acceptance Testing backend domain slice
+
+**Purpose:** model Feature acceptance separately from system checks.
+
+Tasks:
+- Add Feature and versioned AcceptanceCriterion.
+- Add multi-step BusinessScenario/ScenarioStep contracts.
+- Define criterion evaluation and evidence linkage.
+- Link Commit/ChangeSet to one or more Features.
+- Add append-only human UAT/acceptance decision record.
+- Keep automated execution result separate from acceptance evaluation and human sign-off.
+
+Acceptance:
+- Feature criteria can be evaluated from actual scenario evidence.
+- Incomplete, blocked and unverified criteria remain explicit.
+- Human decision is attributable, append-only and auditable.
+
+## WP-31 — Acceptance Testing frontend slice
+
+Tasks:
+- Feature list/detail and linked Commit/ChangeSet.
+- Acceptance Criteria authoring/review.
+- Business Scenario steps and expected outcomes.
+- Criterion-level evidence and evaluation.
+- Human UAT decision capture with required rationale.
+
+Acceptance:
+- Feature acceptance workflow is complete against real APIs.
+- UI never marks a Feature accepted solely because an HTTP request returned 2xx.
+- Manual browser acceptance passes.
+
+## WP-40 — Evidence and diagnostic foundation
+
+Tasks:
+- Formalize Observation/Evidence schemas and provenance.
+- Add selected runtime observation adapters with bounded redaction.
+- Add SystemFinding lifecycle and evidence navigation.
+- Add quality reports, timeline and diagnostic summaries.
+- Keep AI diagnosis as a hypothesis with explicit supporting evidence.
+
+Acceptance:
+- Every conclusion is traceable to source evidence.
+- Original evidence is immutable or superseded through explicit versioned records.
+- Artifact bytes remain outside PostgreSQL by default.
+
+## WP-41 — Evidence and findings frontend
+
+Tasks:
+- Evidence viewer and artifact download boundary.
+- Finding list/detail/timeline and source links.
+- System-quality report and diagnostic view.
+- AI hypothesis vs deterministic observation vs human decision presentation.
+
+Acceptance:
+- Evidence ownership and access are checked by backend APIs.
+- Large artifacts are streamed from controlled backend endpoints.
+- Visual/interaction review passes.
+
+## WP-50 — Worker and Runtime expansion
+
+Tasks:
+- Define Worker registration, heartbeat, health, labels/capabilities and executor capacity.
+- Define task claim/lease, heartbeat, cancellation, timeout and recovery.
+- Introduce Runtime Provider interface with Docker as first provider.
+- Keep qe-monitor source/sandbox duties distinct from Worker runtime duties.
+- Add per-repository serialization and resource limits.
+- Implement constrained privileged operations and audit; no arbitrary task-supplied shell/docker commands.
+- Validate single-node mode before multi-node scheduling.
+
+Acceptance:
+- Worker executes only authorized, validated tasks for exact SHA.
+- Restart/recovery and duplicate delivery are safe.
+- Stable QEP is isolated from the execution sandbox.
+- Multi-node support is optional and does not break local single-node mode.
+
+## WP-60 — Legacy UI retirement
+
+Tasks:
+- Reconcile all legacy screens/routes against accepted React workflows.
+- Remove HTML/JS UI and obsolete route wiring only after explicit scope review.
+- Retain backend APIs and domain services independent of the old UI.
+
+Acceptance:
+- React is the only supported product UI.
+- No accepted backend workflow regresses.
+- Legacy removal is separately verified and accepted.
+
+## Current execution queue
+
+1. WP-00: complete the code-backed inventory and database tooling decision.
+2. WP-10 + WP-12: start PostgreSQL and frontend foundations as coordinated workstreams after WP-00.
+3. WP-11 + WP-13: data migration and frontend API shell.
+4. WP-20 + WP-21: first complete System Testing slice.
+5. Continue in dependency order; do not skip independent acceptance gates.
