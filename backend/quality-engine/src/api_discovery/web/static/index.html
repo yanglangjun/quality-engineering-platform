@@ -242,6 +242,7 @@ function appendAgentDiagnostics(parent,report){
   if(diagnostic.error_code)section.append(node("small","错误代码："+diagnostic.error_code));
   if(diagnostic.error_type)section.append(node("small","异常类型："+diagnostic.error_type));
   if(diagnostic.error_message)section.append(node("p",diagnostic.error_message,"error"));
+  if(diagnostic.sdk_terminal){section.append(node("small","SDK 终止错误："+(diagnostic.sdk_terminal.error_code||"unknown")));if(diagnostic.sdk_terminal.api_error_status)section.append(node("small","API 错误状态："+diagnostic.sdk_terminal.api_error_status));for(const item of diagnostic.sdk_terminal.errors||[])section.append(node("p",item,"error"))}
   if(Number.isFinite(diagnostic.output_chars))section.append(node("small","模型输出字符数："+diagnostic.output_chars));
   if(diagnostic.output_sha256)section.append(node("small","模型输出 SHA-256："+diagnostic.output_sha256));
   parent.append(section);
