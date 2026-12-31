@@ -40,3 +40,12 @@ WP-00 records the final persistence toolchain ADR before implementation. Preferr
 ## Delivery
 
 PostgreSQL foundation and frontend foundation are coordinated workstreams after baseline review. Data migration and reconciliation must be accepted in an isolated environment before any stable cutover. See the integrated roadmap and task breakdown for stage gates.
+
+
+## Current implementation status (2026-12-31)
+
+- The backend Project Registry now reads and writes PostgreSQL; it no longer creates or opens the legacy SQLite file.
+- The first PostgreSQL schema migration and isolated PostgreSQL CI test service are active.
+- A read-only, idempotent SQLite Project Registry importer is implemented and covered by PostgreSQL-backed tests.
+- GitHub Actions run [#52986368529](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52986368529) passed (571 passed, 3 skipped; PostgreSQL migration and frontend build jobs also passed).
+- No user workspace SQLite file has been imported or modified. The remaining JSON/JSONL repositories are still on their original storage and will be migrated in bounded WP-11 groups.
