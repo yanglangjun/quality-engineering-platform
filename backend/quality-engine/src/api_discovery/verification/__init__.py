@@ -20,7 +20,7 @@ from .findings import FindingService
 from .repair_tasks import RepairTaskService
 from .repair_operations import RepairOperationsService, RepairOperationsSummary, RepairTaskOperationalEntry
 from .quality_feedback import QualityFeedbackService, QualityFeedbackTimeline, RevisionQualityFeedback
-from .ci_status import CIQualityGateStatus, QualityGateStatusService
+from .ci_status import CIQualityGateStatus, QualityGateStatusService\nfrom .independent import IndependentVerificationRecord, JsonIndependentVerificationRepository
 
 __all__ = [
     "ArtifactRecord", "ExecutionRecord", "FindingEvent", "FindingRecord", "QualityGateEvaluation", "TestCaseResult", "TestReport",
