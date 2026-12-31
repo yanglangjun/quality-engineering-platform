@@ -136,8 +136,10 @@ def test_fastapi_annotated_depends_optional_and_cross_module_inheritance(tmp_pat
         models.read_text(encoding="utf-8")
         + "\nfrom base_models import SharedBase\n"
         + "from typing import Optional\n"
+        + "import typing\n"
         + "class CrossModuleUser(SharedBase):\n"
         + "    optional_name: Optional[str] = None\n"
+        + "    typed_optional: typing.Optional[int] = None\n"
         + "    union_value: str | int | None = None\n"
         + "    required_value: str = Field()\n",
         encoding="utf-8",
@@ -165,6 +167,7 @@ def test_fastapi_annotated_depends_optional_and_cross_module_inheritance(tmp_pat
     assert inherited["parent_schema_refs"] == ["base_models.SharedBase"]
     fields = {item["name"]: item for item in inherited["fields"]}
     assert fields["optional_name"]["nullable"] is True
+    assert fields["typed_optional"]["nullable"] is True
     assert fields["union_value"]["nullable"] is True
     assert fields["required_value"]["required"] is True
 
@@ -174,7 +177,9 @@ def test_fastapi_annotated_depends_optional_and_cross_module_inheritance(tmp_pat
     parameters = {item["name"]: item for item in lookup_api["asset"]["parameters"]}
     assert parameters["item_id"]["location"] == "path"
     assert parameters["q"]["location"] == "query"
+    assert parameters["q"]["required"] is True
     assert parameters["filter_by"]["location"] == "query"
+    assert parameters["filter_by"]["required"] is False
     assert parameters["current"]["location"] == "dependency"
     relations = lookup_api["relationships"]
     assert not any(item["target_ref"] == "models.UserIn" and item["relation"] == "api_request" for item in relations)
