@@ -1,13 +1,17 @@
 """Project registry with safe local and remote Git project onboarding."""
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import re
 import shutil
-import sqlite3
 import tempfile
 import subprocess
 from uuid import uuid4
+
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.exc import IntegrityError
+
+from api_discovery.persistence import create_database_engine
+from api_discovery.persistence.metadata import projects as projects_table
 
 
 class ProjectError(ValueError):
@@ -41,47 +45,19 @@ FRAMEWORK_ALIASES = {
 
 
 class ProjectRegistry:
-    def __init__(self, database, allowed_roots, git_timeout=30.0):
+    def __init__(self, database, allowed_roots, git_timeout=30.0, *, engine=None):
         if not allowed_roots:
             raise ProjectError("At least one allowed project root must be configured")
         self.database = Path(database).expanduser().resolve()
+        self.database.parent.mkdir(parents=True, exist_ok=True)
         self.roots = tuple(Path(p).expanduser().resolve() for p in allowed_roots)
         self.git_timeout = git_timeout
-        self.database.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._db()) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS projects (
-                project_id TEXT PRIMARY KEY, name TEXT NOT NULL,
-                source_path TEXT NOT NULL UNIQUE, language TEXT, framework TEXT,
-                notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
-            columns = {row["name"] for row in db.execute("PRAGMA table_info(projects)")}
-            migrations = {
-                "source_type": "TEXT NOT NULL DEFAULT 'local'",
-                "repository_url": "TEXT",
-                "default_branch": "TEXT",
-                "test_branch": "TEXT",
-            }
-            for name, declaration in migrations.items():
-                if name not in columns:
-                    db.execute(f"ALTER TABLE projects ADD COLUMN {name} {declaration}")
-            # Repair the known legacy typo and normalize common historical labels.
-            db.execute("UPDATE projects SET language='Java' WHERE lower(language)='jave'")
-            db.execute("UPDATE projects SET language='Java' WHERE lower(language)='jvm'")
-            db.execute("UPDATE projects SET framework='Spring Boot' WHERE lower(replace(framework, ' ', '')) IN ('springboot','spring-mvc','springmvc','spring')")
-        with closing(self._db()) as db:
-            legacy = db.execute("SELECT project_id, source_path FROM projects WHERE test_branch IS NULL OR test_branch=''").fetchall()
-        for row in legacy:
-            try:
-                branch = self._run(["git", "-C", row["source_path"], "branch", "--show-current"]).strip()
-            except ProjectError:
-                continue
-            if branch:
-                with closing(self._db()) as db, db:
-                    db.execute("UPDATE projects SET test_branch=? WHERE project_id=?", (branch, row["project_id"]))
+        self.engine = engine or create_database_engine()
+        self._owns_engine = engine is None
 
-    def _db(self):
-        db = sqlite3.connect(self.database, timeout=10)
-        db.row_factory = sqlite3.Row
-        return db
+    def close(self):
+        if self._owns_engine:
+            self.engine.dispose()
 
     def _run(self, args, *, cwd=None, timeout=None):
         try:
@@ -144,14 +120,18 @@ class ProjectRegistry:
 
     @staticmethod
     def _row(row):
+        value = dict(row)
+        created_at = value.get("created_at")
+        if isinstance(created_at, datetime):
+            created_at = created_at.isoformat()
         return {
-            "id": row["project_id"], "name": row["name"], "path": row["source_path"],
-            "language": row["language"], "framework": row["framework"],
-            "notes": row["notes"], "created_at": row["created_at"],
-            "source_type": row["source_type"] if "source_type" in row.keys() else "local",
-            "repository_url": row["repository_url"] if "repository_url" in row.keys() else None,
-            "default_branch": row["default_branch"] if "default_branch" in row.keys() else None,
-            "test_branch": row["test_branch"] if "test_branch" in row.keys() else None,
+            "id": value["project_id"], "name": value["name"], "path": value["source_path"],
+            "language": value.get("language"), "framework": value.get("framework"),
+            "notes": value.get("notes") or "", "created_at": created_at,
+            "source_type": value.get("source_type") or "local",
+            "repository_url": value.get("repository_url"),
+            "default_branch": value.get("default_branch"),
+            "test_branch": value.get("test_branch"),
         }
 
     def _insert(self, *, name, path, language=None, framework=None, notes="", source_type="local",
@@ -169,15 +149,21 @@ class ProjectRegistry:
             raise ProjectError("The selected test branch must be checked out before project registration")
         project_id = str(uuid4())
         try:
-            with closing(self._db()) as db, db:
-                db.execute("""INSERT INTO projects
-                    (project_id,name,source_path,language,framework,notes,created_at,
-                     source_type,repository_url,default_branch,test_branch)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                    (project_id, name, str(resolved), language, framework, notes,
-                     datetime.now(timezone.utc).isoformat(), source_type, repository_url,
-                     default_branch, selected_branch))
-        except sqlite3.IntegrityError as exc:
+            with self.engine.begin() as connection:
+                connection.execute(insert(projects_table).values(
+                    project_id=project_id,
+                    name=name,
+                    source_path=str(resolved),
+                    language=language,
+                    framework=framework,
+                    notes=notes,
+                    created_at=datetime.now(timezone.utc),
+                    source_type=source_type,
+                    repository_url=repository_url,
+                    default_branch=default_branch,
+                    test_branch=selected_branch,
+                ))
+        except IntegrityError as exc:
             raise ProjectError("This Git repository is already registered") from exc
         return self.get(project_id)
 
@@ -191,8 +177,12 @@ class ProjectRegistry:
         existing = next((item for item in self.list()
                          if Path(item["path"]).expanduser().resolve() == resolved), None)
         if existing:
-            with closing(self._db()) as db, db:
-                db.execute("UPDATE projects SET source_type='builtin' WHERE project_id=?", (existing["id"],))
+            with self.engine.begin() as connection:
+                connection.execute(
+                    update(projects_table)
+                    .where(projects_table.c.project_id == existing["id"])
+                    .values(source_type="builtin")
+                )
             return self.get(existing["id"])
         return self.register(name=name, path=str(resolved), language=language, framework=framework,
                              notes=notes, source_type="builtin")
@@ -362,20 +352,30 @@ class ProjectRegistry:
                 self._git(path, "switch", test_branch)
             updates["test_branch"] = test_branch
         if updates:
-            assignments = ", ".join(f"{key}=?" for key in updates)
-            with closing(self._db()) as db, db:
-                db.execute(f"UPDATE projects SET {assignments} WHERE project_id=?",
-                           (*updates.values(), project_id))
+            with self.engine.begin() as connection:
+                result = connection.execute(
+                    update(projects_table)
+                    .where(projects_table.c.project_id == project_id)
+                    .values(**updates)
+                )
+                if result.rowcount == 0:
+                    raise ProjectNotFoundError("Project was not found")
         return self.get(project_id)
 
     def list(self):
-        with closing(self._db()) as db:
-            rows = db.execute("SELECT * FROM projects ORDER BY created_at DESC, name COLLATE NOCASE").fetchall()
+        statement = select(projects_table).order_by(
+            projects_table.c.created_at.desc(),
+            projects_table.c.name.collate("NOCASE"),
+        )
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
         return [self._row(row) for row in rows]
 
     def get(self, project_id):
-        with closing(self._db()) as db:
-            row = db.execute("SELECT * FROM projects WHERE project_id=?", (project_id,)).fetchone()
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                select(projects_table).where(projects_table.c.project_id == project_id)
+            ).mappings().first()
         if row is None:
             raise ProjectNotFoundError("Project was not found")
         return self._row(row)
@@ -383,8 +383,10 @@ class ProjectRegistry:
     def delete(self, project_id):
         """Unregister a project without deleting its managed working copy."""
         project = self.get(project_id)
-        with closing(self._db()) as db, db:
-            db.execute("DELETE FROM projects WHERE project_id=?", (project_id,))
+        with self.engine.begin() as connection:
+            connection.execute(
+                delete(projects_table).where(projects_table.c.project_id == project_id)
+            )
         return project
 
     def branches(self, project_id):
