@@ -4,18 +4,26 @@ An open-source Autonomous Quality Engineering System. Its long-term direction co
 
 > **Product direction:** Quality Engineering establishes trustworthy facts; Quality Experience captures evidence-backed work; Quality Knowledge turns validated experience into reusable knowledge; Quality Intelligence evaluates and improves strategies under human and policy governance.
 
+## Current adopted product direction
+
+QEP is now defined as a **Commit-Driven Quality Engineering** platform: code changes are the entry point; System Testing discovers technical problems and establishes diagnostic evidence; Acceptance Testing evaluates Feature completeness against explicit criteria. Commit is the immutable trigger and traceability unit, Feature is the acceptance unit, Test Scenario is the execution unit, and Evidence supports every conclusion.
+
+The product is not centered on exhaustive API discovery or traditional API test management. HTTP, source analysis, database queries, messaging, logs, traces and test commands are supporting techniques. Runtime interactions may be collected during selected scenarios; an unobserved endpoint is not automatically a defect, and HTTP 2xx is not proof of business success.
+
+See [Product Direction: Commit-Driven System and Acceptance Testing](docs/product/PRODUCT_DIRECTION_SYSTEM_AND_ACCEPTANCE_TESTING.md) and [Commit-Driven Quality Engineering Architecture](docs/architecture/COMMIT_DRIVEN_QUALITY_ARCHITECTURE.md).
+
 ## Why this platform
 
-Traditional API test tooling often starts with manually written test cases and an execution runner. This platform starts earlier: it continuously discovers and relates the facts that tests depend on.
+A code change can pass compilation and unit tests while still introducing integration defects, breaking system behavior or leaving a business feature incomplete. QEP provides two complementary quality views: System Testing finds technical problems and gathers evidence to guide diagnosis; Acceptance Testing determines whether Features satisfy explicit business and product criteria.
 
 The platform is responsible for:
-- Discovering and maintaining API, DTO/schema, test, version, and evidence assets.
-- Tracking revisions and explaining what changed and what may be affected.
-- Managing reusable, reviewable test scenarios and cases with explicit API/schema/risk traceability.
-- Creating and scheduling verification runs.
-- Executing tests through controlled execution infrastructure.
-- Validating, storing, and reporting real execution results and evidence.
-- Supporting quality gates, history, findings, evidence-backed repair tasks, auditable repair workflows, fix-commit links, and regression verification traceability.
+- Binding each quality campaign to a project and immutable full Commit SHA.
+- Understanding changes and relating Commits to Features without assuming a one-to-one mapping.
+- Planning risk-based System Testing and Feature-oriented Acceptance Testing.
+- Executing business scenarios and technical checks through controlled infrastructure.
+- Collecting deterministic observations and preserving evidence provenance.
+- Separating technical Findings, AI diagnostic hypotheses, acceptance evaluations and human UAT decisions.
+- Reporting quality scope, confirmed results, uncertainty and unverified areas.
 
 AI capabilities are replaceable collaborators. They can analyze quality context, propose risk assessments and test designs, and help diagnose failures. AI-generated conclusions are not execution results: the platform validates structured outputs, and only actual execution plus deterministic result processing can establish test outcomes.
 
@@ -29,14 +37,11 @@ Configure QEP and qe-monitor with the same absolute `QE_COLLABORATION_TASK_INBOX
 
 ## Product workflow
 
-Project and revision → quality asset discovery → asset relationships → version diff and impact analysis → AI-assisted risk analysis and test design → reviewed test assets → platform-managed execution → structured results and evidence → quality governance.
+Project + full Commit SHA → change understanding and Feature mapping → System Testing plan + Acceptance Testing criteria/scenarios → controlled execution → observations and evidence → System Findings + Feature acceptance evaluations → engineering/business review. System Testing may run before, during or after acceptance scenarios; both domains share execution and evidence infrastructure while retaining separate purposes and verdicts.
 
-## Initial product scope
+## Initial implementation scope
 
-- Initial system under test: Java Spring Boot projects, validated against the RuoYi Spring Boot 3 fixture.
-- Initial quality surface: Spring MVC APIs, DTOs, request/response schemas, validation and serialization rules, and source evidence.
-- Initial users: test developers, backend developers, and engineering leads.
-- Initial delivery: a focused, explainable single-project workflow delivered through incremental, end-to-end web capabilities. Each functional slice includes its real frontend workflow and required backend behavior in one commit and one independent acceptance unit.
+The first implementation remains a focused, backend-oriented single-project workflow, using the RuoYi Spring Boot 3 fixture where useful. Existing Java API/DTO discovery, source evidence and schema relationships are retained as supporting technical-context capabilities, not as the product's mandatory entry point or primary value proposition. The product direction is to add commit-bound System Testing and Feature-oriented Acceptance Testing incrementally. Frontend interaction and visual acceptance remain manual unless separately approved.
 
 ## Architecture principles
 
