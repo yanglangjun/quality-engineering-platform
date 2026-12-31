@@ -94,7 +94,18 @@ def test_fastapi_snapshots_compare_pydantic_contract_changes(tmp_path):
 
 
 def test_python_fastapi_scanner_skips_invalid_and_virtualenv_sources(tmp_path):
-    _, _, project, service = make_python_project(tmp_path)
-    source = Path(project["path"]) if "path" in project else None
+    _, registry, project, service = make_python_project(tmp_path)
+    root = Path(registry.connection(project["id"])["path"])
+    (root / "broken.py").write_text("def broken(:\\n", encoding="utf-8")
+    virtualenv = root / ".venv" / "lib"
+    virtualenv.mkdir(parents=True)
+    (virtualenv / "routes.py").write_text(
+        "from fastapi import FastAPI\\napp = FastAPI()\\n"
+        "@app.get('/must-not-be-scanned')\\ndef hidden(): pass\\n",
+        encoding="utf-8",
+    )
+    git(root, "add", "broken.py")
+    git(root, "add", "-f", ".venv/lib/routes.py")
+    git(root, "commit", "-m", "add invalid and virtualenv Python files")
+
     assert service.discover(project["id"])["counts"]["apis"] == 1
-    assert source is None or source.exists()
