@@ -1,6 +1,6 @@
 # QEP PostgreSQL Migration Plan
 
-> Status: Adopted migration direction; tooling ADR is part of WP-00
+> Status: PostgreSQL foundation accepted; Project Registry application persistence now uses PostgreSQL; legacy import is available but not yet run
 > Target: independently deployed PostgreSQL for QEP platform business data
 > Source inventory: [Quality Domain and Data Architecture](QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md)
 
@@ -63,14 +63,14 @@ This Compose service is a development/acceptance resource only. It does not poin
 
 ## 5. Persistence toolchain decision
 
-WP-00 must record the final toolchain ADR before implementation. Preferred option for the current Python backend:
+The selected toolchain is recorded in [ADR-003](ADR-003-postgresql-persistence-tooling.md):
 
 - SQLAlchemy 2.x synchronous Core/ORM for explicit transactions and repository boundaries.
 - Alembic for versioned schema migrations.
 - psycopg 3 as the PostgreSQL driver.
 - pytest fixtures using an isolated PostgreSQL service/container for integration tests.
 
-The direct psycopg 3 alternative remains valid if the code-backed assessment shows the ORM/migration abstraction adds unjustified complexity. Do not combine two competing persistence frameworks.
+Do not introduce a competing persistence framework.
 
 ## 6. Modeling rules
 
@@ -106,7 +106,7 @@ Do not use one generic `documents` table as the replacement for all current repo
 
 ## 8. Migration procedure
 
-### 7.1 Inventory and source freeze
+### 8.1 Inventory and source freeze
 
 - Enumerate every SQLite table and schema version.
 - Enumerate each JSON/JSONL repository, schema version, record ID, project scope and write path.
@@ -115,7 +115,7 @@ Do not use one generic `documents` table as the replacement for all current repo
 - Capture source counts, IDs, hashes and event sequence summaries.
 - Create a verified backup of SQLite plus all relevant JSON/JSONL and artifact roots.
 
-### 7.2 Deterministic export/import
+### 8.2 Deterministic export/import
 
 - Export from read-only source snapshots.
 - Preserve stable IDs and timestamps.
@@ -126,7 +126,7 @@ Do not use one generic `documents` table as the replacement for all current repo
 - Preserve JSON payload schema versions and event order.
 - Do not infer missing business facts or silently discard malformed records; report them for explicit handling.
 
-### 7.3 Reconciliation
+### 8.3 Reconciliation
 
 Verify at minimum:
 - table/source record counts and distinct IDs;
@@ -140,7 +140,7 @@ Verify at minimum:
 
 A migration is not accepted merely because import completed without exceptions.
 
-### 7.4 Cutover and recovery
+### 8.4 Cutover and recovery
 
 - Test the complete procedure in an isolated environment first.
 - At cutover, stop writes to the source stores, take a final source snapshot, import/reconcile the delta, and switch the application configuration to PostgreSQL as one controlled operation.
