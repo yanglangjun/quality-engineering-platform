@@ -256,6 +256,20 @@ function appendAgentDiagnostics(parent,report){
   parent.append(details);
  }
 }
+function appendTaskEventDiagnostics(parent,record){
+ const events=record?.task_events||[];
+ if(!events.length)return;
+ const section=node("div","","evidence");section.append(node("h4","任务事件与执行诊断"));
+ for(const event of events){
+  const details=event.details||{},row=node("div","","evidence");
+  row.append(node("b",(event.status||"unknown")+" · "+(event.occurred_at||"")));
+  if(details.diagnostic)row.append(node("p",details.diagnostic,"error"));
+  const diagnostic=details.agent_diagnostics||details.diagnostics;
+  if(diagnostic)appendAgentDiagnostics(row,{agent_diagnostics:diagnostic});
+  section.append(row);
+ }
+ parent.append(section);
+}
 async function pollClaudeTask(taskId,attempt=0,generation=claudePollGeneration){
  if(activeClaudeTaskId!==taskId||generation!==claudePollGeneration)return;
  if(attempt>=120){setStatus("claude-task-status","暂时没有收到最终状态；任务 ID 已保留，可稍后重新查询。",true);return}
@@ -350,7 +364,8 @@ async function loadIndependentVerificationDetail(verificationId){
   if(record.report)appendAgentDiagnostics(card,record.report);
   if(record.report?.findings?.length){card.append(node("h4","发现（"+record.report.findings.length+"）"));for(const item of record.report.findings)card.append(node("p",(item.severity||"info").toUpperCase()+" · "+(item.title||"未命名发现")+" · "+(item.detail||""),"muted"))}
   if(record.report?.evidence?.length){card.append(node("h4","证据（"+record.report.evidence.length+"）"));for(const item of record.report.evidence)card.append(node("p",(item.file||"")+" · "+(item.detail||""),"muted"))}
-  card.append(node("h4","人工验收历史"));
+  appendTaskEventDiagnostics(card,record);
+   card.append(node("h4","人工验收历史"));
   if(record.human_decisions?.length){for(const item of record.human_decisions)card.append(node("p",item.decision+" · "+item.actor+" · "+item.occurred_at+(item.note?" · "+item.note:""),"muted"))}else card.append(node("p","尚未进行人工验收。","muted"));
   const note=document.createElement("textarea");note.rows=3;note.placeholder="拒绝或接受并跟进时必须填写说明。";note.style="width:100%;margin:8px 0";
   const actions=node("div","","actions");
@@ -369,7 +384,8 @@ function renderIndependentVerificationDetail(record){
  kv(card,"目标 Commit",record.target_commit_sha);kv(card,"提示词 SHA-256",record.prompt_sha256);
  card.append(node("p",record.report?.summary||"暂无报告摘要"));
  if(record.report)appendAgentDiagnostics(card,record.report);
- if(record.human_decisions?.length)for(const item of record.human_decisions)card.append(node("p",item.decision+" · "+item.actor+" · "+item.occurred_at+(item.note?" · "+item.note:""),"muted"));
+ appendTaskEventDiagnostics(card,record);
+  if(record.human_decisions?.length)for(const item of record.human_decisions)card.append(node("p",item.decision+" · "+item.actor+" · "+item.occurred_at+(item.note?" · "+item.note:""),"muted"));
  host.replaceChildren(card);
 }
 function fillClaudeTaskDefaults(){
