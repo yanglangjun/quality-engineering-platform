@@ -202,7 +202,7 @@ def _parse(path: Path):
         with tokenize.open(path) as stream:
             source = stream.read()
         return source, ast.parse(source, filename=str(path))
-    except (OSError, UnicodeError, SyntaxError, ValueError):
+    except (OSError, UnicodeError, SyntaxError, ValueError, LookupError):
         return "", None
 
 
