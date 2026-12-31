@@ -411,9 +411,11 @@ class ProjectRegistry:
             return {"available": False, "path": project["path"], "error": str(exc),
                     "test_branch": project.get("test_branch")}
 
-    def revisions(self, project_id, limit=50, refresh=False):
+    def revisions(self, project_id, limit=50, page=1, refresh=False):
         if not 1 <= limit <= 100:
             raise ProjectError("Revision limit must be between 1 and 100")
+        if page < 1:
+            raise ProjectError("Revision page must be greater than or equal to 1")
         project = self.get(project_id)
         path = self._path(project["path"])
         revision_ref = "HEAD"
@@ -424,15 +426,20 @@ class ProjectRegistry:
             remote_ref = "refs/remotes/origin/" + branch
             self._git(path, "fetch", "--no-tags", "origin", "+" + "refs/heads/" + branch + ":" + remote_ref)
             revision_ref = remote_ref
-        output = self._git(path, "log", "-{}".format(limit), "--date=iso-strict", "--date-order",
-                           "--format=%H%x1f%s%x1f%an%x1f%aI%x1f%P", revision_ref)
+        output = self._git(path, "log", "-{}".format(limit), "--skip={}".format((page - 1) * limit),
+                           "--date=iso-strict", "--date-order",
+                           "--format=%H%x1f%s%x1f%an%x1f%aI%x1f%at%x1f%P", revision_ref)
         result = []
         for line in output.splitlines():
             fields = line.split("\x1f")
-            if len(fields) != 5:
+            if len(fields) != 6:
                 continue
-            sha, message, author, authored_at, parents = fields
+            sha, message, author, authored_at, authored_timestamp, parents = fields
             result.append({"sha": sha, "short_sha": sha[:12], "message": message,
                            "author": author, "authored_at": authored_at,
+                           "authored_timestamp": int(authored_timestamp),
                            "parents": parents.split() if parents else []})
+        result.sort(key=lambda item: item["authored_timestamp"], reverse=True)
+        for item in result:
+            item.pop("authored_timestamp", None)
         return result
