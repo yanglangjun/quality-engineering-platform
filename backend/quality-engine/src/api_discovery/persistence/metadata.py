@@ -209,6 +209,7 @@ execution_tasks = Table(
     CheckConstraint("status IN ('queued', 'claimed', 'running', 'completed', 'failed', 'interrupted', 'needs_attention')", name="execution_task_status"),
     CheckConstraint("current_attempt_number >= 0 AND lease_epoch >= 0", name="execution_task_counters_nonnegative"),
     CheckConstraint("snapshot_schema_version > 0 AND version > 0", name="execution_task_versions_positive"),
+    CheckConstraint("operation IN ('start', 'retry')", name="execution_task_operation"),
 )
 
 Index("ix_execution_tasks_queue", execution_tasks.c.status, execution_tasks.c.created_at, postgresql_where=execution_tasks.c.status == "queued")
