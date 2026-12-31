@@ -131,7 +131,8 @@ def _contains_model_type(ref: TypeReference | None) -> bool:
 def _contains_none(ref: TypeReference | None) -> bool:
     if ref is None:
         return False
-    if ref.name.rsplit(".", 1)[-1] in {"None", "NoneType"}:
+    name = ref.name.rsplit(".", 1)[-1]
+    if name in {"None", "NoneType", "Optional"}:
         return True
     return any(_contains_none(item) for item in ref.arguments)
 
