@@ -4,119 +4,164 @@
 > Acceptance executor: Claude Code (DeepSeek API)
 > Decision owner: repository owner
 > Contract branch: `main`
-> Current round: Manual Claude independent-verification integration and P5 result workbench
-> Target commit: `6ea90e9dbe6188a86866329c0acb385f78175a7c`
-> Comparison baseline: `5c6093e606983ec79e9a707512bac742126a9f2f`
-> CI run: `52919429119` — 545 passed, 3 skipped
+> Round: Integrated architecture modernization — PostgreSQL and frontend foundations
+> Target commit: `cde0579bdf6a2a1a351657c44f5ac272a0f19e9c`
+> Comparison baseline: `461a2863474d47c9ba4788a8e1ad90f6279210b3`
+> GitHub Actions run: [Quality Engine Tests #52979745855](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52979745855)
 > Contract date: 2026-12-31
 
-This contract supersedes the prior Stage 1B acceptance round for this verification task only. Do not silently change the target SHA or broaden the expected change scope. The target is the implementation commit above; this contract update is a separate commit.
+This contract supersedes the previous acceptance round for this modernization target only. The target is the implementation commit above; this contract update is a separate documentation commit. Do not silently change the target SHA.
 
 ## 1. Round objective
 
-Independently verify the QEP manual Claude task quality-hardening and result-productization increment:
+Independently verify the first integrated modernization increment:
 
-1. Harden the QEP-to-qe-monitor shared-inbox boundary and validate task/event/report data.
-2. Persist Claude independent-verification records separately from reusable test assets and P5 platform execution records.
-3. Expose project-scoped independent-verification history, report details and append-only human decisions.
-4. Expose the existing P5 VerificationRun, TestCaseResult, TestReport, ExecutionRecord and ArtifactRecord data through a separate read-only result workbench.
-5. Preserve the distinction between task lifecycle, runtime execution status, agent verdict and human acceptance decision.
+1. Formal product/architecture roadmap, frontend architecture, PostgreSQL migration plan, tooling ADR, baseline audit and work-package breakdown.
+2. PostgreSQL persistence foundation using SQLAlchemy 2.x Core, Alembic and psycopg 3.
+3. PostgreSQL URL validation/readiness helper and initial Project Registry schema migration.
+4. Separate development-only PostgreSQL Compose service and example configuration, isolated from the RuoYi MySQL/Redis stack.
+5. Independent React 19 + TypeScript 5.8 + Vite 6 + React Router 7 frontend scaffold under `frontend/`.
+6. Independent CI jobs for PostgreSQL schema migration and frontend typecheck/build.
+7. Preservation of stable deployment, existing SQLite/JSON source data and legacy HTML UI.
 
-The target must not turn an external Claude report into synthetic P5 test-case outcomes.
+This is a foundation increment only. It does not claim that existing SQLite/JSON data has already been migrated or that the running QEP application has switched to PostgreSQL.
 
 ## 2. Exact change boundary
 
-Compare `5c6093e606983ec79e9a707512bac742126a9f2f..6ea90e9dbe6188a86866329c0acb385f78175a7c`.
+Compare:
 
-Expected changed paths (exactly 12):
+`461a2863474d47c9ba4788a8e1ad90f6279210b3..cde0579bdf6a2a1a351657c44f5ac272a0f19e9c`
 
+Expected changed paths:
+
+- `.env.example`
+- `.github/workflows/quality-engine-tests.yml`
 - `README.md`
-- `backend/quality-engine/src/api_discovery/verification/__init__.py`
-- `backend/quality-engine/src/api_discovery/verification/independent.py`
-- `backend/quality-engine/src/api_discovery/web/server.py`
-- `backend/quality-engine/src/api_discovery/web/static/index.html`
-- `backend/quality-engine/tests/unit/test_independent_verification_api.py`
-- `backend/quality-engine/tests/unit/test_independent_verifications.py`
-- `backend/quality-engine/tests/unit/test_manual_claude_task_api.py`
-- `backend/quality-engine/tests/unit/test_p5_verification_results_api.py`
-- `docs/PRODUCT_DELIVERY_PLAN.md`
-- `docs/development/CLAUDE_TASK_INBOX_DEPLOYMENT.md`
-- `docs/product/MANUAL_CLAUDE_VERIFICATION_INTEGRATION.md`
+- `backend/quality-engine/README.md`
+- `backend/quality-engine/alembic.ini`
+- `backend/quality-engine/migrations/env.py`
+- `backend/quality-engine/migrations/script.py.mako`
+- `backend/quality-engine/migrations/versions/0001_create_projects.py`
+- `backend/quality-engine/pyproject.toml`
+- `backend/quality-engine/src/api_discovery/persistence/__init__.py`
+- `backend/quality-engine/src/api_discovery/persistence/database.py`
+- `backend/quality-engine/src/api_discovery/persistence/metadata.py`
+- `backend/quality-engine/tests/unit/test_postgresql_persistence_foundation.py`
+- `docs/ENGINEERING_UPGRADE_ROADMAP.md`
+- `docs/STORAGE_MIGRATION_BASELINE.md`
+- `docs/architecture/ADR-003-postgresql-persistence-tooling.md`
+- `docs/architecture/BASELINE_AUDIT_2026-12-31.md`
+- `docs/architecture/FRONTEND_ARCHITECTURE.md`
+- `docs/architecture/IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md`
+- `docs/architecture/IMPLEMENTATION_TASK_BREAKDOWN.md`
+- `docs/architecture/POSTGRESQL_MIGRATION_PLAN.md`
+- `docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md`
+- `frontend/.gitignore`
+- `frontend/README.md`
+- `frontend/index.html`
+- `frontend/package.json`
+- `frontend/src/App.tsx`
+- `frontend/src/main.tsx`
+- `frontend/src/styles.css`
+- `frontend/tsconfig.json`
+- `frontend/vite.config.ts`
+- `infrastructure/compose/docker-compose.qep-postgres.yml`
+- `scripts/dev/qep-postgres.sh`
 
-No qe-monitor or QE collaboration contract repository changes are expected in this round. No database migration, React migration, execution-launch feature, new external provider call or private-repository credential feature is in scope.
+No other paths are expected.
 
 ## 3. Acceptance procedure
 
-Run the repository's standard independent verifier against the exact target:
+Run the standard independent verifier against the exact target:
 
 ```text
-/verify-commit 6ea90e9dbe6188a86866329c0acb385f78175a7c
+/verify-commit cde0579bdf6a2a1a351657c44f5ac272a0f19e9c
 ```
 
-The review is read-only. Do not modify files, fix issues, stage, commit, push, create/switch branches, change Git refs, or alter the external `.workspace/ruoyi` checkout. Do not make real DeepSeek/Anthropic API calls or start/stop system services.
+Use the existing verifier's standard procedure. Do not duplicate its generic preflight/test steps in this contract.
 
-Use the existing verifier's standard procedure; do not duplicate its generic preflight/test steps in this contract. Record the exact target SHA, final result and evidence in the acceptance report.
+The review is read-only:
+- Do not modify, format, fix or generate tracked files.
+- Do not stage, commit, push, create/switch branches or move Git refs.
+- Do not modify or delete SQLite, JSON/JSONL, artifact or local workspace data.
+- Do not start, stop, recreate or migrate the stable QEP deployment or its database.
+- Do not start/stop the external RuoYi stack or modify `.workspace/ruoyi`.
+- Do not execute the QEP PostgreSQL Compose service against any existing/stable data.
+- Temporary ignored dependency/cache files required for verification are acceptable; do not commit them.
 
 ## 4. Required independent checks
 
-### A. Shared inbox and report contract
+### A. Backend dependency and URL boundary
 
-- An explicitly configured `QE_COLLABORATION_TASK_INBOX` must be non-empty and absolute; empty/relative configuration fails closed.
-- The immutable task snapshot retains the four business inputs, exact prompt snapshot and SHA-256, full Commit SHA, schema version and queued initial status.
-- URL/ref validation rejects credential-bearing URLs, malformed repository paths and unsafe Git refs.
-- Request media type, same-origin checks and the byte-size limit are enforced.
-- Event JSONL rejects malformed/non-object records, invalid IDs/status/timestamps/details and mismatched task identity with controlled errors.
-- Report parsing accepts the actual qe-monitor Agent SDK producer's `test_verdict` field and the legacy `verdict` alias. Do not silently map PASS_WITH_WARNINGS to PASS.
-- Report task/repository/branch/commit/prompt-hash provenance matches the immutable task snapshot.
-- Temporary files are not treated as tasks; task publication and report publication are atomic.
+- Confirm SQLAlchemy, Alembic and psycopg 3 are declared in the backend project dependencies.
+- Confirm importing the persistence package does not open a database connection.
+- Confirm missing `QE_DATABASE_URL` fails closed.
+- Confirm SQLite and non-psycopg drivers are rejected.
+- Confirm a valid `postgresql+psycopg` URL is accepted.
+- Confirm engine creation is lazy and enables connection pre-ping.
+- Confirm the database readiness helper executes only a read-only `SELECT 1`.
 
-### B. Independent-verification persistence
+### B. Alembic schema
 
-- Each external task maps idempotently to one durable IndependentVerificationRecord.
-- Preserve repository URL, branch, exact target SHA, exact prompt snapshot/hash, project association when exactly one registered project matches, task ID, event history, report snapshot and provider/model metadata.
-- Task event history and human decision history are append-only; changed task snapshots, event rewrites or report rewrites are rejected.
-- Task status, execution status, agent verdict and human decision remain distinct.
-- Human decisions cannot be set by the agent; negative/follow-up decisions require a note and are only available after a terminal task with a published report.
-- Unmatched project tasks remain explicitly unassociated; do not guess a project.
-- The history list synchronizes available task snapshots/events/reports from the shared inbox and remains queryable after browser refresh.
-- Claude findings/evidence do not create TestScenario, TestCase, TestCaseResult, TestReport, P6 Finding or a synthetic VerificationRun.
+- Review `alembic.ini`, `migrations/env.py`, migration template and initial revision.
+- Confirm Alembic requires an explicit `QE_DATABASE_URL`.
+- Confirm initial `projects` table columns, primary key, unique source path, defaults and created-at index match SQLAlchemy Core metadata.
+- Confirm upgrade from an empty PostgreSQL database succeeds.
+- Confirm downgrade to base and re-upgrade succeeds.
+- Check the GitHub Actions PostgreSQL migration job for the exact target commit.
+- Do not infer that existing SQLite records have been migrated: this increment only creates the PostgreSQL schema foundation.
 
-### C. P5 formal verification results
+### C. PostgreSQL development Compose isolation
 
-- Project-scoped list/detail APIs expose persisted VerificationRun, ExecutionRecord, TestCaseResult, TestReport and ArtifactRecord records.
-- Per-case outcomes remain distinct from process execution status and run lifecycle.
-- Artifact download checks project/run/artifact ownership, normalized relative paths, symlink boundaries, regular-file type, size and SHA-256.
-- P5 results are displayed in a separate browser workbench from both the Test Asset Library and Claude Independent Verification History.
-- No execution launch or fake/mock result is enabled by this read-only workbench.
+- Review `docker-compose.qep-postgres.yml` and `scripts/dev/qep-postgres.sh`.
+- Confirm PostgreSQL has its own service, volume, network/project identity and configurable host port.
+- Confirm it is separate from the existing RuoYi MySQL/Redis Compose file and does not reuse its data volume.
+- Confirm the example configuration contains placeholders only, not real credentials.
+- Compose configuration validation is read-only; do not start the service as part of this review unless the standard verifier explicitly provisions an isolated disposable test database.
+- Do not run destructive volume removal commands.
 
-### D. Browser workflow
+### D. Frontend scaffold
 
-- Claude task submission disables duplicate submissions and stale polling responses cannot overwrite a newer task.
-- Task ID can be restored/re-queried after refresh or timeout; prompt hash and target revision remain visible.
-- Independent-verification history/detail shows task status, verdict, findings/evidence provenance and human decision history separately.
-- P5 result list/detail shows per-case outcomes, report provenance, execution metadata and verified artifact download links.
-- Loading, empty, unavailable, invalid and server-error states are visible.
-- User-provided report text is rendered as text, not executable HTML.
+- Confirm `frontend/` is an independent React/TypeScript/Vite application.
+- Confirm direct versions align with the inspected AEW baseline: React 19, React Router 7, TypeScript 5.8 and Vite 6.
+- Confirm Vite `/api` proxy target is configurable and does not expose database credentials.
+- Confirm the app is only a foundation shell; do not treat placeholder copy as implemented System Testing or Acceptance Testing functionality.
+- Run `npm install --no-package-lock` and `npm run build` from `frontend/` if network/dependency access is available.
+- Check the GitHub Actions frontend-build job for the exact target commit.
 
-### E. Tests and documentation
+Known non-blocking gap: the frontend lockfile, Vitest/Playwright setup, TanStack Query and shadcn/ui/Tailwind component foundation are not yet committed. They remain WP-12 follow-up tasks. Do not claim the frontend is fully productized.
 
-- Review the new unit/API tests and their boundary coverage.
-- Confirm the deployment guide documents the actual task, event, report, permission and artifact-root contracts.
-- Confirm the product plan distinguishes test assets, external independent verification and P5 formal execution results.
-- Confirm the README does not describe Claude agent conclusions as authoritative platform test outcomes.
+### E. Legacy UI and stable-environment safety
+
+- Confirm the existing `backend/quality-engine/src/api_discovery/web/` implementation is not deleted or modified in this increment.
+- Confirm the existing `ProjectRegistry` runtime still uses its current SQLite implementation; the new PostgreSQL engine/migration is not wired as an automatic production fallback or startup migration.
+- Confirm no data migration, database cutover, stable service restart, container operation or RuoYi operation is included.
+- Confirm no automatic stable deployment/promotion is introduced.
+
+### F. Documentation and task sequencing
+
+- Confirm the integrated roadmap includes PostgreSQL, independent frontend, System Testing, Acceptance Testing, Evidence and Worker/Runtime stages.
+- Confirm the old roadmap is explicitly superseded and does not retain a contradictory stage sequence.
+- Confirm the task breakdown records dependencies and current WP-00/WP-10/WP-12 progress.
+- Confirm PostgreSQL migration preserves relational/JSONB/filesystem boundaries and the rollback-after-new-writes caveat.
+- Confirm frontend API contracts remain backend-owned and the legacy UI is reference-only until accepted retirement.
 
 ## 5. CI evidence
 
-The target commit's GitHub Actions run `52919429119` completed successfully with:
+The target commit is associated with GitHub Actions run `52979745855`. Inspect the completed run and report the exact conclusion of:
+- Python test suite;
+- PostgreSQL schema migrations;
+- React frontend typecheck/build.
 
-- 545 passed
-- 3 skipped
-- 0 failed
-
-Treat this as deterministic CI evidence only. It does not prove a live qe-monitor/DeepSeek integration or a browser session against the user's running QEP instance. Do not claim those runtime checks were executed in this review.
+A missing, cancelled or still-running job is not a pass. Do not infer a CI result from workflow configuration.
 
 ## 6. Final result
 
-Return exactly one of PASS, PASS_WITH_WARNINGS, FAIL or BLOCKED, with concise evidence and any remaining findings. The repository owner makes the final acceptance decision.
+Return exactly one of PASS, PASS_WITH_WARNINGS, FAIL or BLOCKED, with:
+- exact target SHA;
+- CI job conclusions;
+- verifier/test evidence;
+- any migration, security, compatibility or frontend build findings;
+- explicit statement that no stable environment or existing user data was changed.
 
-After acceptance, a separate local deployment/real-task smoke test is still required against the user's configured QEP 8765 and qe-monitor service. Preserve all existing local uncommitted changes; do not overwrite or clean the user's working tree as part of this review.
+The repository owner makes the final acceptance decision. After this foundation increment is accepted, the next implementation work is the PostgreSQL repository/unit-of-work boundary and Project Registry migration in an isolated test environment, followed by bounded migration of JSON business repositories.
