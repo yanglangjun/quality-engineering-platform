@@ -244,12 +244,12 @@ These are long-term stages. They do not block the initial PostgreSQL/frontend/Sy
 | ExecutionTask / DurableRegressionExecutionService | Retain task persistence/recovery concepts; reconcile with new domain task contracts |
 | Executor / DockerExecutor | Retain as temporary Test Runner foundation |
 | JUnit parser / result reconciliation | Retain as deterministic result ingestion |
-| VerificationRun / result / artifact records | Retain and migrate with their distinct lifecycle semantics |
+| VerificationRun / result / artifact records | Re-establish required lifecycle semantics in new aggregates; do not import historical records |
 | Finding / QualityGate / RepairTask | Retain and extend into System Finding and purpose-specific evaluations |
 | `backend/web` HTML/JS | Freeze as legacy/reference; no new product workflow; retire only at Stage 6 |
-| SQLite Project Registry | Migrate to PostgreSQL |
-| JSON business repositories/events | Migrate to relational tables + selective JSONB |
-| Filesystem artifacts | Keep external; migrate metadata and verify byte integrity |
+| SQLite Project Registry | Keep legacy data as reference; use the PostgreSQL Project Registry without historical import |
+| JSON business repositories/events | Rebuild required behavior in PostgreSQL; no historical import or dual-write |
+| Filesystem artifacts | Keep external; persist metadata for new artifacts and verify byte integrity |
 
 ## 8. Definition of done for every work package
 
@@ -257,7 +257,7 @@ These are long-term stages. They do not block the initial PostgreSQL/frontend/Sy
 - API/schema/data changes are documented and versioned.
 - Deterministic backend tests and CI checks pass.
 - Frontend changes pass type-check/build and relevant component/browser checks.
-- Data migrations include reconciliation and failure/restart coverage.
+- Persistence changes include transaction, failure/recovery, fresh-install and artifact-reconciliation coverage.
 - No secrets, user data or local workspace artifacts are committed.
 - Independent Claude verification is read-only and runs `/verify-commit <SHA>` plus only the stage-specific checks not already covered by the verifier.
 - Any visual/interaction acceptance is explicitly left for or completed by the repository owner.
