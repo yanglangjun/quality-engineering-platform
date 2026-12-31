@@ -1,5 +1,6 @@
 import hashlib
 import sqlite3
+from uuid import uuid4
 from datetime import datetime, timezone
 
 import pytest
@@ -9,7 +10,7 @@ from api_discovery.persistence.metadata import projects
 from api_discovery.persistence.project_registry_import import import_sqlite_project_registry
 
 
-def create_legacy_database(path):
+def create_legacy_database(path, project_id="project-legacy-1"):
     connection = sqlite3.connect(path)
     connection.execute(
         """CREATE TABLE projects (
@@ -32,7 +33,7 @@ def create_legacy_database(path):
          source_type, repository_url, default_branch, test_branch)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            "project-legacy-1",
+            project_id,
             "Legacy Demo",
             "/workspace/demo",
             "jave",
@@ -51,7 +52,8 @@ def create_legacy_database(path):
 
 def test_import_is_read_only_idempotent_and_preserves_identity(tmp_path, postgres_engine):
     source = tmp_path / "projects.sqlite3"
-    create_legacy_database(source)
+    project_id = "project-legacy-" + uuid4().hex
+    create_legacy_database(source, project_id)
     before = hashlib.sha256(source.read_bytes()).hexdigest()
 
     first = import_sqlite_project_registry(source, postgres_engine)
@@ -66,7 +68,7 @@ def test_import_is_read_only_idempotent_and_preserves_identity(tmp_path, postgre
 
     with postgres_engine.connect() as connection:
         row = connection.execute(
-            select(projects).where(projects.c.project_id == "project-legacy-1")
+            select(projects).where(projects.c.project_id == project_id)
         ).mappings().one()
     assert row["name"] == "Legacy Demo"
     assert row["language"] == "Java"
@@ -77,11 +79,12 @@ def test_import_is_read_only_idempotent_and_preserves_identity(tmp_path, postgre
 
 def test_import_rejects_conflicting_existing_project(tmp_path, postgres_engine):
     source = tmp_path / "projects.sqlite3"
-    create_legacy_database(source)
+    project_id = "project-legacy-" + uuid4().hex
+    create_legacy_database(source, project_id)
     with postgres_engine.begin() as connection:
         connection.execute(
             projects.insert().values(
-                project_id="project-legacy-1",
+                project_id=project_id,
                 name="Different Project",
                 source_path="/workspace/different",
                 created_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
@@ -90,7 +93,7 @@ def test_import_rejects_conflicting_existing_project(tmp_path, postgres_engine):
     with pytest.raises(ValueError, match="differs"):
         import_sqlite_project_registry(source, postgres_engine)
     with postgres_engine.begin() as connection:
-        connection.execute(delete(projects).where(projects.c.project_id == "project-legacy-1"))
+        connection.execute(delete(projects).where(projects.c.project_id == project_id))
 
 
 def test_import_requires_projects_table(tmp_path, postgres_engine):
