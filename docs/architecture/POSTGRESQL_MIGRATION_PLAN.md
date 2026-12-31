@@ -1,7 +1,7 @@
 # PostgreSQL Foundation and Persistence Rebuild Plan
 
 > Status: PostgreSQL foundation and Project Registry PostgreSQL implementation exist; next work follows the clean persistence rebuild decision
-> Decision: [ADR-004 — No Historical Business-Data Migration](ADR-004-no-historical-data-migration.md)
+> Decisions: [ADR-004 — No Historical Business-Data Migration](ADR-004-no-historical-data-migration.md), [ADR-005 — P1 Persistence Implementation Decisions](ADR-005-p1-persistence-implementation-decisions.md)
 > Architecture: [QEP Persistence Architecture](PERSISTENCE_ARCHITECTURE.md)
 > Tooling: [ADR-003 — PostgreSQL Persistence and Migration Tooling](ADR-003-postgresql-persistence-tooling.md)
 
