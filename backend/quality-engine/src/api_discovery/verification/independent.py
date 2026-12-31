@@ -263,7 +263,7 @@ class JsonIndependentVerificationRepository:
             created_at = _parse_time(task.get("created_at"), "created_at")
             latest = events[-1] if events else None
             details = latest.get("details", {}) if latest else {}
-            verdict = report.get("verdict") if report else details.get("test_verdict")
+            verdict = report.get("test_verdict", report.get("verdict")) if report else details.get("test_verdict")
             execution_status = report.get("execution_status") if report else details.get("execution_status")
             agent = report.get("agent", {}) if report else {}
             record = IndependentVerificationRecord(

@@ -105,6 +105,14 @@ def test_human_decisions_are_append_only_and_require_notes_for_negative_outcomes
     assert repo.load(TASK_ID).human_decisions == followed.human_decisions
 
 
+def test_sync_accepts_qe_monitor_test_verdict_field_when_creating_record(tmp_path):
+    repo = JsonIndependentVerificationRepository(tmp_path)
+    value = report()
+    created = repo.sync_task(task(), [], value, project_id=None)
+    assert created.verdict == "PASS_WITH_WARNINGS"
+    assert created.report["test_verdict"] == "PASS_WITH_WARNINGS"
+
+
 def test_record_rejects_prompt_hash_mismatch_and_invalid_verdict():
     value = task()
     with pytest.raises(ValueError, match="does not match"):
