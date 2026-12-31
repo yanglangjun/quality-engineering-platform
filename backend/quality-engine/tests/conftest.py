@@ -40,8 +40,8 @@ def postgres_engine():
 
 @pytest.fixture(autouse=True)
 def isolate_project_registry(postgres_engine):
-    # Project Registry is a shared integration resource in the CI PostgreSQL
-    # database. Each test starts and ends with an empty registry table.
+    # PostgreSQL is shared across integration tests in the CI job. Clear the
+    # P1 tables child-first so RESTRICT foreign keys remain meaningful.
     with postgres_engine.begin() as connection:
         _clear_project_data(connection)
     yield
