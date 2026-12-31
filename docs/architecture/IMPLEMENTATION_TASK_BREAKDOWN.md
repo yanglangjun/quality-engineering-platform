@@ -1,6 +1,6 @@
 # QEP Architecture Modernization — Work Package Breakdown
 
-> **Persistence amendment (2027-01-01):** Governed by [ADR-004](ADR-004-no-historical-data-migration.md) and [Persistence Architecture](PERSISTENCE_ARCHITECTURE.md). WP-11 is not a historical data migration. Do not import legacy SQLite/JSON/JSONL records. Start the new system from an empty PostgreSQL database; retain validated domain semantics, and leave legacy data untouched as reference.
+> **Persistence decisions (2027-01-01):** Governed by [ADR-004](ADR-004-no-historical-data-migration.md), [ADR-005](ADR-005-p1-persistence-implementation-decisions.md) and [Persistence Architecture](PERSISTENCE_ARCHITECTURE.md). No historical SQLite/JSON/JSONL business records are imported. P1 uses SQLAlchemy Core and a PostgreSQL-backed task queue, and delivers the complete `TestScenario → TestCase → RegressionPlan → ExecutionTask → Worker Claim` persistence slice. Legacy data remains untouched as reference.
 
 > Parent roadmap: [Integrated Architecture Implementation Roadmap](IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md)
 > Baseline SHA: `461a2863474d47c9ba4788a8e1ad90f6279210b3`
@@ -26,7 +26,8 @@ This backlog turns the adopted roadmap into dependency-aware, independently veri
 WP-00 Baseline audit and decisions
   +--> WP-10 PostgreSQL foundation and schema migrations
   |      +--> WP-11 Legacy persistence boundary and retirement assessment
-  |              +--> WP-20 System Testing backend vertical slice
+  |              +--> WP-14 P1 test-asset-to-worker-claim persistence vertical slice
+  |                      +--> WP-20 System Testing backend vertical slice
   |                      +--> WP-30 Acceptance Testing backend slice
   |                              +--> WP-40 Evidence/diagnostic workbench
   |                                      +--> WP-50 Worker/Runtime expansion
@@ -53,7 +54,7 @@ Tasks:
 - Inspect all current API routes and map reusable backend services to API contracts.
 - Confirm qe-monitor's externally documented inbox/source/sandbox contract; do not infer unreadable internals.
 - Record the actual AEW technology baseline and dependency distinctions.
-- Decide SQLAlchemy 2.x + Alembic + psycopg 3 versus direct psycopg; document the selected choice in an ADR.
+- Confirm the adopted SQLAlchemy 2.x Core + Alembic + psycopg 3 toolchain and record implementation boundaries in ADR-003/ADR-005.
 - Define the first System Testing vertical slice and its API/evidence contract.
 
 Acceptance:
@@ -64,19 +65,20 @@ Acceptance:
 
 ## WP-10 — PostgreSQL foundation
 
-**Purpose:** make PostgreSQL the new authoritative platform persistence boundary.
+**Purpose:** make PostgreSQL the new authoritative platform persistence boundary and provide the repository/transaction foundation used by the first vertical slice.
 
 Tasks:
 - Add independent PostgreSQL service configuration for development and isolated CI.
 - Add connection settings, connection lifecycle, health/readiness and safe startup failure behavior.
 - Add schema migration framework and initial baseline migration.
-- Define repositories/unit-of-work and transaction boundaries.
-- Add test database creation/cleanup fixtures and migration smoke tests.
+- Define SQLAlchemy Core repositories, connection/session lifecycle and explicit Unit-of-Work/transaction boundaries; do not introduce ORM.
+- Add isolated PostgreSQL test database fixtures and migration smoke tests.
 - Add backup/restore operational scripts/documentation without targeting stable data.
 
 Acceptance:
 - Fresh PostgreSQL can be provisioned independently.
 - Backend migrations run from an empty database and upgrade deterministically.
+- SQLAlchemy Core repositories and explicit transaction boundaries are covered by PostgreSQL integration tests.
 - Backend health/readiness distinguishes unavailable database from application readiness.
 - No SQLite or JSON production data has been deleted or rewritten.
 
@@ -98,6 +100,36 @@ Acceptance:
 - No dual-write exists between PostgreSQL and JSON/JSONL for the same aggregate.
 - Legacy data has not been imported, reset, deleted or modified.
 - Each legacy path has an explicit keep-as-reference, replace, or later-retire disposition.
+
+## WP-14 — P1 test-asset-to-worker-claim persistence vertical slice
+
+**Purpose:** prove the PostgreSQL persistence foundation through the first complete backend business workflow, from reusable test assets to durable task ownership by a Worker.
+
+**Approved decisions:** SQLAlchemy Core; PostgreSQL-backed task queue; no Redis/RabbitMQ in P1. See [ADR-005](ADR-005-p1-persistence-implementation-decisions.md).
+
+**Vertical path:** `TestScenario → TestCase → RegressionPlan → ExecutionTask → Worker Claim`.
+
+Tasks:
+- Implement project-scoped TestScenario and TestCase relational persistence, validation and lifecycle.
+- Implement RegressionPlan and ordered RegressionPlanItem membership with foreign keys, uniqueness and deterministic ordering.
+- Keep identity, ownership, status and relationships relational; use JSONB only for bounded, versioned nested definitions/configuration.
+- Implement ExecutionTask, ExecutionAttempt and append-only ExecutionTaskEvent records.
+- Bind each task to an immutable plan/revision/configuration snapshot.
+- Persist task creation, idempotency reservation, initial event and snapshot in one transaction.
+- Implement worker registration/identity sufficient for claim, and claim eligible tasks with PostgreSQL `FOR UPDATE SKIP LOCKED`.
+- Persist lease expiry and monotonically increasing lease epoch/fencing token; define heartbeat, expiry, reclaim, retry limits and terminal transitions.
+- Reject task/attempt writes from stale lease epochs.
+- Keep claim transactions short; execute no external process while holding database locks.
+- Add API contracts for scenario/case/plan creation and reading, task submission and Worker claim.
+- Add deterministic PostgreSQL integration tests for rollback, duplicate idempotency keys, concurrent claims, lease heartbeat/expiry/reclaim, stale-worker fencing and abandoned-claim recovery.
+
+Acceptance:
+- A fresh PostgreSQL database initializes entirely through Alembic migrations.
+- The complete vertical path can be exercised through backend APIs and a lightweight test Worker without running arbitrary user workloads.
+- Task, attempt, idempotency and required event writes obey the documented transaction boundaries.
+- Concurrent Workers cannot both own the same active task claim.
+- Expired claims can be safely reclaimed; stale lease epochs cannot mutate the current attempt or publish terminal results.
+- No Redis/RabbitMQ, historical data import, destructive database reset, full executor, Docker runtime, artifact pipeline, findings/repair workflow, frontend journey or qe-monitor protocol redesign is introduced by this work package.
 
 ## WP-12 — Independent frontend scaffold
 
@@ -260,19 +292,18 @@ Acceptance:
 
 | Work package | Status | Evidence / next action |
 |---|---|---|
-| WP-00 | Partially complete | Code-backed inventory and ADR-003 are committed. Confirm remaining qe-monitor boundary details and freeze the first System Testing API/evidence contract before the first end-to-end slice. |
-| WP-10 | Foundation established | PostgreSQL engine/metadata/Alembic foundation is committed; Project Registry reads/writes use PostgreSQL; startup fails closed when PostgreSQL or the schema is unavailable; Project Registry tests run against isolated PostgreSQL. Historical SQLite importer remains legacy tooling and is not part of the new-system path. CI evidence recorded in the historical baseline remains tied to its exact SHA. Next: prove fresh-database initialization and no legacy-store startup dependency. |
+| WP-00 | Architecture inventory complete; qe-monitor contract remains scoped separately | Code-backed inventory and ADR-003/ADR-004/ADR-005 are committed. The P1 persistence decisions and first backend vertical slice are now explicit. qe-monitor contract details are required only before the later integration slice. |
+| WP-10 | Foundation established; P1 completion pending | PostgreSQL engine/metadata/Alembic foundation is committed; Project Registry reads/writes use PostgreSQL; startup fails closed when PostgreSQL or the schema is unavailable; Project Registry tests run against isolated PostgreSQL. SQLAlchemy Core is the adopted data-access style. Next: verify empty-database initialization and complete the shared repository/transaction pattern as part of WP-14. |
 | WP-12 | Scaffold started | React/TypeScript/Vite/React Router application exists under `frontend/`; its independent typecheck/build job passed in GitHub Actions #52979745855. The lockfile and Vitest/Playwright foundation remain outstanding. Next: establish deterministic dependency locking and add frontend tests. |
-| WP-11 | Re-scoped | Replace the old import/reconciliation work package with a legacy persistence boundary assessment. No historical SQLite/JSON/JSONL records will be imported. Map remaining runtime dependencies, implement new domain persistence in vertical slices, and retire legacy paths only after accepted replacements. |
-| WP-13 | Not started | Begins after WP-12 scaffold and verified backend API contract. |
-| WP-20 / WP-21 | Not started | First complete System Testing vertical slice after persistence and API foundations. |
+| WP-11 | Re-scoped | Legacy persistence boundary assessment only. No historical SQLite/JSON/JSONL records will be imported. Keep legacy stores untouched; retire a runtime path only with an accepted replacement and proof of no remaining call sites. |
+| WP-14 | Approved; not started | First P1 persistence vertical slice: Scenario → Case → RegressionPlan → ExecutionTask → Worker Claim, using SQLAlchemy Core and PostgreSQL queue semantics. |\n| WP-13 | Not started | Begins after WP-12 scaffold and verified backend API contract. |
+| WP-20 / WP-21 | Not started | System Testing product workflow follows the accepted P1 persistence/Worker-claim foundation. |
 
 ## Current execution queue
 
-1. Verify the PostgreSQL migration CI job and correct any migration/runtime issues.
-2. Independently verify the frontend scaffold; establish its lockfile and deterministic CI build.
-3. Complete WP-00's qe-monitor contract and first System Testing API/evidence contract.
-4. Verify PostgreSQL repository/unit-of-work boundaries and clean initialization; retain legacy SQLite data without importing it.
-5. Implement new domain persistence in bounded, independently accepted vertical slices; do not migrate legacy JSON repositories.
-6. Connect the React shell to verified project/commit APIs, then implement the System Testing vertical slice.
-7. Continue in dependency order; do not skip independent acceptance gates.
+1. Complete WP-14 in dependency order: SQLAlchemy Core repository/transaction pattern, Scenario/Case/RegressionPlan persistence, then durable ExecutionTask and Worker Claim.
+2. Prove empty-database Alembic initialization and deterministic PostgreSQL integration tests, including rollback, idempotency, concurrent claims, lease recovery and stale-worker fencing.
+3. Keep the existing frontend scaffold work (WP-12) moving independently; it does not block the backend P1 persistence slice.
+4. After WP-14 acceptance, proceed to the real System Testing execution/evidence workflow (WP-20) and its React journey (WP-21).
+5. Define qe-monitor integration only when the later workflow requires it and only from its verified external contract.
+6. Continue in dependency order; do not import legacy data or modify stable services/databases/workspaces.
