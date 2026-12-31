@@ -121,6 +121,10 @@ def test_http_task_submission_and_status_readback(http_server, tmp_path, monkeyp
     stored = json.loads((inbox / (task_id + ".json")).read_text(encoding="utf-8"))
     assert stored["target_commit_sha"] == "a" * 40
     assert stored["prompt_sha256"] == created["prompt_sha256"]
+    record_path = tmp_path / "state" / "verification-records" / "independent-verifications" / (task_id + ".json")
+    record_payload = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record_payload["record"]["task_id"] == task_id
+    assert record_payload["record"]["project_id"] is None
     assert not list(inbox.glob("*.tmp"))
     with urlopen(http_server + "/api/claude-test-tasks/" + task_id) as response:
         state = json.loads(response.read())
@@ -140,6 +144,11 @@ def test_http_task_submission_and_status_readback(http_server, tmp_path, monkeyp
         state = json.loads(response.read())
     assert state["status"] == "completed"
     assert state["report"]["verdict"] == "PASS_WITH_WARNINGS"
+    assert state["verification_id"] == task_id
+    updated_record = json.loads(record_path.read_text(encoding="utf-8"))["record"]
+    assert updated_record["task_status"] == "completed"
+    assert updated_record["verdict"] == "PASS_WITH_WARNINGS"
+    assert updated_record["task_events"][0]["event_id"] == event["event_id"]
 
 
 def test_http_task_submission_rejects_bad_content_type_and_relative_inbox(http_server, tmp_path, monkeypatch):
