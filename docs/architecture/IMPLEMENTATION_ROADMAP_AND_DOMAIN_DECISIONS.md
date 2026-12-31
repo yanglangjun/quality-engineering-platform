@@ -219,18 +219,19 @@ Two coordinated workstreams:
 
 These are long-term stages. They do not block the initial PostgreSQL/frontend/System Testing/Acceptance Testing modernization and must not be implemented speculatively during the foundation stages.
 
-## 6. Data migration and release guardrails
+## 6. Persistence and release guardrails
 
-1. Never migrate or modify the external RuoYi MySQL/Redis data as part of QEP PostgreSQL migration.
-2. Never copy source repositories, Git credentials, API secrets or large artifact bytes into PostgreSQL by default.
-3. Migration source data must be backed up and treated as immutable during dry-run/reconciliation.
-4. Preserve stable identifiers where possible. Any unavoidable ID mapping must be explicit, durable and reversible.
-5. Use deterministic batches, idempotent reruns, checksums/counts/relationship reconciliation and failure checkpoints.
-6. Do not maintain indefinite dual-write. Define a bounded cutover and a tested recovery strategy.
-7. A rollback after PostgreSQL has accepted new writes must account for those writes; simply pointing the application back to an old SQLite snapshot is not a safe rollback.
-8. Keep the stable deployment and its database untouched throughout development and isolated acceptance.
-9. Production/stable cutover is a separate manually authorized operation after exact-SHA CI and independent acceptance, with a verified backup and recovery plan.
-10. Automated tests or Claude PASS do not authorize deployment or promotion.
+1. Do not import historical QEP business records from SQLite, JSON or JSONL into the next-generation persistence model.
+2. A fresh PostgreSQL database must initialize from versioned Alembic migrations without legacy workspace files.
+3. Do not automatically run legacy importers during application startup, tests or deployment.
+4. Preserve validated business rules and invariants through redesigned domain models and tests; do not preserve legacy storage layouts merely for compatibility.
+5. PostgreSQL is the sole authoritative store for formal QEP business records. No indefinite dual-write or JSON/JSONL parallel source of truth.
+6. Keep source repositories, Git credentials, API secrets, external runtime state and large artifact bytes outside ordinary PostgreSQL payloads.
+7. Design coordinated PostgreSQL and artifact-store backup/restore; test restore in an isolated environment.
+8. Do not reset, truncate, delete or modify existing local/stable databases, workspace data or legacy archives without a separately approved operation.
+9. Keep the stable deployment and its database untouched throughout development and isolated acceptance.
+10. Stable cutover/promotion is a separate manually authorized operation after exact-SHA CI, independent acceptance, verified backup and recovery readiness.
+11. Automated tests or Claude PASS do not authorize deployment or promotion.
 
 ## 7. Existing capability disposition
 
