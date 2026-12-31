@@ -76,11 +76,11 @@ def read_task_events(inbox, task_id):
             value = json.loads(line)
             if not isinstance(value, dict):
                 raise TaskRecordCorruptError(f"event line {line_number} must be a JSON object")
-            if (value.get("schema_version") != 1 or isinstance(value.get("schema_version"), bool)
+            if (type(value.get("schema_version")) is not int or value.get("schema_version") != 1
                     or value.get("task_id") != task_id
                     or not isinstance(value.get("event_id"), str)
                     or not _TASK_ID.fullmatch(value["event_id"])
-                    or value.get("status") not in _TASK_EVENT_STATUSES
+                    or not isinstance(value.get("status"), str) or value.get("status") not in _TASK_EVENT_STATUSES
                     or not isinstance(value.get("occurred_at"), str)
                     or not isinstance(value.get("details"), dict)):
                 raise TaskRecordCorruptError(f"event line {line_number} violates the task event contract")
@@ -103,7 +103,7 @@ def read_task_report(inbox, task_id):
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise TaskRecordCorruptError("The task report could not be read or decoded") from exc
     if (not isinstance(report, dict) or report.get("task_id") != task_id
-            or report.get("verdict") not in _TASK_VERDICTS
+            or not isinstance(report.get("verdict"), str) or report.get("verdict") not in _TASK_VERDICTS
             or not isinstance(report.get("execution_status"), str)
             or not isinstance(report.get("summary"), str)
             or not isinstance(report.get("findings"), list)

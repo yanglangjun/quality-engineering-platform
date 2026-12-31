@@ -238,6 +238,7 @@ async function pollClaudeTask(taskId,attempt=0,generation=claudePollGeneration){
  try{
   const data=await api("/api/claude-test-tasks/"+encodeURIComponent(taskId));
   if(activeClaudeTaskId!==taskId||generation!==claudePollGeneration)return;
+  if(!activeClaudeTaskMeta&&data.task)activeClaudeTaskMeta={task_id:taskId,target_commit_sha:data.task.target_commit_sha,prompt_sha256:data.task.prompt_sha256};
   const event=data.latest_event||{},details=event.details||{};
   const labels={queued:"排队中",claimed:"已领取",prepared:"代码工作区已准备",running:"Claude 正在测试",completed:"测试执行完成",failed:"执行失败",blocked:"任务受阻",cancelled:"已取消"};
   const verdictLabels={PASS:"通过",PASS_WITH_WARNINGS:"有警告但通过",FAIL:"未通过",BLOCKED:"受阻",INCONCLUSIVE:"结论不确定",INSUFFICIENT_EVIDENCE:"证据不足"};
