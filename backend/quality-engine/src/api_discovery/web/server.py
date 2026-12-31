@@ -170,6 +170,36 @@ def independent_verification_payload(record):
     value["human_decision"] = record.human_decision
     return value
 
+def sync_project_task_records(registry, project_id, repository):
+    warnings = []
+    expected = canonical_repository_url(repository)
+    if expected is None:
+        return warnings
+    try:
+        inbox = collaboration_inbox_path(registry)
+        if not inbox.is_dir():
+            return warnings
+        task_ids = set()
+        for folder in _TASK_STATUS_DIRS:
+            directory = inbox / folder
+            if directory.is_dir():
+                task_ids.update(path.stem for path in directory.glob("*.json") if _TASK_ID.fullmatch(path.stem))
+        for task_id in sorted(task_ids):
+            try:
+                task = read_task_snapshot(inbox, task_id)
+                if task is None or canonical_repository_url(task["repository_url"]) != expected:
+                    continue
+                events = read_task_events(inbox, task_id)
+                report = read_task_report(inbox, task_id)
+                independent_verifications.sync_task(task, events, report, project_id=project_id)
+            except (TaskRecordCorruptError, OSError, ValueError) as exc:
+                warnings.append({"task_id": task_id, "message": str(exc)})
+    except (TaskInboxConfigurationError, OSError) as exc:
+        warnings.append({"message": str(exc)})
+    return warnings
+
+
+
 
 def validate_task_repository_url(repository_url):
     parsed = urlparse(repository_url)
@@ -524,6 +554,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                             return
                         self.send_json(200, {"verification": independent_verification_payload(record)})
                     else:
+                        project = registry.get(project_id)
+                        sync_warnings = sync_project_task_records(registry, project_id, project.get("repository_url"))
                         query = parse_qs(parsed_path.query)
                         records = independent_verifications.list_for_project(project_id, limit=100)
                         commit_filter = query.get("commit_sha", [""])[0].lower()
@@ -533,7 +565,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                                    if (not commit_filter or item.target_commit_sha.startswith(commit_filter))
                                    and (not verdict_filter or item.verdict == verdict_filter)
                                    and (not decision_filter or item.human_decision == decision_filter)]
-                        self.send_json(200, {"verifications": [independent_verification_payload(item) for item in records]})
+                        self.send_json(200, {"verifications": [independent_verification_payload(item) for item in records],
+                                             "sync_warnings": sync_warnings})
                 except ProjectNotFoundError:
                     self.error(404, "project_not_found", "Project was not found")
                 except VerificationRecordNotFoundError:
