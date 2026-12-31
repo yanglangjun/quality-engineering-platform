@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import tempfile
 import subprocess
 from uuid import uuid4
 
@@ -230,6 +231,29 @@ class ProjectRegistry:
             default_branch = branches[0]
         return {"branches": branches, "default_branch": default_branch}
 
+    def inspect_remote(self, repository_url, branch=None):
+        """Inspect a remote repository using the service user's configured Git credentials."""
+        url = self._validate_remote(repository_url)
+        remote = self.remote_branches(url)
+        selected = str(branch or remote["default_branch"]).strip()
+        if selected not in remote["branches"]:
+            raise ProjectError("The selected branch does not exist in the remote repository")
+        with tempfile.TemporaryDirectory(prefix="qep-git-inspect-") as temporary:
+            target = Path(temporary) / "repository"
+            self._run([
+                "git", "clone", "--depth", "1", "--no-tags", "--single-branch",
+                "--branch", selected, "--", url, str(target),
+            ], timeout=max(self.git_timeout, 300.0))
+            language, framework = self._detect_technology(target)
+        return {
+            "repository_url": url,
+            "branches": remote["branches"],
+            "default_branch": remote["default_branch"],
+            "selected_branch": selected,
+            "language": language,
+            "framework": framework,
+        }
+
     @staticmethod
     def _detect_technology(path):
         root = Path(path)
@@ -351,6 +375,13 @@ class ProjectRegistry:
             raise ProjectNotFoundError("Project was not found")
         return self._row(row)
 
+    def delete(self, project_id):
+        """Unregister a project without deleting its managed working copy."""
+        project = self.get(project_id)
+        with closing(self._db()) as db, db:
+            db.execute("DELETE FROM projects WHERE project_id=?", (project_id,))
+        return project
+
     def branches(self, project_id):
         project = self.get(project_id)
         path = self._path(project["path"])
@@ -375,12 +406,21 @@ class ProjectRegistry:
             return {"available": False, "path": project["path"], "error": str(exc),
                     "test_branch": project.get("test_branch")}
 
-    def revisions(self, project_id, limit=50):
+    def revisions(self, project_id, limit=50, refresh=False):
         if not 1 <= limit <= 100:
             raise ProjectError("Revision limit must be between 1 and 100")
-        path = self._path(self.get(project_id)["path"])
-        output = self._git(path, "log", "-{}".format(limit), "--date=iso-strict",
-                           "--format=%H%x1f%s%x1f%an%x1f%aI%x1f%P")
+        project = self.get(project_id)
+        path = self._path(project["path"])
+        revision_ref = "HEAD"
+        if refresh and project.get("repository_url"):
+            branch = project.get("test_branch") or project.get("default_branch")
+            if not branch or self._git(path, "check-ref-format", "--branch", branch).strip() != branch:
+                raise ProjectError("The configured test branch is not a valid Git branch")
+            remote_ref = "refs/remotes/origin/" + branch
+            self._git(path, "fetch", "--no-tags", "origin", "+" + "refs/heads/" + branch + ":" + remote_ref)
+            revision_ref = remote_ref
+        output = self._git(path, "log", "-{}".format(limit), "--date=iso-strict", "--date-order",
+                           "--format=%H%x1f%s%x1f%an%x1f%aI%x1f%P", revision_ref)
         result = []
         for line in output.splitlines():
             fields = line.split("\x1f")
