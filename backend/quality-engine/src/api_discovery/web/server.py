@@ -201,7 +201,8 @@ def sync_project_task_records(registry, project_id, repository, record_store):
                     continue
                 events = read_task_events(inbox, task_id)
                 report = read_task_report(inbox, task_id)
-                validate_task_report_matches_snapshot(report, task)\n                record_store.sync_task(task, events, report, project_id=project_id)
+                validate_task_report_matches_snapshot(report, task)
+                record_store.sync_task(task, events, report, project_id=project_id)
             except (TaskRecordCorruptError, VerificationRecordConflictError, OSError, ValueError) as exc:
                 warnings.append({"task_id": task_id, "message": str(exc)})
     except (TaskInboxConfigurationError, OSError) as exc:
@@ -677,7 +678,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     task = read_task_snapshot(inbox, task_id)
                     events = read_task_events(inbox, task_id)
                     report = read_task_report(inbox, task_id)
-                    validate_task_report_matches_snapshot(report, task)\n                    if task is None and not events and report is None:
+                    validate_task_report_matches_snapshot(report, task)
+                    if task is None and not events and report is None:
                         self.error(404, "task_not_found", "Claude test task was not found")
                         return
                     record = None
