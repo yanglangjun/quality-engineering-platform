@@ -10,7 +10,7 @@ from api_discovery.persistence.metadata import projects
 from api_discovery.persistence.project_registry_import import import_sqlite_project_registry
 
 
-def create_legacy_database(path, project_id="project-legacy-1"):
+def create_legacy_database(path, project_id="project-legacy-1", source_path="/workspace/demo"):
     connection = sqlite3.connect(path)
     connection.execute(
         """CREATE TABLE projects (
@@ -35,7 +35,7 @@ def create_legacy_database(path, project_id="project-legacy-1"):
         (
             project_id,
             "Legacy Demo",
-            "/workspace/demo",
+            source_path,
             "jave",
             "springboot",
             "imported record",
@@ -53,7 +53,8 @@ def create_legacy_database(path, project_id="project-legacy-1"):
 def test_import_is_read_only_idempotent_and_preserves_identity(tmp_path, postgres_engine):
     source = tmp_path / "projects.sqlite3"
     project_id = str(uuid4())
-    create_legacy_database(source, project_id)
+    source_path = "/workspace/demo-" + project_id
+    create_legacy_database(source, project_id, source_path)
     before = hashlib.sha256(source.read_bytes()).hexdigest()
 
     first = import_sqlite_project_registry(source, postgres_engine)
@@ -80,13 +81,14 @@ def test_import_is_read_only_idempotent_and_preserves_identity(tmp_path, postgre
 def test_import_rejects_conflicting_existing_project(tmp_path, postgres_engine):
     source = tmp_path / "projects.sqlite3"
     project_id = str(uuid4())
-    create_legacy_database(source, project_id)
+    source_path = "/workspace/demo-" + project_id
+    create_legacy_database(source, project_id, source_path)
     with postgres_engine.begin() as connection:
         connection.execute(
             projects.insert().values(
                 project_id=project_id,
                 name="Different Project",
-                source_path="/workspace/different",
+                source_path="/workspace/different-" + project_id,
                 created_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
             )
         )
