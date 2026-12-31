@@ -269,8 +269,8 @@ Acceptance:
 | Work package | Status | Evidence / next action |
 |---|---|---|
 | WP-00 | Partially complete | Code-backed inventory and ADR-003 are committed. Confirm remaining qe-monitor boundary details and freeze the first System Testing API/evidence contract before the first end-to-end slice. |
-| WP-10 | Foundation started | SQLAlchemy Core/Alembic/psycopg dependencies, PostgreSQL URL guard/readiness helper, metadata, initial Project Registry migration, isolated PostgreSQL 16 Compose service and PostgreSQL migration CI job are committed. Next: validate CI, add migration tests and wire a repository/unit-of-work boundary. |
-| WP-12 | Scaffold started | React/TypeScript/Vite/React Router application exists under `frontend/`, with an independent typecheck/build CI job. The lockfile and Vitest/Playwright foundation remain outstanding. Next: verify CI, establish deterministic dependency locking and add frontend tests. |
+| WP-10 | Foundation started | SQLAlchemy Core/Alembic/psycopg dependencies, PostgreSQL URL guard/readiness helper, metadata, initial Project Registry migration, isolated PostgreSQL 16 Compose service and PostgreSQL migration CI job are committed. GitHub Actions #52979745855 passed the migration job and the full Python suite (568 passed, 3 skipped). Next: wire a repository/unit-of-work boundary and migrate Project Registry in isolation. |
+| WP-12 | Scaffold started | React/TypeScript/Vite/React Router application exists under `frontend/`; its independent typecheck/build job passed in GitHub Actions #52979745855. The lockfile and Vitest/Playwright foundation remain outstanding. Next: establish deterministic dependency locking and add frontend tests. |
 | WP-11 | Not started | Begins after WP-10 schema/repository contract is accepted. |
 | WP-13 | Not started | Begins after WP-12 scaffold and verified backend API contract. |
 | WP-20 / WP-21 | Not started | First complete System Testing vertical slice after persistence and API foundations. |
