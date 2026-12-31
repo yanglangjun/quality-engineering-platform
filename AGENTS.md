@@ -1,72 +1,53 @@
-# Repository Engineering Rules
+# 仓库协作规则
 
-These rules apply to every AI agent and contributor working in this repository. They are mandatory unless the project owner explicitly changes them.
+本文件是所有参与者在本仓库工作的强制规则。产品范围以 [PRD.md](PRD.md) 为准，通用人机协作规范见 [knowledge-base](knowledge-base/README.md)。
 
-## 1. Role boundaries
+## 1. 角色边界
 
-- ChatGPT is the implementation agent: it designs, edits, tests, and commits project changes.
-- Local Claude Code is an independent verification agent only. It may inspect, execute tests, collect evidence, and report findings.
-- Claude Code must not modify maintained project assets, fix defects, stage, commit, or push. Follow `CLAUDE.md` and `.claude/rules/testing.md` for the complete boundary.
-- Use `main` as the shared development branch. Do not create or switch branches unless the project owner explicitly authorizes it.
+- ChatGPT 是本仓库维护者，负责分析、规划、修改代码/文档并直接提交到 `main`。
+- Claude Code 是独立验收者，只能检查、执行允许的验证并报告发现；不得修改维护文件、修复问题、暂存、提交或推送。
+- qe-monitor 负责传递独立验收任务和回收本地报告，不负责修改公共仓库。
+- 项目所有者负责确认产品范围、需求和验收标准，并作最终接受决定。
 
-## 2. Mandatory layered testing policy
+## 2. 产品范围
 
-The repository uses **CI-first deterministic testing and local risk-based independent verification**.
+当前唯一近期产品目标是 PRD 定义的 Claude 独立测试闭环。不要擅自扩展为完整质量管理平台。通用 AI/Vibecoding 方法论写入 `knowledge-base/`，不要混入产品架构。
 
-### GitHub Actions owns deterministic tests
+## 3. 分支与提交
 
-Tests that are repeatable, have stable assertions, and can run in the hosted CI environment belong in GitHub Actions by default. This includes:
+- 默认只使用 `main`，不创建 PR 或长期分支，除非项目所有者另行授权。
+- 每个重要验收任务必须绑定完整 40 位 Commit SHA。
+- 不得将未经审查的 Claude PASS 自动视为产品所有者批准。
 
-- Unit tests.
-- Deterministic integration tests.
-- Regression tests.
-- Static checks, linting, type checks, and syntax/compile checks when configured.
-- Any newly added test that can run reliably in CI.
+## 4. 测试策略
 
-Do not move a deterministic test to local Claude Code merely because it is inconvenient to maintain in CI. If a deterministic test is currently missing from CI, prefer extending the workflow so it runs there.
+- GitHub Actions 执行可重复、确定性的测试。
+- Claude 只补充 CI 无法可靠覆盖的复杂、非确定性、真实环境或独立判断检查。
+- 不因本地执行方便而将确定性测试永久留在 CI 之外。
+- 缺失、失败、取消、过期或跳过的必需 CI 检查不能视为通过。
+- 不重复运行 CI 已在同一 SHA 成功执行的完整确定性测试套件，除非有明确诊断理由或所有者要求。
 
-### Local Claude Code owns complex/non-deterministic verification
+## 5. 结果完整性
 
-Use local Claude Code for checks that genuinely need local or real runtime conditions, complex orchestration, non-deterministic behavior, or independent observation, for example:
+- 只报告实际执行的命令和观察到的证据。
+- PASS、FAIL、BLOCKED、SKIPPED、NEEDS_HUMAN_REVIEW 含义不同，不得混用。
+- 每个结论注明目标 SHA、执行环境、证据来源和限制。
+- Agent 推断必须与确定性事实分开；无证据不得判定通过。
 
-- Real Docker/runtime integration that depends on locally provisioned images or services not available in CI.
-- Cross-process behavior, crash/restart recovery, and controlled fault injection requiring a stateful environment.
-- Complex concurrency/race probes whose outcomes require repeated observation and diagnosis.
-- End-to-end behavior involving a real RuoYi fixture or external runtime.
-- Exploratory checks and acceptance judgments that cannot yet be expressed as stable automated assertions.
+## 6. 安全边界
 
-Environment dependence alone does not make a test non-deterministic. If a real-environment test can be made repeatable and supported in CI, it should be automated there.
+- 不触碰稳定 QEP 服务、稳定数据库、现有用户数据和持久化工作区。
+- 不对未知环境执行 reset、clean、drop、truncate、volume 删除或其他破坏性操作。
+- 测试目标仓库视为不可信输入；默认只读源代码。
+- 凭据不得写入提示词、代码、提交、日志或报告。
+- 临时执行产物应放在隔离目录，避免污染维护文件。
 
-### Execution sequence
+## 7. 必读文档
 
-1. Every pushed commit is checked by the GitHub Actions workflow for the exact commit SHA.
-2. Read the CI result before treating deterministic verification as complete.
-3. Run local Claude verification only for the complex/non-deterministic checks required by the change risk or stage acceptance.
-4. For important stages and high-risk changes, invoke `/verify-commit <target-sha>`; its focus is the CI evidence plus the uncovered local verification scope, not redundant execution of the entire deterministic suite.
-5. If CI is missing, stale, failed, or did not cover the changed deterministic behavior, do not claim that layer passed. Repair CI coverage or run a clearly labeled temporary diagnostic while preserving the gap.
-6. If local verification finds a defect, report evidence to ChatGPT. Claude Code must not fix it.
-
-## 3. Result integrity
-
-- `PASS`, `FAIL`, `BLOCKED`, and `SKIPPED` are distinct outcomes.
-- A skipped or blocked test is never a pass.
-- Never weaken assertions, hide failures, or skip tests merely to obtain a green workflow.
-- Every result must identify the exact commit SHA, command/workflow, environment, and actual counts where available.
-- Do not claim a check ran if it did not.
-- A green CI run proves only the checks actually executed by that workflow; it does not prove real-runtime behavior that CI did not exercise.
-
-## 4. Development cadence
-
-- Group related implementation work into coherent batches and keep development moving.
-- Do not request a full local Claude audit after every low-risk edit or commit.
-- Use CI as the continuous feedback loop; use local Claude verification at meaningful risk/stage boundaries.
-- Stop for correctness, security, data-integrity, authorization, or execution-isolation blockers. Record non-blocking observations for a relevant follow-up batch.
-
-## 5. Required reading
-
-Before changing or verifying the project, read:
-- `PROJECT_CONTEXT.md` for durable project intent, architecture map, current work, decisions, and collaboration conventions.
-- `CLAUDE.md` for Claude Code's role and safety boundary.
-- `.claude/rules/testing.md` for detailed verification rules.
-- `.claude/skills/testing-strategy/SKILL.md` for test classification and execution policy.
-- `docs/development/VERIFICATION_STRATEGY.md` for the canonical verification strategy.
+开始工作前阅读：
+- `PRD.md`：产品范围与验收标准；
+- `ARCHITECTURE.md`：系统边界；
+- `DEVELOPMENT.md`：开发与验收流程；
+- `CLAUDE.md`：Claude 只读约束；
+- `.claude/rules/testing.md`：详细验证规则；
+- `.claude/skills/verify-commit/SKILL.md`：独立验收技能。

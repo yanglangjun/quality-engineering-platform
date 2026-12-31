@@ -1,4 +1,6 @@
-# QEP and qe-monitor manual independent-verification deployment
+# QEP 与 qe-monitor 独立验收交接部署
+
+> **现状说明（2027-01-01）：** 本文描述当前代码已实现的任务 inbox、人工提示词快照和 qe-monitor 交接协议，仅作为现有实现/兼容性依据。产品目标已调整为由系统提供已确认的需求与验收标准、代码 Diff 两项业务输入，Agent 自主推导测试范围；本文中的 `acceptance_prompt` 不代表目标产品仍要求用户逐次编写提示词。在新协议实现并完成兼容迁移前，不得擅自删除或破坏当前交接字段。
 
 ## Shared task inbox
 

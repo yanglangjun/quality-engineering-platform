@@ -1,33 +1,7 @@
-# QEP Frontend
+# QEP 前端
 
-Independent React frontend for Quality Engineering Platform.
+本目录是 QEP 的独立前端应用。当前产品范围以仓库根目录 [PRD.md](../PRD.md) 为准。
 
-## Requirements
+前端负责用户交互、需求/验收标准呈现、变更任务发起和报告查看；业务规则、权限校验、任务状态和正式数据由后端负责。
 
-- Node.js 20.19+
-- npm 10+
-
-## Local development
-
-Run commands from this directory:
-
-```bash
-npm install
-npm run dev
-```
-
-Vite proxies `/api` to the QEP backend. Set `QEP_API_TARGET` when the backend is not listening at `http://127.0.0.1:8765`.
-
-## Build
-
-```bash
-npm run typecheck
-npm run build
-npm run preview
-```
-
-## Architecture
-
-See [Frontend Architecture](../docs/architecture/FRONTEND_ARCHITECTURE.md). The backend owns domain rules and persisted truth. This frontend must consume documented API contracts and must not connect directly to PostgreSQL, Docker, Worker hosts or source workspaces.
-
-The legacy HTML/JavaScript UI under `backend/quality-engine/src/api_discovery/web/` is reference-only during migration.
+前端不得直接连接 PostgreSQL、Docker、Worker 主机或源代码工作区。新增页面必须服务于当前 Claude 独立测试闭环，不提前扩展完整质量管理工作台。

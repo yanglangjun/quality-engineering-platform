@@ -1,58 +1,26 @@
-# Verification Rules
+# 独立验证规则
 
-## Mandatory layered testing policy
+遵循根目录 `AGENTS.md`、`CLAUDE.md` 和技能 `.claude/skills/verify-commit/SKILL.md`。通用测试策略见 `knowledge-base/05-测试与独立验收.md`。
 
-Follow the repository-wide policy in `AGENTS.md`, the operational skill `.claude/skills/testing-strategy/SKILL.md`, and the canonical strategy in `docs/development/VERIFICATION_STRATEGY.md`.
+## CI 与 Claude 的职责
 
-**GitHub Actions is the default execution environment for deterministic tests. Local Claude Code is reserved for complex, non-deterministic, real-environment, or independently observed checks that CI does not reliably cover.**
+- GitHub Actions 是确定性单元、集成、回归、静态、Lint、类型和编译检查的默认执行环境。
+- Claude 只验证 CI 无法可靠覆盖的复杂、非确定性、真实环境或需要独立观察的行为。
+- 环境依赖本身不等于非确定性；可在 CI 稳定配置的测试应进入 CI。
+- 同一 SHA 的完整确定性测试已在 CI 通过时，不默认本地重复全量执行。
 
-- Deterministic unit, integration, regression, static, lint, type, syntax, and compile checks belong in CI whenever they can run reliably there.
-- Do not leave deterministic tests local-only merely because CI configuration needs work.
-- Local runtime dependency alone does not imply non-determinism. If the environment can be provisioned reproducibly in CI, automate it there.
-- Local Claude verification should target uncovered risks such as real Docker/RuoYi runtime behavior, cross-process recovery, crash/restart, complex race probes, fault injection, and exploratory acceptance.
-- Convert stable discoveries from local exploratory checks into deterministic CI regression tests where practical.
+## 验收步骤
 
-## CI result is the deterministic quality gate
+- 确认任务身份、目标完整 SHA、干净工作区和适用验收标准。
+- 检查该 SHA 对应的 CI 工作流、Job、测试数量、失败和跳过情况。
+- 检查 Diff，确定尚未覆盖的风险。
+- 只运行针对未覆盖风险的必要检查。
+- 如需报告，按 qe-monitor 任务提供的确切路径写入；不得自行猜测路径或发布报告。
 
-For each pushed commit:
-1. Identify the GitHub Actions run for the exact commit SHA.
-2. Inspect the workflow conclusion, jobs, steps, test counts, failures, and skips.
-3. Do not treat missing, stale, failed, cancelled, blocked, or skipped required checks as passed.
-4. A green run proves only the checks that the workflow actually executed.
-5. Do not weaken assertions or hide failures to obtain a green workflow.
+## 禁止事项
 
-The current Python workflow runs the complete default pytest suite. Its existing opt-in Docker and RuoYi tests may be skipped when their environment prerequisites are absent; those skips must be reported honestly and do not prove runtime integration passed.
+不得修改维护文件、执行自动修复、修改快照或夹具、运行会更改维护资产的生成器/迁移，不得操作稳定环境或持久化数据。不得通过 Git 写操作改变仓库状态。
 
-## Local Claude verification and /verify-commit
+## 报告
 
-Use `/verify-commit <target-sha>` for a complete vertical product slice, high-risk architecture/security/persistence/concurrency/authorization/execution change, or explicit stage acceptance.
-
-The local acceptance workflow must:
-- Confirm the exact target SHA and clean worktree.
-- Inspect the GitHub Actions result for that exact SHA.
-- Review changed files and identify risks not covered by CI.
-- Run only focused complex/non-deterministic or real-environment checks needed for those uncovered risks.
-- Avoid rerunning the full deterministic pytest suite by default when CI already passed for the exact SHA.
-- Report all commands, evidence, skips, blocks, and limitations.
-
-If CI cannot be inspected, say so. Do not invent a result or silently substitute a different SHA. Claude Code is verification-only and must not fix defects or modify maintained assets.
-
-## Role and file permissions
-
-Claude Code performs verification only, not development. It must not modify maintained platform project assets or any maintained file in the RuoYi system under test.
-
-**Disposable verification artifacts are allowed.** Claude Code may create, update, and delete temporary files that exist solely as test/runtime outputs, including logs, caches, coverage data, generated reports, temporary test data, and similar intermediate artifacts. These files must not be source code, tests, configuration, documentation, dependency declarations, scripts, fixtures, or other maintained project assets, and must never be staged or committed.
-
-Prefer temporary directories outside the repository. If outputs must be created inside the repository, use established Git-ignored output/cache directories. Git-ignored or untracked status alone does not make a maintained project file disposable.
-
-Do not use this allowance to update snapshots, fixtures, source files, configuration, or documentation. Do not run auto-fix, generators, or migrations against maintained project assets. If uncertain about a file's status, stop and ask the project owner.
-
-## RuoYi functional validation
-
-Treat `.workspace/ruoyi` as immutable project input. Do not edit its source, configuration, scripts, database files, or build files. Service startup and API requests are allowed when they do not alter maintained project assets. Disposable logs, caches, runtime outputs, and temporary test data are allowed, preferably outside the fixture directory. Any required database initialization must use an already prepared disposable environment; do not modify the fixture to make validation possible.
-
-## Reporting
-
-Report actual results only. Include target commit SHA, CI run and conclusion, worktree status before and after, exact commands, pass/fail/skip counts where available, relevant API/response/log evidence, temporary artifact locations, and limitations. Never claim a test ran if it did not.
-
-Distinguish a successful deterministic CI run from a passed independent acceptance. Any required local profile that was skipped, failed, or blocked prevents an overall PASSED result.
+报告实际执行的命令、环境、结果、证据、未执行项目和限制。PASS、FAIL、BLOCKED、SKIPPED、NEEDS_HUMAN_REVIEW 必须区分。任何必需检查未执行或无证据，都不能计入通过。

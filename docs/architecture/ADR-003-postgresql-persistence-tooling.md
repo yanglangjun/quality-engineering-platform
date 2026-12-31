@@ -3,7 +3,7 @@
 - Status: Accepted for implementation
 - Date: 2026-12-31
 - Scope: QEP backend persistence modernization
-- Related: [PostgreSQL Migration Plan](POSTGRESQL_MIGRATION_PLAN.md)
+- Related: [QEP Persistence Architecture](PERSISTENCE_ARCHITECTURE.md)
 
 ## Context
 

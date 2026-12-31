@@ -1,87 +1,43 @@
 ---
 name: testing-strategy
-description: Apply the repository-wide CI-first layered testing policy when planning, adding, running, or reporting tests and verification.
+description: Apply the repository's CI-first testing and independent verification policy.
 ---
 
-# Testing Strategy — Layered Verification
+# 测试策略
 
-This skill operationalizes the mandatory policy in the root `AGENTS.md`. Follow it whenever planning test coverage, changing CI, deciding who runs a test, or preparing an independent acceptance.
+## 核心原则
 
-## Core rule
+**确定性测试交给 GitHub Actions；Claude 独立验收只补足 CI 未可靠覆盖的风险。**
 
-**GitHub Actions runs deterministic tests. Local Claude Code runs only the complex, non-deterministic, or real-environment verification that CI does not reliably cover.**
+测试是否复杂与是否适合 CI 是两个维度。只要能够稳定配置和重复执行，就优先纳入 CI。
 
-Do not confuse test complexity with test location: a complex but repeatable test that runs reliably in CI still belongs in CI. Do not classify a test as non-deterministic merely because it needs Docker or another service; first assess whether that environment can be provisioned reproducibly in CI.
+## 1. GitHub Actions
 
-## 1. Classification
+默认执行：
+- 单元和组件测试；
+- 确定性集成与回归测试；
+- 静态分析、Lint、类型、语法和编译检查；
+- 可重复的安全边界和数据完整性测试。
 
-### CI / GitHub Actions
+新增测试时，确认 CI 工作流实际发现并执行它。不能因为 CI 配置麻烦而永久保留本地专属的确定性测试。
 
-Default destination for:
-- Unit and component tests.
-- Deterministic integration tests.
-- Regression tests with stable fixtures and assertions.
-- Static analysis, lint, type checks, syntax checks, and compilation.
-- Reproducible security and boundary tests that can run in the hosted runner.
-- Any new test that can be made reliable and repeatable in CI.
+## 2. Claude 独立验证
 
-When adding a deterministic test, ensure the workflow actually discovers and executes it. Do not rely on a local-only command as the permanent quality gate.
+适用于：
+- 真实运行时或外部服务行为；
+- 跨进程、崩溃/重启和恢复；
+- 复杂并发、竞态和故障注入；
+- 非确定性集成或探索性验证；
+- 需要独立判断且无法合理表达为稳定断言的验收项。
 
-### Local Claude Code
+先判断该环境能否在 CI 中可靠配置。环境依赖本身不是将测试排除在 CI 之外的理由。
 
-Use for:
-- Real runtime validation that requires a locally provisioned service, container, or fixture unavailable to CI.
-- Cross-process, crash/restart, and recovery scenarios requiring stateful orchestration.
-- Complex race/concurrency probes needing repeated runs or diagnostic observation.
-- Exploratory end-to-end checks and behavior requiring human judgment.
-- Non-deterministic integration with external systems or timing-sensitive runtime behavior.
-- Independent stage acceptance of high-risk persistence, security, authorization, or execution-isolation changes.
+## 3. 每次重要验收
 
-Prefer converting stable findings from local exploratory testing into deterministic regression tests in CI.
+1. 使用完整目标 SHA。
+2. 检查该 SHA 的 GitHub Actions 结果。
+3. 阅读变更 Diff 并识别未覆盖风险。
+4. 只执行必要的补充验证。
+5. 报告证据、结果、跳过项和限制。
 
-## 2. Per-commit workflow
-
-1. Push the coherent change to `main`; the GitHub Actions workflow runs automatically.
-2. Identify the run for the exact target SHA. Never reuse a result from another SHA.
-3. Inspect workflow conclusion, job steps, test counts, failures, and skips.
-4. If CI fails, fix the issue and wait for a successful run on the new SHA before declaring deterministic verification complete.
-5. If the change has a complex/non-deterministic risk, prepare a focused local Claude verification request describing only that uncovered scope.
-6. Do not repeat the entire deterministic pytest suite locally by default when the exact SHA already has a successful CI run. Repeat it only if CI is unavailable/stale, local conditions expose a relevant discrepancy, or the project owner explicitly requests it.
-
-## 3. Stage acceptance with /verify-commit
-
-Use `/verify-commit <target-sha>` for a complete vertical slice, high-risk change, or explicitly requested stage acceptance.
-
-The acceptance must:
-- Confirm the exact target SHA and clean worktree.
-- Inspect the GitHub Actions run for that exact SHA and report its actual result.
-- Treat failed, missing, stale, cancelled, or skipped required CI checks as incomplete.
-- Inspect the changed files and identify risks not covered by CI.
-- Run focused local checks only for those uncovered complex/non-deterministic risks.
-- Report commands, environment, observations, reproduction evidence, skips, blocks, and limitations.
-- Remain strictly read-only with respect to maintained project assets.
-
-Do not rerun the full deterministic suite by default. The purpose of local acceptance is to add independent evidence, not duplicate CI. If the GitHub run cannot be inspected from the local environment, report that limitation explicitly; do not invent a CI result.
-
-## 4. Outcome semantics
-
-- **PASS:** the check actually ran and all required assertions passed.
-- **FAIL:** the check ran and a test/assertion failed.
-- **BLOCKED:** a required dependency, image, service, fixture, permission, or tool was unavailable.
-- **SKIPPED:** the test runner intentionally did not execute the check.
-
-A skipped or blocked check never counts as passed when that check is required for acceptance. A successful CI run is not proof of behavior outside its declared workflow scope.
-
-## 5. Reporting format
-
-For each verification layer, report:
-- Target commit SHA.
-- CI workflow/run URL and conclusion, when applicable.
-- Exact command or workflow/job.
-- Environment and prerequisites.
-- Passed/failed/skipped counts when available.
-- Local complex scenarios executed and their observed outcomes.
-- Defects with reproduction steps and evidence.
-- Checks not run, blocked, or skipped, with reasons.
-
-Never present a combined “all passed” result when any required layer is missing, failed, blocked, or skipped.
+不要默认重复运行完整确定性测试套件。缺失、过期、失败或取消的必需 CI 检查不能视为通过。

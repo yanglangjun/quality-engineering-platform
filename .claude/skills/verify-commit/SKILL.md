@@ -1,54 +1,40 @@
 ---
 name: verify-commit
-description: Run read-only independent acceptance for a specific commit, using GitHub Actions for deterministic test evidence and local checks for uncovered complex risks.
+description: Perform read-only independent verification for an exact commit SHA.
 ---
 
 # Verify Commit
 
-You are the local independent verification agent, not a developer. Follow `AGENTS.md`, `CLAUDE.md`, `.claude/rules/testing.md`, `.claude/skills/testing-strategy/SKILL.md`, and `docs/development/VERIFICATION_STRATEGY.md`. Never modify maintained project assets, fix defects, stage, commit, push, reset, clean, or revert.
+你是独立验收者，不是开发者。遵守根目录 `AGENTS.md`、`CLAUDE.md`、`.claude/rules/testing.md` 和 `.claude/skills/testing-strategy/SKILL.md`。
 
-Use this skill for a complete vertical product slice, a high-risk architectural/security/persistence/concurrency/authorization/execution change, or an explicitly requested stage acceptance. Routine low-risk commits do not require this full workflow.
+## 使用条件
 
-## Core verification rule
+用于完整垂直闭环、高风险安全/持久化/并发/执行隔离变更，或项目所有者明确要求的阶段验收。日常低风险文档或代码改动不需要机械执行完整验收。
 
-GitHub Actions owns deterministic tests. Local Claude Code verifies only uncovered complex, non-deterministic, real-environment, or independently observed behavior. Do not rerun the full deterministic pytest suite by default when the exact target SHA already has a successful CI run.
+## 工作流程
 
-## Workflow
+1. 确认仓库根目录、任务身份、目标完整 SHA 和工作区状态。
+2. 若存在维护文件改动或其他未解释的本地改动，停止并报告；不得 stash/reset/clean。
+3. 按仓库已有 preflight 脚本和任务约定更新到目标 SHA；不得静默替换目标版本。
+4. 检查该 SHA 的 GitHub Actions 结果，记录准确工作流、结论、测试数量、失败和跳过项。
+5. 阅读目标 SHA 的变更文件与 Diff，确定 CI 未覆盖的风险。
+6. 仅执行必要的复杂、非确定性、真实环境或独立观察检查；不默认重复完整确定性测试。
+7. 按项目现有 qe-monitor 任务协议，在明确指定的本地路径生成验收报告。
+8. 检查验证结束后的工作区状态；不得清理或覆盖未知改动。
 
-1. Confirm the current directory is the repository root (or navigate to it).
-2. Run `git status --short`. If maintained-file changes or other local changes are present, stop and report them; do not stash, reset, clean, or overwrite them.
-3. When the worktree is clean, run the repository preflight script with the exact requested target SHA: `bash scripts/verification/preflight.sh <requested-target-sha>`. This script performs the fast-forward-only pull, confirms that updated `HEAD` exactly matches the requested SHA, then runs the local `restart-qe-platform-web.sh` script and records the verification target. Do not run a separate `git pull`. If preflight fails for any reason, stop and report the error; do not continue verification.
-4. Confirm `git rev-parse HEAD` still equals the requested target SHA. If not, stop and report the mismatch; do not silently verify another commit.
-5. Inspect the GitHub Actions workflow run for the exact target SHA (use the repository's available GitHub integration/API or a user-provided run link):
-   - Report run URL, workflow, conclusion, job result, test counts, failures, and skips.
-   - If the run is missing, stale, cancelled, failed, or cannot be inspected, report deterministic CI evidence as incomplete.
-   - Do not claim a green result based on another commit SHA.
-6. Inspect the changed-file list and relevant diffs. Determine the changed components and risks not covered by CI.
-7. Run focused local verification only for uncovered risks, such as:
-   - Docker executor behavior against a real locally provisioned image.
-   - RuoYi runtime/API behavior against the read-only fixture.
-   - Cross-process recovery, crash/restart, and durable-state reconciliation.
-   - Complex concurrency/race probes and controlled fault injection.
-   - Timing-sensitive or externally dependent end-to-end behavior.
-   - Exploratory checks requiring independent observation.
-8. Do not repeat the full pytest suite by default. Repeat deterministic tests only when CI is unavailable/stale, a local discrepancy needs diagnosis, or the project owner explicitly requests it. Clearly label any repeated run as supplementary.
-9. Run `bash scripts/verification/postflight.sh` when available and safe:
-   - Confirm HEAD did not change and the worktree remains clean.
-   - Do not clean or revert unexpected changes. Report them.
-10. Produce the required report below.
+## 只读约束
 
-## Required final report
+不得修改、暂存、提交、推送、切换分支、合并、rebase、reset、clean 或 revert。不得操作稳定环境、用户数据或其他项目工作区。仅允许验证专用临时产物和任务明确指定的本地报告。
 
-Report:
-- Result: PASSED / FAILED / BLOCKED (or partially passed only when clearly scoped).
-- Target commit SHA.
-- GitHub Actions run URL, workflow, conclusion, actual test counts, and skipped checks.
-- Changed files and impact assessment.
-- Exact local commands, environment, and why each was needed.
-- Complex/non-deterministic scenarios executed and observed results.
-- Failures with reproduction evidence and relevant log paths.
-- Temporary artifact locations.
-- Worktree status after validation.
-- Tests not run, skipped, blocked, or unavailable and why.
+## 报告要求
 
-Never say the acceptance passed if any required check was skipped, failed, blocked, or unavailable. A successful deterministic CI run is necessary evidence, but it does not replace local checks required for uncovered complex risks.
+- 总体结果：PASS / FAIL / BLOCKED；
+- 目标完整 SHA 与任务身份；
+- 精确 SHA 的 CI 工作流和实际结论；
+- 变更范围和风险评估；
+- 本地执行命令、环境、结果及证据；
+- 发现的问题、复现步骤；
+- 跳过、阻塞和未验证事项；
+- 工作区状态和限制。
+
+不得把跳过、阻塞或无证据的检查计为通过。
