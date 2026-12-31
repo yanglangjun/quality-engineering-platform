@@ -154,6 +154,7 @@ def upgrade() -> None:
         sa.CheckConstraint("status IN ('queued', 'claimed', 'running', 'completed', 'failed', 'interrupted', 'needs_attention')", name=op.f("ck_execution_tasks_execution_task_status")),
         sa.CheckConstraint("current_attempt_number >= 0 AND lease_epoch >= 0", name=op.f("ck_execution_tasks_execution_task_counters_nonnegative")),
         sa.CheckConstraint("snapshot_schema_version > 0 AND version > 0", name=op.f("ck_execution_tasks_execution_task_versions_positive")),
+        sa.CheckConstraint("operation IN ('start', 'retry')", name=op.f("ck_execution_tasks_execution_task_operation")),
         sa.ForeignKeyConstraint(["project_id", "plan_id"], ["regression_plans.project_id", "regression_plans.plan_id"], name="fk_execution_tasks_plan", ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("task_id", name="pk_execution_tasks"),
         sa.UniqueConstraint("project_id", "plan_id", "actor", "operation", "idempotency_key", name="uq_execution_tasks_idempotency"),
