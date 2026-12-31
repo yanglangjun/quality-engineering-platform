@@ -46,4 +46,4 @@ def isolate_project_registry(postgres_engine):
         _clear_project_data(connection)
     yield
     with postgres_engine.begin() as connection:
-        connection.execute(delete(projects))
+        _clear_project_data(connection)
