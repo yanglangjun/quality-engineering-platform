@@ -109,8 +109,13 @@ class JavaSpringMvcControllerScanner:
         if not root.is_dir():
             raise FileNotFoundError(f"Project source directory does not exist: {root}")
         assets = []
+        root = root.resolve()
         for path in sorted(root.rglob("*.java")):
-            if any(part in {".git", "target", "build", ".idea"} for part in path.parts):
+            try:
+                relative_parts = path.resolve().relative_to(root).parts
+            except (OSError, ValueError):
+                continue
+            if any(part in {".git", "target", "build", ".idea"} for part in relative_parts):
                 continue
             assets.extend(self._scan_source(project, self._parser.parse_file(path)))
         return assets
