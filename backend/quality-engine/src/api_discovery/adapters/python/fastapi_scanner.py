@@ -346,36 +346,73 @@ class PythonPydanticSchemaScanner:
 
     def discover(self, project: ProjectDescriptor) -> list[ObjectSchema]:
         root = Path(project.source_path)
-        schemas = []
+        parsed = []
+        class_index = {}
+        imports_by_module = {}
+
+        def imported_module(module: str, node: ast.ImportFrom) -> str:
+            if node.level == 0:
+                return node.module or ""
+            package = module.split(".")[:-1]
+            ascend = max(node.level - 1, 0)
+            if ascend:
+                package = package[:-ascend]
+            return ".".join([*package, *(node.module.split(".") if node.module else [])])
+
         for path in _python_files(root):
             source, tree = _parse(path)
             if tree is None:
                 continue
             module = _module_name(root, path)
             imports = {}
-            for node in tree.body:
-                if isinstance(node, ast.ImportFrom):
-                    for alias in node.names:
-                        imports[alias.asname or alias.name] = f"{node.module}.{alias.name}" if node.module else alias.name
-            class_nodes = [item for item in tree.body if isinstance(item, ast.ClassDef)]
-            direct_models = {
-                item.name for item in class_nodes
-                if "BaseModel" in {_annotation_name(base) for base in item.bases}
-            }
-            model_names = set(direct_models)
-            changed = True
-            while changed:
-                changed = False
-                for item in class_nodes:
-                    bases = {_annotation_name(base) for base in item.bases}
-                    if item.name not in model_names and bases.intersection(model_names):
-                        model_names.add(item.name)
-                        changed = True
-            for node in class_nodes:
-                bases = {_annotation_name(base) for base in node.bases}
-                if node.name not in model_names:
+            for item in tree.body:
+                if isinstance(item, ast.ImportFrom):
+                    target_module = imported_module(module, item)
+                    for alias in item.names:
+                        imports[alias.asname or alias.name] = f"{target_module}.{alias.name}" if target_module else alias.name
+                elif isinstance(item, ast.Import):
+                    for alias in item.names:
+                        imports[alias.asname or alias.name.split(".")[0]] = alias.name
+            imports_by_module[module] = imports
+            classes = [item for item in tree.body if isinstance(item, ast.ClassDef)]
+            parsed.append((path, source, module, classes))
+            for cls in classes:
+                class_index[f"{module}.{cls.name}"] = (path, source, module, cls)
+
+        def resolve_base(module: str, base: ast.AST) -> str:
+            name = _annotation_name(base)
+            if isinstance(base, ast.Subscript):
+                name = _annotation_name(base.value)
+            imported = imports_by_module.get(module, {}).get(name)
+            if imported:
+                return imported
+            if "." in name:
+                return name
+            return f"{module}.{name}" if name else ""
+
+        model_refs = set()
+        for ref, (_, _, module, cls) in class_index.items():
+            for base in cls.bases:
+                resolved = resolve_base(module, base)
+                if resolved in {"BaseModel", "pydantic.BaseModel", "pydantic.main.BaseModel"}:
+                    model_refs.add(ref)
+        changed = True
+        while changed:
+            changed = False
+            for ref, (_, _, module, cls) in class_index.items():
+                if ref in model_refs:
                     continue
+                if any(resolve_base(module, base) in model_refs for base in cls.bases):
+                    model_refs.add(ref)
+                    changed = True
+
+        schemas = []
+        for path, source, module, classes in parsed:
+            imports = imports_by_module[module]
+            for node in classes:
                 name = f"{module}.{node.name}"
+                if name not in model_refs:
+                    continue
                 fields = []
                 for member in node.body:
                     if not isinstance(member, ast.AnnAssign) or not isinstance(member.target, ast.Name):
@@ -385,7 +422,6 @@ class PythonPydanticSchemaScanner:
                         continue
                     ref = _type_ref(member.annotation)
                     default = member.value
-                    required = default is None
                     nullable = _contains_none(ref)
                     constraints = []
                     annotations = []
@@ -413,14 +449,12 @@ class PythonPydanticSchemaScanner:
                     ))
                 parent_refs = []
                 for base in node.bases:
-                    base_name = _annotation_name(base)
-                    if base_name in {"BaseModel", "Generic", "object"}:
-                        continue
-                    if base_name and (base_name in model_names or base_name in imports):
-                        parent_refs.append(imports.get(base_name, f"{module}.{base_name}"))
+                    resolved = resolve_base(module, base)
+                    if resolved in model_refs:
+                        parent_refs.append(resolved)
                 class_evidence = _evidence(path, source, node, name, "python_ast_pydantic_model")
                 schemas.append(ObjectSchema(
-                    name=name, fields=tuple(fields), parent_schema_refs=tuple(parent_refs),
+                    name=name, fields=tuple(fields), parent_schema_refs=tuple(sorted(set(parent_refs))),
                     evidence=(class_evidence,),
                 ))
         return sorted(schemas, key=lambda item: item.name)
