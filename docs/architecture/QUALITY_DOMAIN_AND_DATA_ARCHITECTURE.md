@@ -2,7 +2,7 @@
 
 ## 1. Purpose and baseline
 
-This is the code-backed storage inventory and target design input for Stage 2, not a completed migration or SQL schema.
+This is the code-backed storage inventory and target design input for the integrated PostgreSQL modernization, not a completed migration or SQL schema.
 
 Baseline: main at f5afe51463f1348b1f18831a702d6739c7bd9678. Paths below are code-defined defaults; local .workspace contents have not been inspected.
 
@@ -105,7 +105,7 @@ Accepted execution/case outcomes are immutable evidence. Corrections require a n
 
 ## 6. Migration tooling and rollout
 
-Current code has no ORM or schema migration framework. Stage 2 must select one through an ADR before implementation. Recommended candidate: SQLAlchemy 2.x + Alembic; direct psycopg is a lighter alternative. This is a pending Stage 2 decision, not a current dependency.
+Current code has no ORM or schema migration framework. WP-00 must select one through an ADR before implementation. Recommended candidate: SQLAlchemy 2.x + Alembic; direct psycopg is a lighter alternative. This is a pending Stage 2 decision, not a current dependency.
 
 Migration should be deterministic and restartable: backup, dry-run, stable IDs, bounded batches, idempotent reruns, reconciliation of counts/identities/hashes/relationships/event sequences, read-only source export during verification, explicit cutover/rollback or forward-fix policy, and tested joint restore of PostgreSQL plus artifact storage. Avoid indefinite dual-write.
 
@@ -125,4 +125,4 @@ PostgreSQL + JSONB is sufficient for Stage 2. Start knowledge retrieval with met
 
 ## 9. Stage 2 non-goals
 
-Do not create the full Agent Runtime, Knowledge extraction/review or Strategy Optimization workflows; do not create every conceptual future table; do not implement SaaS administration/full RBAC or distributed runners; do not move customer source/logs/screenshots/JUnit XML/artifact bytes into PostgreSQL by default; do not migrate RuoYi MySQL/Redis; do not introduce React or close frontend gaps.
+Do not create the full Agent Runtime, Knowledge extraction/review or Strategy Optimization workflows; do not create every conceptual future table; do not implement SaaS administration/full RBAC or distributed runners; do not move customer source/logs/screenshots/JUnit XML/artifact bytes into PostgreSQL by default; do not migrate RuoYi MySQL/Redis. The independent React frontend is now a coordinated workstream defined in [Frontend Architecture](FRONTEND_ARCHITECTURE.md); it does not change the data ownership boundaries in this document.
