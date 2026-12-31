@@ -161,3 +161,60 @@ def test_p1_migration_installs_all_tables_and_queue_indexes(postgres_engine):
     }
     assert "ix_execution_tasks_queue" in task_indexes
     assert "ix_execution_tasks_lease" in task_indexes
+
+
+
+def test_p1_migration_check_constraint_names_match_metadata(postgres_engine):
+    from sqlalchemy import inspect
+
+    inspector = inspect(postgres_engine)
+    tables = (
+        "test_scenarios",
+        "test_cases",
+        "regression_plans",
+        "regression_plan_items",
+        "execution_tasks",
+        "execution_task_attempts",
+        "execution_task_events",
+    )
+    for table_name in tables:
+        expected = {
+            constraint.name
+            for constraint in metadata.tables[table_name].constraints
+            if constraint.__class__.__name__ == "CheckConstraint"
+        }
+        actual = {
+            constraint["name"]
+            for constraint in inspector.get_check_constraints(table_name)
+        }
+        assert actual == expected, table_name
+        assert all(name.startswith(f"ck_{table_name}_") for name in actual)
+        assert all(f"ck_{table_name}_ck_{table_name}_" not in name for name in actual)
+
+
+def test_execution_task_operation_check_rejects_unknown_values(postgres_engine):
+    from sqlalchemy import insert
+    from sqlalchemy.exc import IntegrityError
+    from api_discovery.persistence.metadata import execution_tasks
+
+    with pytest.raises(IntegrityError) as exc_info:
+        with postgres_engine.begin() as connection:
+            connection.execute(
+                insert(execution_tasks).values(
+                    task_id="invalid-operation-task",
+                    project_id="missing-project",
+                    plan_id="missing-plan",
+                    run_id="invalid-operation-run",
+                    status="queued",
+                    operation="execute",
+                    actor="test",
+                    idempotency_key="invalid-operation-key",
+                    request_fingerprint="a" * 64,
+                    snapshot_schema_version=1,
+                    snapshot_payload={},
+                    snapshot_digest="b" * 64,
+                )
+            )
+    assert exc_info.value.orig.diag.constraint_name == (
+        "ck_execution_tasks_execution_task_operation"
+    )
