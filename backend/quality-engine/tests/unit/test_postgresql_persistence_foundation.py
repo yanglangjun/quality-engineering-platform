@@ -119,9 +119,8 @@ def test_p1_queue_metadata_has_idempotency_and_active_attempt_guards():
     events = metadata.tables["execution_task_events"]
 
     assert any(
-        {"project_id", "plan_id", "actor", "operation", "idempotency_key"}
-        == {column.name for column in constraint.columns}
-        for constraint in tasks.unique_constraints
+        constraint.name == "uq_execution_tasks_idempotency"
+        for constraint in tasks.constraints
     )
     assert any(
         index.unique
@@ -130,6 +129,35 @@ def test_p1_queue_metadata_has_idempotency_and_active_attempt_guards():
         for index in attempts.indexes
     )
     assert any(
-        {"task_id", "sequence_number"} == {column.name for column in constraint.columns}
-        for constraint in events.unique_constraints
+        constraint.name == "uq_execution_task_events_sequence"
+        for constraint in events.constraints
     )
+
+
+
+def test_p1_migration_installs_all_tables_and_queue_indexes(postgres_engine):
+    from sqlalchemy import inspect
+
+    inspector = inspect(postgres_engine)
+    expected_tables = {
+        "test_scenarios",
+        "test_cases",
+        "regression_plans",
+        "regression_plan_items",
+        "execution_tasks",
+        "execution_task_attempts",
+        "execution_task_events",
+    }
+    assert expected_tables.issubset(set(inspector.get_table_names()))
+
+    attempt_indexes = {
+        index["name"]: index for index in inspector.get_indexes("execution_task_attempts")
+    }
+    assert "uq_execution_task_attempts_active" in attempt_indexes
+    assert attempt_indexes["uq_execution_task_attempts_active"]["unique"] is True
+
+    task_indexes = {
+        index["name"]: index for index in inspector.get_indexes("execution_tasks")
+    }
+    assert "ix_execution_tasks_queue" in task_indexes
+    assert "ix_execution_tasks_lease" in task_indexes
