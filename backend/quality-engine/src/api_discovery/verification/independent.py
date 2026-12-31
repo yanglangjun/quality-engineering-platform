@@ -285,6 +285,8 @@ class JsonIndependentVerificationRepository:
             if not path.is_file():
                 raise VerificationRecordNotFoundError("independent verification was not found")
             current = self._decode(path)
+            if current.task_status not in {"completed", "failed", "blocked", "cancelled"} or current.report is None:
+                raise ValueError("human acceptance requires a terminal task with a published report")
             entry = {
                 "decision_id": __import__("uuid").uuid4().hex,
                 "decision": decision,

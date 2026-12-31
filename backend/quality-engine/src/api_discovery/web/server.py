@@ -192,7 +192,7 @@ def sync_project_task_records(registry, project_id, repository, record_store):
                 events = read_task_events(inbox, task_id)
                 report = read_task_report(inbox, task_id)
                 record_store.sync_task(task, events, report, project_id=project_id)
-            except (TaskRecordCorruptError, OSError, ValueError) as exc:
+            except (TaskRecordCorruptError, VerificationRecordConflictError, OSError, ValueError) as exc:
                 warnings.append({"task_id": task_id, "message": str(exc)})
     except (TaskInboxConfigurationError, OSError) as exc:
         warnings.append({"message": str(exc)})
@@ -602,7 +602,10 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                                          "task": ({"repository_url": task["repository_url"], "branch": task["branch"],
                                                    "target_commit_sha": task["target_commit_sha"],
                                                    "prompt_sha256": task["prompt_sha256"], "created_at": task["created_at"]}
-                                                  if task else None),
+                                                  if task else ({"repository_url": record.repository_url, "branch": record.branch,
+                                                                 "target_commit_sha": record.target_commit_sha,
+                                                                 "prompt_sha256": record.prompt_sha256,
+                                                                 "created_at": record.created_at.isoformat()} if record else None)),
                                          "verification_id": record.verification_id if record else None,
                                          "project_id": record.project_id if record else None})
                 except TaskInboxConfigurationError as exc:

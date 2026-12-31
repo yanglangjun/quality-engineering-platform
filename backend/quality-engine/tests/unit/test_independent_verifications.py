@@ -92,7 +92,8 @@ def test_task_sync_is_idempotent_and_rejects_changed_prompt_or_event_history(tmp
 
 def test_human_decisions_are_append_only_and_require_notes_for_negative_outcomes(tmp_path):
     repo = JsonIndependentVerificationRepository(tmp_path)
-    repo.sync_task(task(), [], None, project_id="project-1")
+    completed_event = event()
+    repo.sync_task(task(), [completed_event], report(), project_id="project-1")
     with pytest.raises(ValueError, match="require a note"):
         repo.append_decision(TASK_ID, decision="rejected", actor="reviewer", note="")
     accepted = repo.append_decision(TASK_ID, decision="accepted", actor="reviewer", note="")
