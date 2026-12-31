@@ -214,9 +214,10 @@ class PythonFastApiScanner:
                     api_id = hashlib.sha1(identity.encode("utf-8")).hexdigest()
                     parameters = []
                     path_names = set(__import__("re").findall(r"{([^}:]+)", route))
-                    args = list(function.args.posonlyargs) + list(function.args.args) + list(function.args.kwonlyargs)
-                    defaults = [None] * (len(args) - len(function.args.defaults)) + list(function.args.defaults)
-                    for arg, default in zip(args, defaults):
+                    positional = list(function.args.posonlyargs) + list(function.args.args)
+                    positional_defaults = [None] * (len(positional) - len(function.args.defaults)) + list(function.args.defaults)
+                    args_and_defaults = list(zip(positional, positional_defaults)) + list(zip(function.args.kwonlyargs, function.args.kw_defaults))
+                    for arg, default in args_and_defaults:
                         if arg.arg in {"self", "cls"}:
                             continue
                         annotation = arg.annotation
@@ -303,6 +304,9 @@ class PythonPydanticSchemaScanner:
                         if "default" in keywords:
                             field_default = _literal(keywords["default"])
                             required = isinstance(keywords["default"], ast.Constant) and keywords["default"].value is Ellipsis
+                        elif default.args:
+                            field_default = _literal(default.args[0])
+                            required = isinstance(default.args[0], ast.Constant) and default.args[0].value is Ellipsis
                         if "default_factory" in keywords:
                             annotations.append(SchemaAnnotation("default_factory", {"expression": _unparse(keywords["default_factory"])}, "field"))
                         for key in _CONSTRAINTS:
