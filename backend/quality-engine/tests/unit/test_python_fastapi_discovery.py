@@ -21,7 +21,9 @@ def make_python_project(tmp_path: Path):
     git(project_path, "config", "user.email", "qe@example.test")
     (project_path / "models.py").write_text(
         "from pydantic import BaseModel, Field\n"
-        "class UserIn(BaseModel):\n"
+        "class UserBase(BaseModel):\n"
+        "    active: bool = True\n"
+        "class UserIn(UserBase):\n"
         "    name: str = Field(..., min_length=2, max_length=40)\n"
         "    age: int | None = None\n"
         "class UserOut(BaseModel):\n"
