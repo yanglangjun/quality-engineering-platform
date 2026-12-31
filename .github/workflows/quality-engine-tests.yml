@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-engine-tests-${{ github.ref }}
+  group: quality-engine-tests-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
