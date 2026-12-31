@@ -243,7 +243,7 @@ class JsonIndependentVerificationRepository:
                 latest = events[-1] if events else None
                 task_status = latest["status"] if latest else "queued"
                 details = latest.get("details", {}) if latest else {}
-                verdict = report.get("verdict") if report else details.get("test_verdict")
+                verdict = report.get("test_verdict", report.get("verdict")) if report else details.get("test_verdict")
                 execution_status = report.get("execution_status") if report else details.get("execution_status")
                 agent = report.get("agent", {}) if report else {}
                 model_id = agent.get("model") or current.model_id

@@ -47,7 +47,7 @@ def report():
     return {
         "task_id": TASK_ID,
         "execution_status": "completed",
-        "verdict": "PASS_WITH_WARNINGS",
+        "test_verdict": "PASS_WITH_WARNINGS",
         "summary": "Reviewed exact commit.",
         "findings": [{"severity": "low", "title": "Observation"}],
         "evidence": [],

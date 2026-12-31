@@ -105,7 +105,7 @@ def read_task_report(inbox, task_id):
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise TaskRecordCorruptError("The task report could not be read or decoded") from exc
     if (not isinstance(report, dict) or report.get("task_id") != task_id
-            or not isinstance(report.get("verdict"), str) or report.get("verdict") not in _TASK_VERDICTS
+            or not isinstance(report.get("test_verdict", report.get("verdict")), str) or report.get("test_verdict", report.get("verdict")) not in _TASK_VERDICTS
             or not isinstance(report.get("execution_status"), str)
             or not isinstance(report.get("summary"), str)
             or not isinstance(report.get("findings"), list)
