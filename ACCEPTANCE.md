@@ -148,12 +148,14 @@ Known non-blocking gap: the frontend lockfile, Vitest/Playwright setup, TanStack
 
 ## 5. CI evidence
 
-The target commit is associated with GitHub Actions run `52979745855`. Inspect the completed run and report the exact conclusion of:
-- Python test suite;
-- PostgreSQL schema migrations;
-- React frontend typecheck/build.
+The target commit is associated with GitHub Actions run `52979745855`, completed successfully.
 
-A missing, cancelled or still-running job is not a pass. Do not infer a CI result from workflow configuration.
+- Python test suite: **568 passed, 3 skipped**.
+- PostgreSQL schema migrations: **success** — empty-database upgrade, migration head check, downgrade to base and re-upgrade all completed.
+- React frontend typecheck/build: **success**.
+- Overall workflow conclusion: **success**.
+
+The run emitted a non-blocking GitHub Actions warning that `actions/checkout@v4` and `actions/setup-python@v5` use the deprecated Node.js 20 runtime. This should be addressed in a separate CI-maintenance task; it did not fail this run.
 
 ## 6. Final result
 
