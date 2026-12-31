@@ -46,9 +46,11 @@ The presence of the importer does not imply that historical data has been import
 
 ## 5. Delivery stages
 
-### P1 — Clean database foundation
+### P1 — PostgreSQL persistence foundation and complete Worker-claim vertical slice
 - Prove Alembic can initialize an empty PostgreSQL database.
-- Verify configuration, connection lifecycle, health/readiness and PostgreSQL integration-test fixtures.
+- Verify SQLAlchemy Core configuration, connection lifecycle, health/readiness and PostgreSQL integration-test fixtures.
+- Implement the complete `TestScenario → TestCase → RegressionPlan → ExecutionTask → Worker Claim` backend persistence path.
+- Verify transaction rollback, idempotent submission, concurrent claims, lease heartbeat/expiry/reclaim and stale-worker fencing.
 - Prove application startup and health checks do not require legacy SQLite/JSON/JSONL files.
 - Do not import historical records.
 
