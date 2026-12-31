@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import re
+import tokenize
 from pathlib import Path
 from typing import Iterable
 
@@ -19,10 +21,16 @@ from api_discovery.models.project import ProjectDescriptor
 from api_discovery.models.relationships import EffectiveObjectSchema, SchemaRelationship
 
 
-_EXCLUDED = {".git", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache", "build", "dist", "site-packages"}
-_SCALARS = {"str", "int", "float", "bool", "bytes", "None", "NoneType", "Any", "dict", "list", "tuple", "set"}
+_EXCLUDED = {".git", ".venv", "venv", "env", ".env", "virtualenv", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".nox", "build", "dist", "site-packages"}
+_SCALARS = {
+    "str", "int", "float", "bool", "bytes", "None", "NoneType", "Any",
+    "dict", "Dict", "list", "List", "tuple", "Tuple", "set", "Set",
+    "frozenset", "Sequence", "Mapping", "Iterable", "Iterator",
+    "Literal", "datetime", "date", "time", "timedelta", "UUID", "Decimal",
+    "Path", "EmailStr", "IPvAnyAddress", "IPvAnyNetwork", "SecretStr",
+}
 _CONSTRAINTS = {"gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", "pattern", "regex", "min_items", "max_items"}
-_PARAM_HELPERS = {"Path": "path", "Query": "query", "Header": "header", "Cookie": "cookie", "Body": "body", "Form": "body", "File": "body"}
+_PARAM_HELPERS = {"Path": "path", "Query": "query", "Header": "header", "Cookie": "cookie", "Body": "body", "Form": "body", "File": "body", "Depends": "dependency", "Security": "dependency"}
 
 
 def _walk(node: ast.AST):
@@ -77,6 +85,9 @@ def _evidence(path: Path, source: str, node: ast.AST, symbol: str, method: str) 
 def _type_ref(node: ast.AST | None) -> TypeReference | None:
     if node is None:
         return None
+    if isinstance(node, ast.Subscript) and _annotation_name(node.value) == "Annotated":
+        args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        return _type_ref(args[0]) if args else None
     if isinstance(node, ast.Constant) and node.value is None:
         return TypeReference("None")
     if isinstance(node, ast.Name):
@@ -107,12 +118,26 @@ def _simple_type(ref: TypeReference | None) -> str:
 def _contains_model_type(ref: TypeReference | None) -> bool:
     if ref is None:
         return False
+    name = ref.name.rsplit(".", 1)[-1]
+    if name in {"Annotated", "Optional", "Union", "UnionType"}:
+        return any(_contains_model_type(item) for item in ref.arguments)
+    if name in {"Literal"} or name in _SCALARS:
+        return False
     if ref.kind == "parameterized":
         return any(_contains_model_type(item) for item in ref.arguments)
-    return ref.name.rsplit(".", 1)[-1] not in _SCALARS and ref.name not in {
-        "Optional", "Union", "Annotated", "list", "List", "dict", "Dict",
-        "set", "Set", "tuple", "Tuple", "Sequence", "Mapping",
-    }
+    return True
+
+
+def _contains_none(ref: TypeReference | None) -> bool:
+    if ref is None:
+        return False
+    if ref.name.rsplit(".", 1)[-1] in {"None", "NoneType"}:
+        return True
+    return any(_contains_none(item) for item in ref.arguments)
+
+
+def _is_required_sentinel(node: ast.AST | None) -> bool:
+    return isinstance(node, ast.Constant) and node.value is Ellipsis
 
 
 def _required_from_helper(default: ast.AST | None) -> bool:
@@ -123,8 +148,32 @@ def _required_from_helper(default: ast.AST | None) -> bool:
         sentinel = keywords.get("default")
         if sentinel is None and default.args:
             sentinel = default.args[0]
-        return isinstance(sentinel, ast.Constant) and sentinel.value is Ellipsis
+        if sentinel is None:
+            return True
+        return _is_required_sentinel(sentinel)
     return False
+
+
+def _field_default(default: ast.AST | None):
+    if default is None:
+        return None, True
+    if isinstance(default, ast.Call) and _annotation_name(default.func) == "Field":
+        keywords = _call_keywords(default)
+        if "default_factory" in keywords:
+            return None, False
+        value = keywords.get("default")
+        if value is None and default.args:
+            value = default.args[0]
+        if value is None:
+            return None, True
+        if _is_required_sentinel(value):
+            return None, True
+        return _literal(value), False
+    if _is_required_sentinel(default):
+        return None, True
+    if isinstance(default, ast.Call):
+        return None, False
+    return _literal(default), False
 
 
 def _module_name(root: Path, path: Path) -> str:
@@ -136,18 +185,24 @@ def _module_name(root: Path, path: Path) -> str:
 
 
 def _python_files(root: Path):
+    root = root.resolve()
     for path in sorted(root.rglob("*.py")):
-        if any(part in _EXCLUDED for part in path.parts):
+        try:
+            relative_parts = path.resolve().relative_to(root).parts
+        except (OSError, ValueError):
+            continue
+        if any(part.casefold() in _EXCLUDED for part in relative_parts):
             continue
         yield path
 
 
 def _parse(path: Path):
-    source = path.read_text(encoding="utf-8")
     try:
+        with tokenize.open(path) as stream:
+            source = stream.read()
         return source, ast.parse(source, filename=str(path))
-    except SyntaxError as exc:
-        return source, None
+    except (OSError, UnicodeError, SyntaxError, ValueError):
+        return "", None
 
 
 def _decorator_call(node: ast.AST) -> tuple[str, ast.Call | None]:
@@ -236,7 +291,7 @@ class PythonFastApiScanner:
                     identity = f"{project.project_id}:{','.join(sorted(methods))}:{route}:{symbol}"
                     api_id = hashlib.sha1(identity.encode("utf-8")).hexdigest()
                     parameters = []
-                    path_names = set(__import__("re").findall(r"{([^}:]+)", route))
+                    path_names = set(re.findall(r"{([^}:]+)(?::[^}]+)?}", route))
                     positional = list(function.args.posonlyargs) + list(function.args.args)
                     positional_defaults = [None] * (len(positional) - len(function.args.defaults)) + list(function.args.defaults)
                     args_and_defaults = list(zip(positional, positional_defaults)) + list(zip(function.args.kwonlyargs, function.args.kw_defaults))
@@ -247,6 +302,11 @@ class PythonFastApiScanner:
                         helper = None
                         if isinstance(default, ast.Call):
                             helper = _PARAM_HELPERS.get(_annotation_name(default.func))
+                        if isinstance(annotation, ast.Subscript) and _annotation_name(annotation.value) == "Annotated":
+                            metadata = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
+                            for item in metadata[1:]:
+                                if isinstance(item, ast.Call):
+                                    helper = _PARAM_HELPERS.get(_annotation_name(item.func), helper)
                         type_ref = _type_ref(annotation)
                         is_model = _contains_model_type(type_ref)
                         location = helper or ("path" if arg.arg in path_names else ("body" if is_model else "query"))
@@ -326,24 +386,14 @@ class PythonPydanticSchemaScanner:
                     ref = _type_ref(member.annotation)
                     default = member.value
                     required = default is None
-                    nullable = False
-                    if ref and ref.kind == "parameterized" and ref.name in {"Optional", "Union"}:
-                        nullable = any(arg.name in {"None", "NoneType"} for arg in ref.arguments)
-                    elif isinstance(member.annotation, ast.BinOp) and isinstance(member.annotation.op, ast.BitOr):
-                        nullable = any(isinstance(part, ast.Constant) and part.value is None for part in (member.annotation.left, member.annotation.right))
+                    nullable = _contains_none(ref)
                     constraints = []
                     annotations = []
                     description = None
-                    field_default = _literal(default) if default is not None and not isinstance(default, ast.Call) else None
+                    field_default, required = _field_default(default)
                     if isinstance(default, ast.Call) and _annotation_name(default.func) == "Field":
                         keywords = _call_keywords(default)
                         description = _literal(keywords.get("description"))
-                        if "default" in keywords:
-                            field_default = _literal(keywords["default"])
-                            required = isinstance(keywords["default"], ast.Constant) and keywords["default"].value is Ellipsis
-                        elif default.args:
-                            field_default = _literal(default.args[0])
-                            required = isinstance(default.args[0], ast.Constant) and default.args[0].value is Ellipsis
                         if "default_factory" in keywords:
                             annotations.append(SchemaAnnotation("default_factory", {"expression": _unparse(keywords["default_factory"])}, "field"))
                         for key in _CONSTRAINTS:
@@ -352,8 +402,6 @@ class PythonPydanticSchemaScanner:
                         aliases = {key: _literal(value) for key, value in keywords.items() if key in {"alias", "validation_alias", "serialization_alias", "title", "examples"}}
                         if aliases:
                             annotations.append(SchemaAnnotation("Field", aliases, "field"))
-                    if ref and ref.name in {"Optional", "Union"}:
-                        nullable = nullable or any(arg.name in {"None", "NoneType"} for arg in ref.arguments)
                     field_evidence = _evidence(path, source, member, f"{name}.{field_name}", "python_ast_pydantic_field")
                     fields.append(FieldSchema(
                         name=field_name, data_type=_simple_type(ref),
