@@ -223,8 +223,10 @@ class PythonFastApiScanner:
                         helper = None
                         if isinstance(default, ast.Call):
                             helper = _PARAM_HELPERS.get(_annotation_name(default.func))
-                        location = helper or ("path" if arg.arg in path_names else "query")
                         type_ref = _type_ref(annotation)
+                        annotated_name = type_ref.name.rsplit(".", 1)[-1] if type_ref else ""
+                        is_model = bool(annotated_name and annotated_name not in _SCALARS and annotated_name not in {"Optional", "Union", "list", "List", "dict", "Dict", "set", "Set", "tuple", "Tuple"})
+                        location = helper or ("path" if arg.arg in path_names else ("body" if is_model else "query"))
                         parameters.append(ApiParameter(
                             name=arg.arg, location=location,
                             required=default is None,
@@ -300,7 +302,7 @@ class PythonPydanticSchemaScanner:
                         description = _literal(keywords.get("description"))
                         if "default" in keywords:
                             field_default = _literal(keywords["default"])
-                            required = False
+                            required = isinstance(keywords["default"], ast.Constant) and keywords["default"].value is Ellipsis
                         if "default_factory" in keywords:
                             annotations.append(SchemaAnnotation("default_factory", {"expression": _unparse(keywords["default_factory"])}, "field"))
                         for key in _CONSTRAINTS:
