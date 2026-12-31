@@ -234,7 +234,7 @@ class JsonIndependentVerificationRepository:
                     raise VerificationRecordConflictError("external task snapshot changed after registration")
                 old_ids = [item["event_id"] for item in current.task_events]
                 new_ids = [item.get("event_id") for item in events]
-                if new_ids[:len(old_ids)] != old_ids:
+                if list(events[:len(old_ids)]) != list(current.task_events):
                     raise VerificationRecordConflictError("external task event history is not append-only")
                 if current.report is not None and report is not None and current.report != report:
                     raise VerificationRecordConflictError("published external report is immutable")

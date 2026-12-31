@@ -170,7 +170,7 @@ def independent_verification_payload(record):
     value["human_decision"] = record.human_decision
     return value
 
-def sync_project_task_records(registry, project_id, repository):
+def sync_project_task_records(registry, project_id, repository, record_store):
     warnings = []
     expected = canonical_repository_url(repository)
     if expected is None:
@@ -191,7 +191,7 @@ def sync_project_task_records(registry, project_id, repository):
                     continue
                 events = read_task_events(inbox, task_id)
                 report = read_task_report(inbox, task_id)
-                independent_verifications.sync_task(task, events, report, project_id=project_id)
+                record_store.sync_task(task, events, report, project_id=project_id)
             except (TaskRecordCorruptError, OSError, ValueError) as exc:
                 warnings.append({"task_id": task_id, "message": str(exc)})
     except (TaskInboxConfigurationError, OSError) as exc:
@@ -555,7 +555,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                         self.send_json(200, {"verification": independent_verification_payload(record)})
                     else:
                         project = registry.get(project_id)
-                        sync_warnings = sync_project_task_records(registry, project_id, project.get("repository_url"))
+                        sync_warnings = sync_project_task_records(registry, project_id, project.get("repository_url"), independent_verifications)
                         query = parse_qs(parsed_path.query)
                         records = independent_verifications.list_for_project(project_id, limit=100)
                         commit_filter = query.get("commit_sha", [""])[0].lower()
@@ -571,6 +571,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     self.error(404, "project_not_found", "Project was not found")
                 except VerificationRecordNotFoundError:
                     self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                except VerificationRecordConflictError as exc:
+                    self.error(409, "independent_verification_conflict", str(exc))
                 except ValueError as exc:
                     self.error(500, "independent_verification_corrupt", str(exc))
                 return
