@@ -84,12 +84,12 @@ def test_remote_inspection_uses_configured_git_access_and_detects_language(tmp_p
 
     def fake_run(args, **kwargs):
         if args[1] == "ls-remote":
-            return "ref: refs/heads/main HEAD\\n" + "a" * 40 + "\\trefs/heads/main\\n"
+            return "ref: refs/heads/main HEAD\n" + "a" * 40 + "\trefs/heads/main\n"
         if args[1] == "clone":
             target = Path(args[-1])
             target.mkdir(parents=True)
-            (target / "pyproject.toml").write_text("[project]\\nname='private-demo'\\n", encoding="utf-8")
-            (target / "requirements.txt").write_text("fastapi\\n", encoding="utf-8")
+            (target / "pyproject.toml").write_text("[project]\nname='private-demo'\n", encoding="utf-8")
+            (target / "requirements.txt").write_text("fastapi\n", encoding="utf-8")
             return ""
         raise AssertionError("Unexpected Git command: " + repr(args))
 
