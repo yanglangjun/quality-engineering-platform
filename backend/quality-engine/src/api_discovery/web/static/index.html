@@ -233,6 +233,29 @@ async function runAiAnalysis(){
  try{const data=await api("/api/projects/"+currentProjectId+"/quality-assets/diffs/"+activeDiffId+"/analyses",{method:"POST",body:"{}"});renderAnalysis(data.analysis);loadAnalysisHistory();setStatus("ai-status",data.analysis.status==="completed"?"分析完成。所有测试提案均处于待审核状态。":"分析未完成："+(data.analysis.failure_message||data.analysis.failure_code||"请检查 AI 配置。"),data.analysis.status!=="completed")}
  catch(e){setStatus("ai-status",e.message,true)}finally{button.disabled=!activeDiffId;button.textContent="基于当前 Diff 生成分析"}
 }
+function appendAgentDiagnostics(parent,report){
+ const diagnostic=report?.agent_diagnostics;
+ if(diagnostic){
+  const section=node("div","","evidence");section.append(node("h4","Agent 执行诊断"));
+  if(diagnostic.stage)section.append(node("small","失败阶段："+diagnostic.stage));
+  if(diagnostic.status)section.append(node("small","诊断状态："+diagnostic.status));
+  if(diagnostic.error_code)section.append(node("small","错误代码："+diagnostic.error_code));
+  if(diagnostic.error_type)section.append(node("small","异常类型："+diagnostic.error_type));
+  if(diagnostic.error_message)section.append(node("p",diagnostic.error_message,"error"));
+  if(Number.isFinite(diagnostic.output_chars))section.append(node("small","模型输出字符数："+diagnostic.output_chars));
+  if(diagnostic.output_sha256)section.append(node("small","模型输出 SHA-256："+diagnostic.output_sha256));
+  parent.append(section);
+ }
+ const raw=report?.raw_output||diagnostic?.output_excerpt;
+ if(raw){
+  const details=document.createElement("details"),summary=document.createElement("summary");
+  summary.textContent="查看模型原始响应（最多显示 12000 字符）";
+  const excerpt=String(raw).slice(0,12000);
+  details.append(summary,node("pre",excerpt,"excerpt"));
+  if(report?.raw_output_truncated||diagnostic?.output_truncated||String(raw).length>12000)details.append(node("small","原始响应已截断；完整长度和 SHA-256 请查看诊断元数据。","muted"));
+  parent.append(details);
+ }
+}
 async function pollClaudeTask(taskId,attempt=0,generation=claudePollGeneration){
  if(activeClaudeTaskId!==taskId||generation!==claudePollGeneration)return;
  if(attempt>=120){setStatus("claude-task-status","暂时没有收到最终状态；任务 ID 已保留，可稍后重新查询。",true);return}
@@ -250,7 +273,8 @@ async function pollClaudeTask(taskId,attempt=0,generation=claudePollGeneration){
   if(details.execution_status)card.append(node("small","执行状态："+details.execution_status));
   if(details.test_verdict)card.append(node("small","测试结论："+(verdictLabels[details.test_verdict]||details.test_verdict)));
   if(details.diagnostic)card.append(node("p",details.diagnostic,"error"));
-  if(data.report){const report=data.report;card.append(node("h3","独立验证报告"),node("b","验证结论："+(verdictLabels[report.test_verdict||report.verdict]||(report.test_verdict||report.verdict)||"未提供")));if(report.agent?.model)card.append(node("small","模型："+report.agent.model));card.append(node("p",report.summary||"暂无摘要"));if(report.findings?.length){card.append(node("b","发现（"+report.findings.length+"）"));for(const finding of report.findings)card.append(node("p",(finding.severity||"info").toUpperCase()+" · "+(finding.title||"未命名发现")+" · "+(finding.detail||""),"muted"))}if(report.evidence?.length){card.append(node("b","证据（"+report.evidence.length+"）"));for(const item of report.evidence)card.append(node("p",(item.file||"")+" · "+(item.detail||""),"muted"))}card.append(node("small","人工验收：待人工决定"))}
+  if(details.agent_diagnostics)appendAgentDiagnostics(card,{agent_diagnostics:details.agent_diagnostics});
+  if(data.report){const report=data.report;card.append(node("h3","独立验证报告"),node("b","验证结论："+(verdictLabels[report.test_verdict||report.verdict]||(report.test_verdict||report.verdict)||"未提供")));if(report.agent?.model)card.append(node("small","模型："+report.agent.model));card.append(node("p",report.summary||"暂无摘要"));if(report.findings?.length){card.append(node("b","发现（"+report.findings.length+"）"));for(const finding of report.findings)card.append(node("p",(finding.severity||"info").toUpperCase()+" · "+(finding.title||"未命名发现")+" · "+(finding.detail||""),"muted"))}if(report.evidence?.length){card.append(node("b","证据（"+report.evidence.length+"）"));for(const item of report.evidence)card.append(node("p",(item.file||"")+" · "+(item.detail||""),"muted"))}appendAgentDiagnostics(card,report);card.append(node("small","人工验收：待人工决定"))}
   host.append(card);
   if(!["completed","failed","blocked","cancelled"].includes(data.status))window.setTimeout(()=>pollClaudeTask(taskId,attempt+1,generation),3000);else if(currentTab==="claude-test")loadIndependentVerifications();
  }catch(error){if(activeClaudeTaskId!==taskId||generation!==claudePollGeneration)return;setStatus("claude-task-status","暂时无法读取任务状态："+error.message+"；可使用任务 ID 重新查询。",true);window.setTimeout(()=>pollClaudeTask(taskId,attempt+1,generation),5000)}
@@ -323,6 +347,7 @@ async function loadIndependentVerificationDetail(verificationId){
   kv(card,"仓库",record.repository_url);kv(card,"分支",record.branch);kv(card,"目标 Commit",record.target_commit_sha);
   kv(card,"提示词 SHA-256",record.prompt_sha256);kv(card,"Provider / Model",(record.provider_id||"—")+" / "+(record.model_id||"—"));
   if(record.report?.summary)card.append(node("p",record.report.summary));
+  if(record.report)appendAgentDiagnostics(card,record.report);
   if(record.report?.findings?.length){card.append(node("h4","发现（"+record.report.findings.length+"）"));for(const item of record.report.findings)card.append(node("p",(item.severity||"info").toUpperCase()+" · "+(item.title||"未命名发现")+" · "+(item.detail||""),"muted"))}
   if(record.report?.evidence?.length){card.append(node("h4","证据（"+record.report.evidence.length+"）"));for(const item of record.report.evidence)card.append(node("p",(item.file||"")+" · "+(item.detail||""),"muted"))}
   card.append(node("h4","人工验收历史"));
@@ -343,6 +368,7 @@ function renderIndependentVerificationDetail(record){
  kv(card,"任务状态",record.task_status);kv(card,"执行状态",record.execution_status||"—");kv(card,"验证结论",record.verdict||"待出结论");kv(card,"人工验收",record.human_decision);
  kv(card,"目标 Commit",record.target_commit_sha);kv(card,"提示词 SHA-256",record.prompt_sha256);
  card.append(node("p",record.report?.summary||"暂无报告摘要"));
+ if(record.report)appendAgentDiagnostics(card,record.report);
  if(record.human_decisions?.length)for(const item of record.human_decisions)card.append(node("p",item.decision+" · "+item.actor+" · "+item.occurred_at+(item.note?" · "+item.note:""),"muted"));
  host.replaceChildren(card);
 }
