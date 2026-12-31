@@ -301,24 +301,33 @@ class PythonFastApiScanner:
                             continue
                         annotation = arg.annotation
                         helper = None
+                        default_helper = None
                         annotated_helper = None
                         if isinstance(default, ast.Call):
-                            helper = _PARAM_HELPERS.get(_annotation_name(default.func))
+                            default_helper = _PARAM_HELPERS.get(_annotation_name(default.func))
+                            helper = default_helper
                         if isinstance(annotation, ast.Subscript) and _annotation_name(annotation.value) == "Annotated":
                             metadata = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
                             for item in metadata[1:]:
                                 if isinstance(item, ast.Call):
                                     item_helper = _PARAM_HELPERS.get(_annotation_name(item.func))
                                     if item_helper:
-                                        helper = item_helper
+                                        helper = helper or item_helper
                                         annotated_helper = item
                         type_ref = _type_ref(annotation)
                         is_model = _contains_model_type(type_ref)
                         location = helper or ("path" if arg.arg in path_names else ("body" if is_model else "query"))
                         if helper:
-                            required = _required_from_helper(default) if isinstance(default, ast.Call) else (
-                                _required_from_helper(annotated_helper) if annotated_helper is not None else default is None
-                            )
+                            if default_helper:
+                                required = _required_from_helper(default)
+                            elif default is not None:
+                                # An explicit Python default makes the parameter optional,
+                                # even when Annotated metadata contains Query() or Path().
+                                required = False
+                            elif annotated_helper is not None:
+                                required = _required_from_helper(annotated_helper)
+                            else:
+                                required = True
                         else:
                             required = default is None
                         parameters.append(ApiParameter(
@@ -360,13 +369,15 @@ class PythonPydanticSchemaScanner:
         class_index = {}
         imports_by_module = {}
 
-        def imported_module(module: str, node: ast.ImportFrom) -> str:
+        def imported_module(module: str, node: ast.ImportFrom, is_package: bool = False) -> str:
             if node.level == 0:
                 return node.module or ""
-            package = module.split(".")[:-1]
+            # A module represented by __init__.py is itself the package;
+            # ordinary modules use their containing package.
+            package = module.split(".") if is_package else module.split(".")[:-1]
             ascend = max(node.level - 1, 0)
             if ascend:
-                package = package[:-ascend]
+                package = package[:-ascend] if ascend <= len(package) else []
             return ".".join([*package, *(node.module.split(".") if node.module else [])])
 
         for path in _python_files(root):
@@ -377,7 +388,7 @@ class PythonPydanticSchemaScanner:
             imports = {}
             for item in tree.body:
                 if isinstance(item, ast.ImportFrom):
-                    target_module = imported_module(module, item)
+                    target_module = imported_module(module, item, path.name == "__init__.py")
                     for alias in item.names:
                         imports[alias.asname or alias.name] = f"{target_module}.{alias.name}" if target_module else alias.name
                 elif isinstance(item, ast.Import):
