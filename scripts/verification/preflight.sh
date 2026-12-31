@@ -11,6 +11,20 @@ mkdir -p "$STATE_DIR"
 rm -f "$STATE_DIR/test-status"
 echo "== Pull latest main =="
 git pull --ff-only origin main
+
+# Restart the local QEP Web instance after updating the checkout and before verification.
+# This script is intentionally local-only and is not tracked in the repository.
+RESTART_SCRIPT="$ROOT/restart-qe-platform-web.sh"
+if [[ ! -f "$RESTART_SCRIPT" ]]; then
+  echo "ERROR: QEP restart script not found: $RESTART_SCRIPT" >&2
+  exit 12
+fi
+echo "== Restart QEP Web =="
+if ! bash "$RESTART_SCRIPT"; then
+  echo "ERROR: QEP Web restart script failed; verification must not continue." >&2
+  exit 12
+fi
+echo "QEP_WEB_RESTART=OK"
 TARGET_SHA="$(git rev-parse HEAD)"
 BASELINE_FILE="$STATE_DIR/last-verified-commit"
 RUN_FILE="$STATE_DIR/current-run"
