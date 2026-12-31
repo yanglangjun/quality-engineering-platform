@@ -11,8 +11,16 @@ mkdir -p "$STATE_DIR"
 rm -f "$STATE_DIR/test-status"
 echo "== Pull latest main =="
 git pull --ff-only origin main
+TARGET_SHA="$(git rev-parse HEAD)"
 
-# Restart the local QEP Web instance after updating the checkout and before verification.
+# When supplied, bind preflight to the exact commit requested by /verify-commit.
+REQUESTED_TARGET_SHA="${1:-}"
+if [[ -n "$REQUESTED_TARGET_SHA" && "$TARGET_SHA" != "$REQUESTED_TARGET_SHA" ]]; then
+  echo "BLOCKED: requested target SHA does not match updated origin/main (requested $REQUESTED_TARGET_SHA, current $TARGET_SHA)." >&2
+  exit 11
+fi
+
+# Restart the local QEP Web instance only after the pull and exact-target check.
 # This script is intentionally local-only and is not tracked in the repository.
 RESTART_SCRIPT="$ROOT/restart-qe-platform-web.sh"
 if [[ ! -f "$RESTART_SCRIPT" ]]; then
@@ -25,7 +33,6 @@ if ! bash "$RESTART_SCRIPT"; then
   exit 12
 fi
 echo "QEP_WEB_RESTART=OK"
-TARGET_SHA="$(git rev-parse HEAD)"
 BASELINE_FILE="$STATE_DIR/last-verified-commit"
 RUN_FILE="$STATE_DIR/current-run"
 STATUS_FILE="$STATE_DIR/test-status"
