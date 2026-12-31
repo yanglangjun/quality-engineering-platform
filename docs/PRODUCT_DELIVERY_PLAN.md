@@ -102,4 +102,4 @@ A workflow is considered productized only when:
 4. Evidence and provenance are navigable and consistent.
 5. Relevant automated checks and independent acceptance pass for the exact commit.
 
-Do not start the React migration as a shortcut for missing product behavior. Stage 3 must first close the agreed functional gaps in the current frontend, then Stage 4 can migrate the established workflows to React without changing backend semantics. The recommended Stage 4 stack is React, TypeScript, Vite, React Router, TanStack Query, Ant Design, Vitest and Playwright; Zustand is optional only if shared client state requires it.
+Do not use a frontend framework change as a shortcut for missing product behavior. Deliver complete, evidence-backed user workflows against real backend APIs and follow the integrated implementation roadmap. The React + TypeScript + Vite scaffold is already established; the active scope and acceptance gates are defined by the current architecture and product plans, not the former Stage 3/Stage 4 sequence.
