@@ -4,33 +4,23 @@
 > Acceptance executor: Claude Code (DeepSeek API)
 > Decision owner: repository owner
 > Contract branch: `main`
-> Round: Integrated architecture modernization — PostgreSQL and frontend foundations
-> Target commit: `cde0579bdf6a2a1a351657c44f5ac272a0f19e9c`
-> Comparison baseline: `461a2863474d47c9ba4788a8e1ad90f6279210b3`
-> GitHub Actions run: [Quality Engine Tests #52979745855](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52979745855)
+> Round: WP-10/WP-11 — PostgreSQL Project Registry application cutover
+> Target SHA: `bbbe2820f6f40fce93c6166a293a2771863f1098`
+> Baseline SHA: `2fc3801d2ac2e10d0dad9eeac192a56cf9fa2eb0`
+> Exact-SHA GitHub Actions run: [Quality Engine Tests #52986674226](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52986674226)
 > Contract date: 2026-12-31
 
-This contract supersedes the previous acceptance round for this modernization target only. The target is the implementation commit above; this contract update is a separate documentation commit. Do not silently change the target SHA.
+This contract covers the first application-level PostgreSQL cutover: Project Registry reads/writes now use PostgreSQL, while a separate read-only importer is provided for the legacy SQLite source. It does **not** claim that real workspace data has been imported or that JSON/JSONL repositories have been migrated.
 
-## 1. Round objective
+## 1. Exact target and change boundary
 
-Independently verify the first integrated modernization increment:
+Verify exactly:
 
-1. Formal product/architecture roadmap, frontend architecture, PostgreSQL migration plan, tooling ADR, baseline audit and work-package breakdown.
-2. PostgreSQL persistence foundation using SQLAlchemy 2.x Core, Alembic and psycopg 3.
-3. PostgreSQL URL validation/readiness helper and initial Project Registry schema migration.
-4. Separate development-only PostgreSQL Compose service and example configuration, isolated from the RuoYi MySQL/Redis stack.
-5. Independent React 19 + TypeScript 5.8 + Vite 6 + React Router 7 frontend scaffold under `frontend/`.
-6. Independent CI jobs for PostgreSQL schema migration and frontend typecheck/build.
-7. Preservation of stable deployment, existing SQLite/JSON source data and legacy HTML UI.
-
-This is a foundation increment only. It does not claim that existing SQLite/JSON data has already been migrated or that the running QEP application has switched to PostgreSQL.
-
-## 2. Exact change boundary
+`bbbe2820f6f40fce93c6166a293a2771863f1098`
 
 Compare:
 
-`461a2863474d47c9ba4788a8e1ad90f6279210b3..cde0579bdf6a2a1a351657c44f5ac272a0f19e9c`
+`2fc3801d2ac2e10d0dad9eeac192a56cf9fa2eb0..bbbe2820f6f40fce93c6166a293a2771863f1098`
 
 Expected changed paths:
 
@@ -38,132 +28,113 @@ Expected changed paths:
 - `.github/workflows/quality-engine-tests.yml`
 - `README.md`
 - `backend/quality-engine/README.md`
-- `backend/quality-engine/alembic.ini`
-- `backend/quality-engine/migrations/env.py`
-- `backend/quality-engine/migrations/script.py.mako`
-- `backend/quality-engine/migrations/versions/0001_create_projects.py`
-- `backend/quality-engine/pyproject.toml`
-- `backend/quality-engine/src/api_discovery/persistence/__init__.py`
-- `backend/quality-engine/src/api_discovery/persistence/database.py`
 - `backend/quality-engine/src/api_discovery/persistence/metadata.py`
-- `backend/quality-engine/tests/unit/test_postgresql_persistence_foundation.py`
-- `docs/ENGINEERING_UPGRADE_ROADMAP.md`
-- `docs/STORAGE_MIGRATION_BASELINE.md`
-- `docs/architecture/ADR-003-postgresql-persistence-tooling.md`
-- `docs/architecture/BASELINE_AUDIT_2026-12-31.md`
-- `docs/architecture/FRONTEND_ARCHITECTURE.md`
-- `docs/architecture/IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md`
+- `backend/quality-engine/src/api_discovery/persistence/project_registry_import.py`
+- `backend/quality-engine/src/api_discovery/projects/service.py`
+- `backend/quality-engine/src/api_discovery/web/server.py`
+- `backend/quality-engine/tests/conftest.py`
+- `backend/quality-engine/tests/unit/test_independent_verification_api.py`
+- `backend/quality-engine/tests/unit/test_p5_verification_results_api.py`
+- `backend/quality-engine/tests/unit/test_postgresql_project_registry.py`
+- `backend/quality-engine/tests/unit/test_v2_quality_asset_workspace.py`
 - `docs/architecture/IMPLEMENTATION_TASK_BREAKDOWN.md`
 - `docs/architecture/POSTGRESQL_MIGRATION_PLAN.md`
-- `docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md`
-- `frontend/.gitignore`
-- `frontend/README.md`
-- `frontend/index.html`
-- `frontend/package.json`
-- `frontend/src/App.tsx`
-- `frontend/src/main.tsx`
-- `frontend/src/styles.css`
-- `frontend/tsconfig.json`
 - `frontend/vite.config.ts`
-- `infrastructure/compose/docker-compose.qep-postgres.yml`
-- `scripts/dev/qep-postgres.sh`
 
-No other paths are expected.
+No other paths are expected in this target diff.
 
-## 3. Acceptance procedure
+## 2. Standard independent verification
 
-Run the standard independent verifier against the exact target:
+Run the existing read-only verifier against the exact SHA:
 
 ```text
-/verify-commit cde0579bdf6a2a1a351657c44f5ac272a0f19e9c
+/verify-commit bbbe2820f6f40fce93c6166a293a2771863f1098
 ```
 
-Use the existing verifier's standard procedure. Do not duplicate its generic preflight/test steps in this contract.
+Use the existing verifier's standard procedure; do not repeat generic preflight/test instructions.
 
-The review is read-only:
-- Do not modify, format, fix or generate tracked files.
-- Do not stage, commit, push, create/switch branches or move Git refs.
-- Do not modify or delete SQLite, JSON/JSONL, artifact or local workspace data.
-- Do not start, stop, recreate or migrate the stable QEP deployment or its database.
-- Do not start/stop the external RuoYi stack or modify `.workspace/ruoyi`.
-- Do not execute the QEP PostgreSQL Compose service against any existing/stable data.
-- Temporary ignored dependency/cache files required for verification are acceptable; do not commit them.
+Read-only constraints:
+- Do not edit, format, stage, commit, push, switch branches or move Git refs.
+- Do not change any local user data, workspace SQLite/JSON/JSONL files, artifact files or ignored reports.
+- Do not execute the importer against the user's real workspace SQLite file.
+- Do not start, stop, migrate, recreate or inspect the stable QEP deployment or its database.
+- Do not start/stop the RuoYi stack, modify `.workspace/ruoyi`, or operate Docker/WSL outside the verifier's approved isolated tests.
+- Do not run the QEP development PostgreSQL Compose service against any pre-existing database volume.
 
-## 4. Required independent checks
+## 3. PostgreSQL Project Registry runtime
 
-### A. Backend dependency and URL boundary
+Verify:
 
-- Confirm SQLAlchemy, Alembic and psycopg 3 are declared in the backend project dependencies.
-- Confirm importing the persistence package does not open a database connection.
-- Confirm missing `QE_DATABASE_URL` fails closed.
-- Confirm SQLite and non-psycopg drivers are rejected.
-- Confirm a valid `postgresql+psycopg` URL is accepted.
-- Confirm engine creation is lazy and enables connection pre-ping.
-- Confirm the database readiness helper executes only a read-only `SELECT 1`.
+- `ProjectRegistry` uses the injected SQLAlchemy engine and PostgreSQL Core table for insert, list, get, update, delete and built-in project registration.
+- There is no SQLite runtime fallback or automatic SQLite schema creation in `projects/service.py`.
+- Project Registry creation preserves existing validation, Git branch behavior, uniqueness handling, project IDs and API response shape.
+- PostgreSQL ordering is portable and does not depend on SQLite-only `NOCASE` collation.
+- The backend composition root requires `QE_DATABASE_URL`, checks PostgreSQL readiness and refuses to start if the `projects` schema is absent.
+- Application startup does not run Alembic or mutate schema automatically.
+- Startup errors do not print database credentials/connection URL details.
+- The filesystem data root remains separate from database connectivity; existing collaboration inbox and artifact roots are not redirected into PostgreSQL.
 
-### B. Alembic schema
+## 4. Legacy SQLite importer
 
-- Review `alembic.ini`, `migrations/env.py`, migration template and initial revision.
-- Confirm Alembic requires an explicit `QE_DATABASE_URL`.
-- Confirm initial `projects` table columns, primary key, unique source path, defaults and created-at index match SQLAlchemy Core metadata.
-- Confirm upgrade from an empty PostgreSQL database succeeds.
-- Confirm downgrade to base and re-upgrade succeeds.
-- Check the GitHub Actions PostgreSQL migration job for the exact target commit.
-- Do not infer that existing SQLite records have been migrated: this increment only creates the PostgreSQL schema foundation.
+Review `api_discovery.persistence.project_registry_import`:
 
-### C. PostgreSQL development Compose isolation
+- SQLite is opened in URI read-only mode; no SQLite writes, schema upgrades, deletes or checkpoints occur.
+- Source columns are inspected and legacy optional columns are handled safely.
+- Project IDs, source paths, names, notes, repository metadata and timestamps are preserved.
+- Known historical language/framework aliases are normalized.
+- Missing test branch is backfilled only by reading the current Git branch; failures leave it unset rather than fabricating a value.
+- Import is idempotent by project ID.
+- Existing matching records are skipped; a same-ID record with different content or a source-path ownership conflict is rejected, never overwritten.
+- All imported rows are committed transactionally.
+- Import counts distinguish imported and already-imported records.
+- CLI requires the configured PostgreSQL URL and defaults to the legacy path only as a source argument.
 
-- Review `docker-compose.qep-postgres.yml` and `scripts/dev/qep-postgres.sh`.
-- Confirm PostgreSQL has its own service, volume, network/project identity and configurable host port.
-- Confirm it is separate from the existing RuoYi MySQL/Redis Compose file and does not reuse its data volume.
-- Confirm the example configuration contains placeholders only, not real credentials.
-- Compose configuration validation is read-only; do not start the service as part of this review unless the standard verifier explicitly provisions an isolated disposable test database.
-- Do not run destructive volume removal commands.
+Do not run the importer against any actual workspace file during this review. Its integration tests use disposable SQLite fixtures and the isolated CI PostgreSQL service.
 
-### D. Frontend scaffold
+## 5. PostgreSQL-backed tests and CI
 
-- Confirm `frontend/` is an independent React/TypeScript/Vite application.
-- Confirm direct versions align with the inspected AEW baseline: React 19, React Router 7, TypeScript 5.8 and Vite 6.
-- Confirm Vite `/api` proxy target is configurable and does not expose database credentials.
-- Confirm the app is only a foundation shell; do not treat placeholder copy as implemented System Testing or Acceptance Testing functionality.
-- Run `npm install --no-package-lock` and `npm run build` from `frontend/` if network/dependency access is available.
-- Check the GitHub Actions frontend-build job for the exact target commit.
+The exact target is associated with GitHub Actions run `52986674226`, completed successfully:
 
-Known non-blocking gap: the frontend lockfile, Vitest/Playwright setup, TanStack Query and shadcn/ui/Tailwind component foundation are not yet committed. They remain WP-12 follow-up tasks. Do not claim the frontend is fully productized.
-
-### E. Legacy UI and stable-environment safety
-
-- Confirm the existing `backend/quality-engine/src/api_discovery/web/` implementation is not deleted or modified in this increment.
-- Confirm the existing `ProjectRegistry` runtime still uses its current SQLite implementation; the new PostgreSQL engine/migration is not wired as an automatic production fallback or startup migration.
-- Confirm no data migration, database cutover, stable service restart, container operation or RuoYi operation is included.
-- Confirm no automatic stable deployment/promotion is introduced.
-
-### F. Documentation and task sequencing
-
-- Confirm the integrated roadmap includes PostgreSQL, independent frontend, System Testing, Acceptance Testing, Evidence and Worker/Runtime stages.
-- Confirm the old roadmap is explicitly superseded and does not retain a contradictory stage sequence.
-- Confirm the task breakdown records dependencies and current WP-00/WP-10/WP-12 progress.
-- Confirm PostgreSQL migration preserves relational/JSONB/filesystem boundaries and the rollback-after-new-writes caveat.
-- Confirm frontend API contracts remain backend-owned and the legacy UI is reference-only until accepted retirement.
-
-## 5. CI evidence
-
-The target commit is associated with GitHub Actions run `52979745855`, completed successfully.
-
-- Python test suite: **568 passed, 3 skipped**.
-- PostgreSQL schema migrations: **success** — empty-database upgrade, migration head check, downgrade to base and re-upgrade all completed.
+- Python test suite: **571 passed, 3 skipped**.
+- PostgreSQL schema migrations: **success** — empty database upgrade, migration head verification, downgrade and re-upgrade.
 - React frontend typecheck/build: **success**.
-- Overall workflow conclusion: **success**.
+- Overall workflow: **success**.
 
-The run emitted a non-blocking GitHub Actions warning that `actions/checkout@v4` and `actions/setup-python@v5` use the deprecated Node.js 20 runtime. This should be addressed in a separate CI-maintenance task; it did not fail this run.
+Verify that:
+- The Python test job provisions its own PostgreSQL 16 service and applies Alembic before pytest.
+- The Project Registry integration tests run against PostgreSQL, not a SQLite fallback.
+- Test fixtures isolate Project Registry rows between tests.
+- Tests that previously manipulated `registry.database` directly now use PostgreSQL operations.
+- The legacy metadata-normalization test now exercises the explicit importer.
 
-## 6. Final result
+## 6. Frontend and CI hygiene
+
+- Confirm Vite loads only the `QEP_` environment prefix for the API proxy target.
+- Confirm no database URL or password is exposed to the browser bundle.
+- Confirm GitHub Actions uses the updated Node 24-compatible action major versions.
+- Frontend remains a scaffold; no System Testing or Acceptance Testing browser journey is claimed as implemented.
+
+## 7. Explicit non-goals and data safety
+
+This increment does **not**:
+- import any real SQLite Project Registry data;
+- migrate JSON/JSONL repositories;
+- remove or rewrite the legacy SQLite file;
+- migrate Artifact bytes or change their filesystem roots;
+- migrate stable deployment data or change stable configuration;
+- migrate RuoYi MySQL/Redis;
+- retire the legacy HTML frontend;
+- implement the remaining quality-domain tables.
+
+The old SQLite database remains a migration source only. Until a backed-up copy is imported and reconciled in an isolated environment, a PostgreSQL deployment may have an empty Project Registry except for any explicitly configured built-in project. Do not infer that data has already been migrated.
+
+## 8. Final result
 
 Return exactly one of PASS, PASS_WITH_WARNINGS, FAIL or BLOCKED, with:
 - exact target SHA;
-- CI job conclusions;
-- verifier/test evidence;
-- any migration, security, compatibility or frontend build findings;
-- explicit statement that no stable environment or existing user data was changed.
+- exact-SHA CI conclusions;
+- test/verifier evidence;
+- any persistence, migration, data-loss, concurrency or security findings;
+- explicit confirmation that no real SQLite source, JSON/JSONL data, artifact data or stable environment was modified.
 
-The repository owner makes the final acceptance decision. After this foundation increment is accepted, the next implementation work is the PostgreSQL repository/unit-of-work boundary and Project Registry migration in an isolated test environment, followed by bounded migration of JSON business repositories.
+After acceptance, the next step is a controlled backup and read-only inventory of the actual legacy SQLite/JSON source data, followed by an isolated Project Registry import/reconciliation. JSON/JSONL domain migrations proceed only after that checkpoint.
