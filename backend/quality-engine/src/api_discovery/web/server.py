@@ -120,6 +120,23 @@ def read_task_report(inbox, task_id):
             or not isinstance(report.get("evidence"), list)
             or not isinstance(report.get("agent"), dict)):
         raise TaskRecordCorruptError("The task report violates the supported report contract")
+    diagnostics = report.get("agent_diagnostics")
+    raw_output = report.get("raw_output")
+    if diagnostics is not None and not isinstance(diagnostics, dict):
+        raise TaskRecordCorruptError("The task report agent_diagnostics field must be an object")
+    if raw_output is not None and (not isinstance(raw_output, str) or len(raw_output) > 50000):
+        raise TaskRecordCorruptError("The task report raw_output field exceeds the supported contract")
+    if diagnostics is not None:
+        if (diagnostics.get("schema_version") != 1
+                or not isinstance(diagnostics.get("stage"), str)
+                or diagnostics.get("status") not in {"valid", "invalid", "error"}):
+            raise TaskRecordCorruptError("The task report agent_diagnostics violates the supported diagnostic schema")
+        for field in ("error_code", "error_type", "error_message", "output_sha256", "output_excerpt"):
+            value = diagnostics.get(field)
+            if value is not None and not isinstance(value, str):
+                raise TaskRecordCorruptError("The task report agent_diagnostics contains an invalid " + field)
+        if isinstance(diagnostics.get("output_excerpt"), str) and len(diagnostics["output_excerpt"]) > 12000:
+            raise TaskRecordCorruptError("The task report diagnostic excerpt exceeds 12000 characters")
     return report
 
 def read_task_snapshot(inbox, task_id):
