@@ -301,17 +301,26 @@ class PythonFastApiScanner:
                             continue
                         annotation = arg.annotation
                         helper = None
+                        annotated_helper = None
                         if isinstance(default, ast.Call):
                             helper = _PARAM_HELPERS.get(_annotation_name(default.func))
                         if isinstance(annotation, ast.Subscript) and _annotation_name(annotation.value) == "Annotated":
                             metadata = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
                             for item in metadata[1:]:
                                 if isinstance(item, ast.Call):
-                                    helper = _PARAM_HELPERS.get(_annotation_name(item.func), helper)
+                                    item_helper = _PARAM_HELPERS.get(_annotation_name(item.func))
+                                    if item_helper:
+                                        helper = item_helper
+                                        annotated_helper = item
                         type_ref = _type_ref(annotation)
                         is_model = _contains_model_type(type_ref)
                         location = helper or ("path" if arg.arg in path_names else ("body" if is_model else "query"))
-                        required = _required_from_helper(default) if helper else default is None
+                        if helper:
+                            required = _required_from_helper(default) if isinstance(default, ast.Call) else (
+                                _required_from_helper(annotated_helper) if annotated_helper is not None else default is None
+                            )
+                        else:
+                            required = default is None
                         parameters.append(ApiParameter(
                             name=arg.arg, location=location,
                             required=required,
@@ -388,6 +397,10 @@ class PythonPydanticSchemaScanner:
                 first, separator, remainder = dotted.partition(".")
                 imported_root = imports.get(first)
                 if imported_root and separator:
+                    # An import such as import pkg.base_models binds pkg to
+                    # the full imported module path; do not append it twice.
+                    if dotted == imported_root or dotted.startswith(imported_root + "."):
+                        return dotted
                     return f"{imported_root}.{remainder}"
                 return dotted
             name = _annotation_name(target)
