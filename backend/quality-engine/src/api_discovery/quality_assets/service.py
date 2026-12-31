@@ -3,6 +3,11 @@ from pathlib import Path
 
 from api_discovery.adapters.java.controller_scanner import JavaSpringMvcControllerScanner
 from api_discovery.adapters.java.dto_scanner import JavaDtoScanner
+from api_discovery.adapters.python import (
+    PythonFastApiScanner,
+    PythonPydanticSchemaScanner,
+    PythonSchemaRelationshipDiscovery,
+)
 from api_discovery.diff.engine import QualityDiffEngine
 from api_discovery.discovery.d2_discovery import JavaSchemaRelationshipDiscovery
 from api_discovery.models import ProjectDescriptor
@@ -54,13 +59,16 @@ class QualityAssetService:
             "springboot": "spring-boot", "spring-boot": "spring-boot",
             "spring boot": "spring-boot", "spring": "spring-boot",
             "spring-mvc": "spring-boot", "spring mvc": "spring-boot",
+            "fastapi": "fastapi",
         }
         language = language_aliases.get(language, language)
         framework = framework_aliases.get(framework, framework)
-        if language != "java":
-            raise QualityAssetError("V2 discovery currently supports Java projects")
-        if framework != "spring-boot":
-            raise QualityAssetError("V2 API discovery currently supports Spring Boot / Spring MVC projects")
+        if language == "java" and framework != "spring-boot":
+            raise QualityAssetError("V2 Java discovery currently supports Spring Boot / Spring MVC projects")
+        if language == "python" and framework != "fastapi":
+            raise QualityAssetError("Python quality-asset discovery currently supports FastAPI projects")
+        if language not in {"java", "python"}:
+            raise QualityAssetError("Quality-asset discovery currently supports Java and Python projects")
         descriptor = ProjectDescriptor(
             project_id=project_id,
             name=project["name"],
@@ -90,9 +98,14 @@ class QualityAssetService:
     def discover(self, project_id: str) -> dict:
         _, connection, descriptor = self._project(project_id)
         root = descriptor.source_path
-        apis = tuple(JavaSpringMvcControllerScanner().discover(descriptor))
-        schemas = tuple(JavaDtoScanner().discover(descriptor))
-        effective_map, relationships = JavaSchemaRelationshipDiscovery().discover(root, schemas, apis)
+        if descriptor.language == "java":
+            apis = tuple(JavaSpringMvcControllerScanner().discover(descriptor))
+            schemas = tuple(JavaDtoScanner().discover(descriptor))
+            effective_map, relationships = JavaSchemaRelationshipDiscovery().discover(root, schemas, apis)
+        else:
+            apis = tuple(PythonFastApiScanner().discover(descriptor))
+            schemas = tuple(PythonPydanticSchemaScanner().discover(descriptor))
+            effective_map, relationships = PythonSchemaRelationshipDiscovery().discover(root, schemas, apis)
         effective = tuple(effective_map[key] for key in sorted(effective_map))
         diagnostics = []
         for schema in schemas:
