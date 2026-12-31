@@ -261,9 +261,9 @@ Acceptance:
 | Work package | Status | Evidence / next action |
 |---|---|---|
 | WP-00 | Partially complete | Code-backed inventory and ADR-003 are committed. Confirm remaining qe-monitor boundary details and freeze the first System Testing API/evidence contract before the first end-to-end slice. |
-| WP-10 | Foundation started | PostgreSQL engine/metadata/Alembic foundation is committed; ProjectRegistry now uses PostgreSQL for all reads/writes, backend startup fails closed when PostgreSQL or the schema is unavailable, and an idempotent read-only SQLite importer is available. Project Registry tests now run against an isolated PostgreSQL service. GitHub Actions #52986368529 passed: 571 passed, 3 skipped; migration and frontend build jobs also passed. The importer has not been run against real workspace data. Next: independently verify this exact commit, then perform a backed-up, isolated source inventory/import/reconciliation before beginning bounded JSON repository migrations. |
+| WP-10 | Foundation established | PostgreSQL engine/metadata/Alembic foundation is committed; Project Registry reads/writes use PostgreSQL; startup fails closed when PostgreSQL or the schema is unavailable; Project Registry tests run against isolated PostgreSQL. Historical SQLite importer remains legacy tooling and is not part of the new-system path. CI evidence recorded in the historical baseline remains tied to its exact SHA. Next: prove fresh-database initialization and no legacy-store startup dependency. |
 | WP-12 | Scaffold started | React/TypeScript/Vite/React Router application exists under `frontend/`; its independent typecheck/build job passed in GitHub Actions #52979745855. The lockfile and Vitest/Playwright foundation remain outstanding. Next: establish deterministic dependency locking and add frontend tests. |
-| WP-11 | In progress | Project Registry read/write path now uses PostgreSQL; a read-only, idempotent SQLite importer is implemented and tested. No real workspace data has been imported. Next: backup and reconcile a user-approved isolated SQLite snapshot, then bounded JSON/JSONL migrations. |
+| WP-11 | Re-scoped | Replace the old import/reconciliation work package with a legacy persistence boundary assessment. No historical SQLite/JSON/JSONL records will be imported. Map remaining runtime dependencies, implement new domain persistence in vertical slices, and retire legacy paths only after accepted replacements. |
 | WP-13 | Not started | Begins after WP-12 scaffold and verified backend API contract. |
 | WP-20 / WP-21 | Not started | First complete System Testing vertical slice after persistence and API foundations. |
 
@@ -272,7 +272,7 @@ Acceptance:
 1. Verify the PostgreSQL migration CI job and correct any migration/runtime issues.
 2. Independently verify the frontend scaffold; establish its lockfile and deterministic CI build.
 3. Complete WP-00's qe-monitor contract and first System Testing API/evidence contract.
-4. Implement PostgreSQL repository/unit-of-work and migrate Project Registry without deleting the SQLite source.
-5. Migrate the JSON business repositories in bounded, independently accepted groups.
+4. Verify PostgreSQL repository/unit-of-work boundaries and clean initialization; retain legacy SQLite data without importing it.
+5. Implement new domain persistence in bounded, independently accepted vertical slices; do not migrate legacy JSON repositories.
 6. Connect the React shell to verified project/commit APIs, then implement the System Testing vertical slice.
 7. Continue in dependency order; do not skip independent acceptance gates.
