@@ -408,7 +408,7 @@ Run against a dedicated ephemeral/isolated PostgreSQL database:
 
 ### Test isolation
 
-The current autouse fixture deletes `projects` rows. Before adding FK-backed tables, revise test fixtures to clean P1 child tables in dependency order or use a dedicated database/schema per test session. Never use `TRUNCATE ... CASCADE`, drop schemas, or broad cleanup against a shared/stable database. CI must provision a dedicated disposable PostgreSQL database for migration and concurrency tests.
+The current GitHub Actions workflow already provisions a disposable PostgreSQL 16 service for each job; the schema-migration job starts from an empty database. The current autouse fixture deletes `projects` rows, so it must be revised before adding FK-backed tables: clean P1 child tables in dependency order or use test-specific isolated fixtures with unique project IDs. Never use `TRUNCATE ... CASCADE`, drop schemas, or broad cleanup against a developer/stable database. Local integration tests must require an explicitly configured disposable test database and fail closed rather than guessing from a developer's default connection.
 
 ### Acceptance
 
@@ -438,6 +438,6 @@ The architecture decisions in ADR-005 remain fixed. The following are implementa
 2. **Plan item ordering**: this design preserves the submitted selection order with a `position` column. The current implementation sorts IDs; confirm that deterministic submitted order is desired, or explicitly choose canonical sorted order.
 3. **Worker HTTP adapter**: confirm whether P1 should expose the authenticated internal HTTP claim/heartbeat endpoints immediately, or first deliver the same contract as an in-process service and add HTTP in the same WP-14 slice after auth review.
 4. **Lease/retry defaults**: choose initial lease duration, heartbeat interval and maximum attempts. These must be configuration, not hidden constants.
-5. **Test database isolation**: confirm CI can provision a dedicated disposable PostgreSQL database for migration/concurrency tests; do not point these tests at a developer/stable database.
+5. **Test database isolation**: CI already provisions a disposable PostgreSQL service per job. The implementation must adapt the current autouse fixture and make local integration-test database selection explicit; never point tests at a developer/stable database.
 
 No code or database changes are authorized by this draft until these review points are accepted.
