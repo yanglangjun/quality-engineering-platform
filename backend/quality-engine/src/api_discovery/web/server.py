@@ -1024,13 +1024,18 @@ def main():
     storage_root = Path(os.environ.get("QE_PLATFORM_DATA_ROOT", ".workspace/platform")).expanduser()
     storage_root.mkdir(parents=True, exist_ok=True)
     database = storage_root / "projects.sqlite3"  # retained as a filesystem-root compatibility attribute only
+    engine = None
     try:
         engine = create_database_engine()
         check_database(engine)
         if not inspect(engine).has_table("projects"):
-            raise SystemExit("QEP PostgreSQL schema is missing; run Alembic migrations before starting the backend.")
+            raise RuntimeError("projects table is missing")
     except Exception as exc:
-        raise SystemExit("QEP PostgreSQL is unavailable or not migrated: " + str(exc)) from exc
+        if engine is not None:
+            engine.dispose()
+        raise SystemExit(
+            "QEP PostgreSQL is unavailable or not migrated; verify QE_DATABASE_URL and apply Alembic migrations."
+        ) from exc
 
     registry = ProjectRegistry(database, roots, engine=engine)
     try:
