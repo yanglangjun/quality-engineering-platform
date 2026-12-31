@@ -173,7 +173,7 @@ regression_plan_items = Table(
         name="fk_regression_plan_items_case",
         ondelete="RESTRICT",
     ),
-    CheckConstraint("position >= 0", name="regression_plan_item_position_nonnegative"),
+    CheckConstraint("position >= 0", name="plan_item_position_nonnegative"),
 )
 
 execution_tasks = Table(
