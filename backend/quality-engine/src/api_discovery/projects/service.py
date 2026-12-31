@@ -292,6 +292,11 @@ class ProjectRegistry:
 
     def clone_project(self, *, repository_url, branch, name=None, language=None, framework=None, notes=""):
         url = self._validate_remote(repository_url)
+        existing = next((item for item in self.list()
+                         if (item.get("repository_url") or "").rstrip("/").removesuffix(".git").casefold()
+                         == url.rstrip("/").removesuffix(".git").casefold()), None)
+        if existing:
+            raise ProjectError("This remote Git repository is already registered; edit its existing project instead")
         branch = str(branch or "").strip()
         if not branch or len(branch) > 250 or branch.startswith("-"):
             raise ProjectError("A valid test branch must be selected before cloning")
