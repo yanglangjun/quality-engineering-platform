@@ -40,7 +40,7 @@ It discovers facts; it does not execute target application code, decide release 
 
 ### Adapter strategy
 
-Java Spring MVC is the first implementation. Python FastAPI, PHP frameworks, and OpenAPI document ingestion remain future adapters. OpenAPI is a source-description adapter family, not a programming-language adapter.
+Java Spring MVC is the first implementation. Python FastAPI with Pydantic is now an additional source-only adapter using the same canonical assets and snapshot pipeline. Django, Flask, PHP frameworks, and OpenAPI document ingestion remain future adapters. OpenAPI is a source-description adapter family, not a programming-language adapter.
 
 ## Data boundaries
 
