@@ -52,7 +52,7 @@ def create_legacy_database(path, project_id="project-legacy-1"):
 
 def test_import_is_read_only_idempotent_and_preserves_identity(tmp_path, postgres_engine):
     source = tmp_path / "projects.sqlite3"
-    project_id = "project-legacy-" + uuid4().hex
+    project_id = str(uuid4())
     create_legacy_database(source, project_id)
     before = hashlib.sha256(source.read_bytes()).hexdigest()
 
@@ -79,7 +79,7 @@ def test_import_is_read_only_idempotent_and_preserves_identity(tmp_path, postgre
 
 def test_import_rejects_conflicting_existing_project(tmp_path, postgres_engine):
     source = tmp_path / "projects.sqlite3"
-    project_id = "project-legacy-" + uuid4().hex
+    project_id = str(uuid4())
     create_legacy_database(source, project_id)
     with postgres_engine.begin() as connection:
         connection.execute(
