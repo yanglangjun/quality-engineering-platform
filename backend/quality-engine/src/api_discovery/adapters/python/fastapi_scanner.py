@@ -534,41 +534,60 @@ class PythonSchemaRelationshipDiscovery:
                     relationships.append(SchemaRelationship(schema.name, target, "field_type", field.evidence))
 
         root = Path(project_root).resolve()
-        api_lookup = {item.api_id: item for item in apis}
         for api in apis:
-            try:
-                relative = next(
-                    (Path(item.location).resolve().relative_to(root).as_posix() for item in api.evidence),
-                    None,
-                )
-            except (ValueError, OSError):
-                relative = None
-            if relative is None:
+            evidence_item = next((item for item in api.evidence if item.location), None)
+            if evidence_item is None:
                 continue
-            path = root / relative
+            try:
+                path = Path(evidence_item.location).resolve()
+                path.relative_to(root)
+            except (ValueError, OSError):
+                continue
             source, tree = _parse(path)
             if tree is None:
                 continue
-            function_name = api.operation.name
-            for function in (item for item in tree.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == function_name):
-                for arg in list(function.args.posonlyargs) + list(function.args.args) + list(function.args.kwonlyargs):
-                    ref = _type_ref(arg.annotation)
-                    targets = resolve_type(ref)
-                    if targets:
-                        relation = "api_path_parameter" if "{" + arg.arg + "}" in api.endpoint.path else "api_request"
-                        evidence = (_evidence(path, source, arg, f"{function_name}.{arg.arg}", "python_ast_fastapi_parameter"),)
-                        for target in targets:
-                            relationships.append(SchemaRelationship(api.api_id, target, relation, evidence))
-                response = None
-                for decorator in function.decorator_list:
-                    _, call = _decorator_call(decorator)
-                    if call is not None:
-                        response = _call_keywords(call).get("response_model") or response
-                response = response or function.returns
-                for target in resolve_type(_type_ref(response)):
-                    evidence = (_evidence(path, source, function, function_name, "python_ast_fastapi_response"),)
-                    relationships.append(SchemaRelationship(api.api_id, target, "api_response", evidence))
-                break
+            function = next((
+                item for item in tree.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and item.name == api.operation.name
+                and getattr(item, "lineno", None) == evidence_item.line_start
+            ), None)
+            if function is None:
+                continue
+
+            parameter_metadata = {item.name: item for item in api.parameters}
+            args = list(function.args.posonlyargs) + list(function.args.args) + list(function.args.kwonlyargs)
+            for arg in args:
+                if arg.arg in {"self", "cls"}:
+                    continue
+                parameter = parameter_metadata.get(arg.arg)
+                location = parameter.location if parameter else "unknown"
+                if location in {"dependency", "unknown"}:
+                    continue
+                targets = resolve_type(_type_ref(arg.annotation))
+                if not targets:
+                    continue
+                if location == "path":
+                    relation = "api_path_parameter"
+                elif location == "body":
+                    relation = "api_request"
+                elif location == "query":
+                    relation = "api_query_parameter"
+                else:
+                    relation = "api_parameter"
+                relation_evidence = (_evidence(path, source, arg, f"{function.name}.{arg.arg}", "python_ast_fastapi_parameter"),)
+                for target in targets:
+                    relationships.append(SchemaRelationship(api.api_id, target, relation, relation_evidence))
+
+            response = None
+            for decorator in function.decorator_list:
+                _, call = _decorator_call(decorator)
+                if call is not None:
+                    response = _call_keywords(call).get("response_model") or response
+            response = response or function.returns
+            for target in resolve_type(_type_ref(response)):
+                relation_evidence = (_evidence(path, source, function, function.name, "python_ast_fastapi_response"),)
+                relationships.append(SchemaRelationship(api.api_id, target, "api_response", relation_evidence))
 
         unique = {}
         for item in relationships:
