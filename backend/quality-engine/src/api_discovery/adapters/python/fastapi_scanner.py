@@ -381,14 +381,19 @@ class PythonPydanticSchemaScanner:
                 class_index[f"{module}.{cls.name}"] = (path, source, module, cls)
 
         def resolve_base(module: str, base: ast.AST) -> str:
-            name = _annotation_name(base)
-            if isinstance(base, ast.Subscript):
-                name = _annotation_name(base.value)
-            imported = imports_by_module.get(module, {}).get(name)
+            imports = imports_by_module.get(module, {})
+            target = base.value if isinstance(base, ast.Subscript) else base
+            if isinstance(target, ast.Attribute):
+                dotted = _unparse(target) or ""
+                first, separator, remainder = dotted.partition(".")
+                imported_root = imports.get(first)
+                if imported_root and separator:
+                    return f"{imported_root}.{remainder}"
+                return dotted
+            name = _annotation_name(target)
+            imported = imports.get(name)
             if imported:
                 return imported
-            if "." in name:
-                return name
             return f"{module}.{name}" if name else ""
 
         model_refs = set()
