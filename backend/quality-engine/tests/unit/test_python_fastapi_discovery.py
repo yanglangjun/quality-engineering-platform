@@ -108,12 +108,12 @@ def test_fastapi_snapshots_compare_pydantic_contract_changes(tmp_path):
 def test_python_fastapi_scanner_skips_invalid_and_virtualenv_sources(tmp_path):
     _, registry, project, service = make_python_project(tmp_path)
     root = Path(registry.connection(project["id"])["path"])
-    (root / "broken.py").write_text("def broken(:\\n", encoding="utf-8")
+    (root / "broken.py").write_text("def broken(:\n", encoding="utf-8")
     virtualenv = root / ".venv" / "lib"
     virtualenv.mkdir(parents=True)
     (virtualenv / "routes.py").write_text(
-        "from fastapi import FastAPI\\napp = FastAPI()\\n"
-        "@app.get('/must-not-be-scanned')\\ndef hidden(): pass\\n",
+        "from fastapi import FastAPI\napp = FastAPI()\n"
+        "@app.get('/must-not-be-scanned')\ndef hidden(): pass\n",
         encoding="utf-8",
     )
     git(root, "add", "broken.py")
@@ -184,8 +184,8 @@ def test_fastapi_annotated_depends_optional_and_cross_module_inheritance(tmp_pat
 def test_python_parser_skips_unreadable_and_null_byte_sources(tmp_path):
     _, registry, project, service = make_python_project(tmp_path)
     root = Path(registry.connection(project["id"])["path"])
-    (root / "null_byte.py").write_bytes(b"\\x00")
-    (root / "invalid_encoding.py").write_bytes(b"\\xff\\xfe\\xfa")
+    (root / "null_byte.py").write_bytes(b"\x00")
+    (root / "invalid_encoding.py").write_bytes(b"\xff\xfe\xfa")
     git(root, "add", "null_byte.py", "invalid_encoding.py")
     git(root, "commit", "-m", "add unreadable Python source files")
     assert service.discover(project["id"])["counts"]["apis"] == 1
