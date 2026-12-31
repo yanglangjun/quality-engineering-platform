@@ -161,3 +161,20 @@ class EscapedStringsDto {
     assert messages["tab"] == "a\tb"
     assert messages["quote"] == 'a"b'
     assert messages["escapedUnicodeLiteral"] == r"\u0041"
+
+
+def test_discover_includes_dto_when_project_root_is_named_build(tmp_path):
+    root = tmp_path / "build"
+    root.mkdir()
+    (root / "BuildDto.java").write_text("""
+package demo;
+class BuildDto {
+    private String value;
+}
+""", encoding="utf-8")
+    schemas = JavaDtoScanner().discover(
+        __import__("api_discovery.models", fromlist=["ProjectDescriptor"]).ProjectDescriptor(
+            "demo", "demo", root, language="java", framework="spring-boot"
+        )
+    )
+    assert any(schema.name == "demo.BuildDto" for schema in schemas)
