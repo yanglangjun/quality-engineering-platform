@@ -1,5 +1,8 @@
 # Quality Domain and Data Architecture
 
+> **Supersession notice (2027-01-01):** This document remains a code-backed historical inventory and domain reference only. Its former migration tooling, import, reconciliation and cutover proposals are superseded by [ADR-004](ADR-004-no-historical-data-migration.md) and [QEP Persistence Architecture](PERSISTENCE_ARCHITECTURE.md). Historical SQLite/JSON/JSONL business records will not be migrated. The new system starts from an empty PostgreSQL database. Do not treat legacy storage layouts as target schemas.
+
+
 ## 1. Purpose and baseline
 
 This is the code-backed storage inventory and target design input for the integrated PostgreSQL modernization, not a completed migration or SQL schema.
@@ -103,11 +106,9 @@ Do not create a Repository aggregate merely to mirror a future multi-repository 
 
 Accepted execution/case outcomes are immutable evidence. Corrections require a new parse/reconciliation version or superseding record, not silent mutation. Finding/repair events remain append-only; current state may be a transactional projection.
 
-## 6. Migration tooling and rollout
+## 6. Persistence rebuild decision
 
-Current code has no ORM or schema migration framework. WP-00 must select one through an ADR before implementation. Recommended candidate: SQLAlchemy 2.x + Alembic; direct psycopg is a lighter alternative. This is a pending Stage 2 decision, not a current dependency.
-
-Migration should be deterministic and restartable: backup, dry-run, stable IDs, bounded batches, idempotent reruns, reconciliation of counts/identities/hashes/relationships/event sequences, read-only source export during verification, explicit cutover/rollback or forward-fix policy, and tested joint restore of PostgreSQL plus artifact storage. Avoid indefinite dual-write.
+Historical-data migration and legacy cutover procedures formerly described in this section are no longer adopted. Follow [ADR-004](ADR-004-no-historical-data-migration.md) and [QEP Persistence Architecture](PERSISTENCE_ARCHITECTURE.md). The existing source-code inventory remains useful for identifying legacy responsibilities and behavior that must be redesigned, but it is not an import specification.
 
 ## 7. Future growth domains — conceptual only
 
