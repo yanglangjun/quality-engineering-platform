@@ -762,11 +762,13 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     elif action == "revisions":
                         query = parse_qs(parsed_path.query)
                         try:
+                            page = int(query.get("page", ["1"])[0])
                             limit = int(query.get("limit", ["50"])[0])
                         except ValueError:
-                            raise ProjectError("limit must be an integer")
+                            raise ProjectError("page and limit must be integers")
                         refresh = query.get("refresh", ["0"])[0] == "1"
-                        self.send_json(200, {"revisions": registry.revisions(project_id, limit=limit, refresh=refresh)})
+                        self.send_json(200, {"page": page, "limit": limit,
+                                             "revisions": registry.revisions(project_id, limit=limit, page=page, refresh=refresh)})
                     else:
                         item = registry.get(project_id)
                         item["connection"] = registry.connection(project_id)
