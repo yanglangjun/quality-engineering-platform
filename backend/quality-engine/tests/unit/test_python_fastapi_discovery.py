@@ -275,3 +275,30 @@ def test_python_file_exclusion_is_relative_to_project_root(tmp_path):
     files = {item.relative_to(root).as_posix() for item in _python_files(root)}
     assert "src/routes.py" in files
     assert "venv/lib/hidden.py" not in files
+
+
+def test_python_package_init_relative_import_resolves_parent_model(tmp_path):
+    project_path, _, project, service = make_python_project(tmp_path)
+    package = project_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "from .base_models import SharedBase\n"
+        "class PackageChild(SharedBase):\n"
+        "    package_value: str\n",
+        encoding="utf-8",
+    )
+    (package / "base_models.py").write_text(
+        "from pydantic import BaseModel\n"
+        "class SharedBase(BaseModel):\n"
+        "    shared_id: int\n",
+        encoding="utf-8",
+    )
+    git(project_path, "add", ".")
+    git(project_path, "commit", "-m", "cover package init relative model imports")
+
+    service.discover(project["id"])
+    child = service.get_asset(project["id"], "schemas", "pkg.PackageChild")["asset"]
+    assert child["parent_schema_refs"] == ["pkg.base_models.SharedBase"]
+    assert {field["name"] for field in child["fields"]} == {"package_value"}
+    base = service.get_asset(project["id"], "schemas", "pkg.base_models.SharedBase")["asset"]
+    assert any(field["name"] == "shared_id" for field in base["fields"])
