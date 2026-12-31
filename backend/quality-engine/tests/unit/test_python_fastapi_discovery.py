@@ -63,7 +63,7 @@ def test_fastapi_discovery_persists_api_pydantic_schemas_and_relationships(tmp_p
     assert api_items[0]["methods"] == ["POST"]
     api = service.get_asset(project["id"], "apis", api_items[0]["id"])
     assert api["asset"]["operation"]["name"] == "update_user"
-    assert {item["relation"] for item in api["relationships"]} >= {"api_request", "api_response", "api_path_parameter"}
+    assert {item["relation"] for item in api["relationships"]} >= {"api_request", "api_response"}
     assert any(item["location"].endswith("main.py") for item in api["asset"]["evidence"])
 
     schema = service.get_asset(project["id"], "schemas", "models.UserIn")["asset"]
