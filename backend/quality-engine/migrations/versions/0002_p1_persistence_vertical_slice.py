@@ -78,7 +78,7 @@ def upgrade() -> None:
         sa.Column("version", sa.Integer(), server_default="1", nullable=False),
         sa.CheckConstraint("status IN ('draft', 'in_review', 'approved', 'retired')", name="ck_test_cases_case_status"),
         sa.CheckConstraint("priority IN ('low', 'normal', 'high', 'critical')", name="ck_test_cases_case_priority"),
-        sa.CheckConstraint("jsonb_typeof(steps) = 'array' AND jsonb_array_length(steps) > 0", name="ck_test_cases_case_steps_nonempty_array"),
+        sa.CheckConstraint("CASE WHEN jsonb_typeof(steps) = 'array' THEN jsonb_array_length(steps) > 0 ELSE false END", name="ck_test_cases_case_steps_nonempty_array"),
         sa.CheckConstraint("jsonb_typeof(assertions) = 'array'", name="ck_test_cases_case_assertions_array"),
         sa.CheckConstraint("version > 0", name="ck_test_cases_case_version_positive"),
         sa.ForeignKeyConstraint(["project_id", "scenario_id"], ["test_scenarios.project_id", "test_scenarios.scenario_id"], name="fk_test_cases_project_scenario", ondelete="RESTRICT"),
