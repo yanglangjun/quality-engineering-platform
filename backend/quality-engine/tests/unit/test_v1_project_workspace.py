@@ -6,7 +6,7 @@ import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import pytest
-from api_discovery.projects import ProjectError, ProjectRegistry
+from api_discovery.projects import ProjectError, ProjectNotFoundError, ProjectRegistry
 from api_discovery.web.server import create_handler
 
 def git(path, *args):
@@ -108,7 +108,7 @@ def test_delete_unregisters_project_but_preserves_working_copy(tmp_path, repo):
     removed = registry.delete(item["id"])
     assert removed["id"] == item["id"]
     assert project.is_dir()
-    with pytest.raises(Exception, match="Project was not found"):
+    with pytest.raises(ProjectNotFoundError, match="Project was not found"):
         registry.get(item["id"])
 
 
@@ -126,8 +126,36 @@ def test_http_project_delete_preserves_local_clone(tmp_path, repo):
             assert response.status == 200
             assert payload["working_copy_preserved"] is True
         assert project.is_dir()
-        with pytest.raises(Exception):
+        with pytest.raises(ProjectNotFoundError):
             registry.get(item["id"])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_http_remote_inspection_endpoint_returns_branch_and_language(tmp_path):
+    registry = ProjectRegistry(tmp_path / "db.sqlite3", [tmp_path])
+    registry.inspect_remote = lambda repository_url, branch=None: {
+        "repository_url": repository_url,
+        "branches": ["main", "release/1.x"],
+        "default_branch": "main",
+        "selected_branch": branch or "main",
+        "language": "Python",
+        "framework": "FastAPI",
+    }
+    server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(registry))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        from urllib.parse import urlencode
+        query = urlencode({"url": "https://github.com/example/private-demo", "branch": "release/1.x"})
+        with urlopen("http://127.0.0.1:{}/api/git/inspect?{}".format(server.server_port, query)) as response:
+            payload = json.loads(response.read())
+        assert payload["default_branch"] == "main"
+        assert payload["selected_branch"] == "release/1.x"
+        assert payload["language"] == "Python"
+        assert payload["framework"] == "FastAPI"
     finally:
         server.shutdown()
         server.server_close()
