@@ -3,6 +3,7 @@
 from sqlalchemy import (
     Column,
     DateTime,
+    Index,
     MetaData,
     String,
     Table,
@@ -37,3 +38,6 @@ projects = Table(
     Column("test_branch", String(250)),
     UniqueConstraint("source_path", name="uq_projects_source_path"),
 )
+
+Index("ix_projects_created_at", projects.c.created_at)
+
