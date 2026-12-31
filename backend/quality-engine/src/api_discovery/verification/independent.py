@@ -246,13 +246,18 @@ class JsonIndependentVerificationRepository:
                 verdict = report.get("verdict") if report else details.get("test_verdict")
                 execution_status = report.get("execution_status") if report else details.get("execution_status")
                 agent = report.get("agent", {}) if report else {}
+                model_id = agent.get("model") or current.model_id
+                report_snapshot = report or current.report
+                event_snapshot = tuple(events)
+                if (resolved_project, task_status, execution_status, verdict, model_id,
+                        report_snapshot, event_snapshot) == (
+                        current.project_id, current.task_status, current.execution_status, current.verdict,
+                        current.model_id, current.report, current.task_events):
+                    return current
                 updated = replace(current, project_id=resolved_project, updated_at=datetime.now(timezone.utc),
                                   task_status=task_status, execution_status=execution_status,
-                                  verdict=verdict, model_id=agent.get("model") or current.model_id,
-                                  report=report or current.report, task_events=tuple(events),
-                                  human_decisions=decisions)
-                if updated == current:
-                    return current
+                                  verdict=verdict, model_id=model_id, report=report_snapshot,
+                                  task_events=event_snapshot, human_decisions=decisions)
                 self._write(path, updated)
                 return updated
             created_at = _parse_time(task.get("created_at"), "created_at")

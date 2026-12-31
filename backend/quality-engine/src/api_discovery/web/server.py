@@ -187,7 +187,7 @@ def validate_task_branch(branch):
     invalid = (not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,249}", branch)
                or ".." in branch or "//" in branch or "@{" in branch
                or branch.endswith(("/", ".", ".lock")) or branch.startswith("-")
-               or any(part.startswith(".") or part.endswith(".lock") for part in branch.split("/"))
+               or any(part.startswith(".") or part.endswith((".", ".lock")) for part in branch.split("/"))
                or any(char in branch for char in " ~^:?*[\\\\"))
     if invalid:
         raise ProjectError("Branch name is invalid")
@@ -288,6 +288,17 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
 
         def error(self, status, code, message):
             self.send_json(status, {"error": {"code": code, "message": message}})
+
+        def require_same_origin_json(self):
+            content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if content_type != "application/json":
+                raise ProjectError("Content-Type must be application/json")
+            origin = self.headers.get("Origin")
+            if origin:
+                parsed_origin = urlparse(origin)
+                request_host = self.headers.get("Host", "").lower()
+                if parsed_origin.scheme not in {"http", "https"} or parsed_origin.netloc.lower() != request_host:
+                    raise ProjectError("Cross-origin request is not allowed")
 
         def read_body(self, *, max_bytes=65536):
             try:
@@ -639,6 +650,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
             if decision_match:
                 project_id, verification_id = decision_match.groups()
                 try:
+                    self.require_same_origin_json()
                     data = self.read_body()
                     registry.get(project_id)
                     record = independent_verifications.load(verification_id)
@@ -667,15 +679,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 task_target = None
                 task_inbox = None
                 try:
-                    content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-                    if content_type != "application/json":
-                        raise ProjectError("Content-Type must be application/json")
-                    origin = self.headers.get("Origin")
-                    if origin:
-                        parsed_origin = urlparse(origin)
-                        request_host = self.headers.get("Host", "").lower()
-                        if parsed_origin.scheme not in {"http", "https"} or parsed_origin.netloc.lower() != request_host:
-                            raise ProjectError("Cross-origin task submission is not allowed")
+                    self.require_same_origin_json()
                     data = self.read_body(max_bytes=350000)
                     repository_url = str(data.get("repository_url", "")).strip()
                     branch = str(data.get("branch", "")).strip()
