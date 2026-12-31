@@ -1,5 +1,6 @@
 """Dependency-free local HTTP server for the project workspace."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nfrom dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from dataclasses import asdict
 import json
 import math
 import mimetypes
@@ -19,6 +20,7 @@ from api_discovery.test_assets import (TestAssetConflictError, TestAssetNotFound
 from api_discovery.verification import (
     JsonExecutionTaskRepository, ExecutionTaskNotFound, ExecutionTaskError,
     ExecutionTaskConflict, DurableRegressionExecutionService, JsonVerificationRepository,
+    JsonIndependentVerificationRepository, VerificationRecordNotFoundError, VerificationRecordConflictError,
 )
 from api_discovery.execution import (
     DockerExecutionConfig, DockerExecutorRecoveryAdapter, ExecutionResourceRegistry,
