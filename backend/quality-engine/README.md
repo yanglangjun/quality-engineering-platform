@@ -25,7 +25,9 @@ The Controller adapter reads source and extracts routes from `@RestController` /
 
 ## Persistence boundary
 
-The current Project Registry still uses SQLite, while several business-domain repositories use versioned JSON/JSONL files under the platform workspace. The PostgreSQL foundation is now being introduced through SQLAlchemy Core, Alembic and psycopg 3. The initial migration defines the Project Registry schema; application cutover and the remaining JSON-domain migrations are separate work packages. Large execution artifacts remain file-based and are represented in PostgreSQL by metadata, checksum and storage reference.
+The Project Registry now reads and writes PostgreSQL through SQLAlchemy Core; `QE_DATABASE_URL` is required and the backend refuses to start when PostgreSQL is unavailable or the `projects` migration has not been applied. Schema changes remain explicit Alembic operations; application startup never migrates automatically. The legacy SQLite database is not opened by the application. Use `python -m api_discovery.persistence.project_registry_import --source /absolute/path/to/projects.sqlite3` to import a legacy Project Registry snapshot; the importer opens SQLite read-only, preserves IDs, is idempotent, and rejects conflicting rows. Do not run it against production or stable data until a verified backup and isolated reconciliation plan are approved.
+
+Other business-domain repositories still use versioned JSON/JSONL files and are migrated in subsequent WP-11 groups. Large execution artifacts remain file-based and are represented in PostgreSQL by metadata, checksum and storage reference.
 
 ## Adapter boundaries
 
