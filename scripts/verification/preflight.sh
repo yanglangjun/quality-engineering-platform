@@ -20,6 +20,16 @@ if [[ -n "$REQUESTED_TARGET_SHA" && "$TARGET_SHA" != "$REQUESTED_TARGET_SHA" ]];
   exit 11
 fi
 
+BASELINE_FILE="$STATE_DIR/last-verified-commit"
+RUN_FILE="$STATE_DIR/current-run"
+STATUS_FILE="$STATE_DIR/test-status"
+BASELINE_SHA=""
+if [[ -f "$BASELINE_FILE" ]]; then
+  BASELINE_SHA="$(tr -d '[:space:]' < "$BASELINE_FILE")"
+  if ! git cat-file -e "${BASELINE_SHA}^{commit}" 2>/dev/null; then echo "BLOCKED: saved verification baseline is not a valid local commit: $BASELINE_SHA" >&2; exit 11; fi
+  if ! git merge-base --is-ancestor "$BASELINE_SHA" "$TARGET_SHA"; then echo "BLOCKED: saved baseline is not an ancestor of HEAD. Manual review required." >&2; exit 11; fi
+fi
+
 # Restart the local QEP Web instance only after the pull and exact-target check.
 # This script is intentionally local-only and is not tracked in the repository.
 RESTART_SCRIPT="$ROOT/restart-qe-platform-web.sh"
@@ -33,15 +43,6 @@ if ! bash "$RESTART_SCRIPT"; then
   exit 12
 fi
 echo "QEP_WEB_RESTART=OK"
-BASELINE_FILE="$STATE_DIR/last-verified-commit"
-RUN_FILE="$STATE_DIR/current-run"
-STATUS_FILE="$STATE_DIR/test-status"
-BASELINE_SHA=""
-if [[ -f "$BASELINE_FILE" ]]; then
-  BASELINE_SHA="$(tr -d '[:space:]' < "$BASELINE_FILE")"
-  if ! git cat-file -e "${BASELINE_SHA}^{commit}" 2>/dev/null; then echo "BLOCKED: saved verification baseline is not a valid local commit: $BASELINE_SHA" >&2; exit 11; fi
-  if ! git merge-base --is-ancestor "$BASELINE_SHA" "$TARGET_SHA"; then echo "BLOCKED: saved baseline is not an ancestor of HEAD. Manual review required." >&2; exit 11; fi
-fi
 { printf 'TARGET_SHA=%q\n' "$TARGET_SHA"; printf 'BASELINE_SHA=%q\n' "$BASELINE_SHA"; printf 'BRANCH=%q\n' "$BRANCH"; } > "$RUN_FILE"
 # Reset test evidence for every preflight and bind it to this exact target.
 STATUS_TMP="$STATUS_FILE.tmp.${BASHPID}"
