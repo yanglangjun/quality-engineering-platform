@@ -193,10 +193,12 @@ Legacy data may remain in its original repository/workspace as read-only histori
 - Record the actual current PostgreSQL foundation and Project Registry status without implying historical records were imported.
 - No runtime code or database mutation.
 
-### P1 — Clean persistence foundation
-- Confirm connection/configuration, health/readiness and Alembic behavior.
+### P1 — Persistence foundation and test-asset-to-Worker-claim vertical slice
+- Confirm SQLAlchemy Core connection/configuration, health/readiness and Alembic behavior.
 - Prove schema creation from an empty PostgreSQL database.
-- Establish repository and unit-of-work patterns and PostgreSQL integration-test fixtures.
+- Establish repository and Unit-of-Work patterns and PostgreSQL integration-test fixtures.
+- Implement the complete `TestScenario → TestCase → RegressionPlan → ExecutionTask → Worker Claim` backend persistence slice, including idempotency, append-only task events, attempts, leases and fencing.
+- Prove rollback, concurrent claim, lease expiry/reclaim and stale-worker rejection.
 - Prove the application has no hidden dependency on legacy workspace files for startup.
 
 ### P2 — Core project/change and product domains
