@@ -74,7 +74,10 @@ def test_fastapi_discovery_persists_api_pydantic_schemas_and_relationships(tmp_p
     assert fields["age"]["required"] is False
     assert fields["name"]["evidence"][0]["location"].endswith("models.py")
     assert schema["parent_schema_refs"] == ["models.UserBase"]
-    assert any(item["relation"] == "inherits" for item in api["relationships"]) is False
+    assert any(
+        item["relation"] == "inherits" and item["source_ref"] == "models.UserIn"
+        for item in service.relationships(project["id"])["relationships"]
+    )
     assert service.get_asset(project["id"], "schemas", "models.UserBase")["asset"]["fields"][0]["name"] == "active"
 
 
