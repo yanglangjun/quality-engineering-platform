@@ -25,7 +25,7 @@ The Controller adapter reads source and extracts routes from `@RestController` /
 
 ## Persistence boundary
 
-The project registry currently uses SQLite. Several other domain repositories use versioned JSON files under the platform workspace. PostgreSQL is a future engineering stage, not the current persistence implementation. Large execution artifacts remain file-based and should be represented in a database by metadata, checksum, and storage reference.
+The current Project Registry still uses SQLite, while several business-domain repositories use versioned JSON/JSONL files under the platform workspace. The PostgreSQL foundation is now being introduced through SQLAlchemy Core, Alembic and psycopg 3. The initial migration defines the Project Registry schema; application cutover and the remaining JSON-domain migrations are separate work packages. Large execution artifacts remain file-based and are represented in PostgreSQL by metadata, checksum and storage reference.
 
 ## Adapter boundaries
 
