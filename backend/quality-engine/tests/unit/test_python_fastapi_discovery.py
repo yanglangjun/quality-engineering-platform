@@ -55,7 +55,7 @@ def test_fastapi_discovery_persists_api_pydantic_schemas_and_relationships(tmp_p
     snapshot = service.discover(project["id"])
 
     assert snapshot["counts"]["apis"] == 1
-    assert snapshot["counts"]["schemas"] == 2
+    assert snapshot["counts"]["schemas"] == 3
     assert snapshot["counts"]["relationships"] >= 2
 
     api_items = service.list_assets(project["id"], "apis")["items"]
@@ -73,6 +73,9 @@ def test_fastapi_discovery_persists_api_pydantic_schemas_and_relationships(tmp_p
     assert fields["age"]["nullable"] is True
     assert fields["age"]["required"] is False
     assert fields["name"]["evidence"][0]["location"].endswith("models.py")
+    assert schema["parent_schema_refs"] == ["models.UserBase"]
+    assert any(item["relation"] == "inherits" for item in api["relationships"]) is False
+    assert service.get_asset(project["id"], "schemas", "models.UserBase")["asset"]["fields"][0]["name"] == "active"
 
 
 def test_fastapi_snapshots_compare_pydantic_contract_changes(tmp_path):
