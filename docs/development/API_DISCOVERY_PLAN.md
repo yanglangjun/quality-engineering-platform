@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the trusted quality-asset foundation for the AI-driven software quality engineering platform. The current scope is Java Spring MVC and RuoYi Spring Boot 3; other adapters remain future extension points.
+Build the trusted quality-asset foundation for the AI-driven software quality engineering platform. The implemented scope includes Java Spring MVC / Spring Boot and source-only Python FastAPI with Pydantic; Django, Flask, and other adapters remain future extension points.
 
 ## Baseline
 
@@ -36,7 +36,7 @@ The Java Spring MVC Controller scanner is implemented and has passed the RuoYi s
 
 **Acceptance:** selected APIs expose correct request/response schema references and inherited fields with traceable evidence.
 
-### D3 — Quality asset versioning and diff analysis
+### Python — FastAPI and Pydantic adapter (initial implementation)\n- Parse FastAPI route decorators and Pydantic BaseModel declarations without importing or executing project code.\n- Emit the shared API, schema, evidence, and relationship models.\n- Persist and compare through the existing revision-bound snapshot pipeline.\n- Initial limits and acceptance are defined in [Python FastAPI Scanner Specification](PYTHON_FASTAPI_SCANNER_SPECIFICATION.md).\n\n### D3 — Quality asset versioning and diff analysis
 - Bind API, declared DTO, effective DTO, relationship, and diagnostic assets to an immutable project revision.
 - Separate stable asset identity from semantic content fingerprints; exclude source Evidence coordinates and scan timestamps from semantic fingerprints while preserving Evidence in snapshots.
 - Persist immutable, deterministic snapshots through a repository abstraction; first implementation uses atomic JSON directory storage.
