@@ -114,7 +114,7 @@ test_cases = Table(
     ),
     CheckConstraint("status IN ('draft', 'in_review', 'approved', 'retired')", name="case_status"),
     CheckConstraint("priority IN ('low', 'normal', 'high', 'critical')", name="case_priority"),
-    CheckConstraint("jsonb_typeof(steps) = 'array' AND jsonb_array_length(steps) > 0", name="case_steps_nonempty_array"),
+    CheckConstraint("CASE WHEN jsonb_typeof(steps) = 'array' THEN jsonb_array_length(steps) > 0 ELSE false END", name="case_steps_nonempty_array"),
     CheckConstraint("jsonb_typeof(assertions) = 'array'", name="case_assertions_array"),
     CheckConstraint("version > 0", name="case_version_positive"),
 )
