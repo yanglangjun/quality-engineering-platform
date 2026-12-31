@@ -2,7 +2,7 @@
 
 **Purpose:** Preserve the project's current product intent, architecture, decisions, collaboration rules, and active work so a new ChatGPT conversation can resume without relying on prior chat history.
 
-**Last reviewed:** 2027-01-01  
+**Last reviewed:** 2027-01-01
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
 **Current implementation baseline:** consult the current `main` HEAD and its exact-SHA CI/acceptance evidence. `f5afe51463f1348b1f18831a702d6739c7bd9678` is the historical Original Stage 1 acceptance SHA, not the current implementation baseline. The persistence/documentation decision convergence was accepted at `b084b25ffd7a0bf8a325fb04e10d2c8bd7d47e06`.
 
