@@ -121,3 +121,71 @@ def test_python_fastapi_scanner_skips_invalid_and_virtualenv_sources(tmp_path):
     git(root, "commit", "-m", "add invalid and virtualenv Python files")
 
     assert service.discover(project["id"])["counts"]["apis"] == 1
+
+
+def test_fastapi_annotated_depends_optional_and_cross_module_inheritance(tmp_path):
+    project_path, registry, project, service = make_python_project(tmp_path)
+    (project_path / "base_models.py").write_text(
+        "from pydantic import BaseModel\n"
+        "class SharedBase(BaseModel):\n"
+        "    shared_id: int\n",
+        encoding="utf-8",
+    )
+    models = project_path / "models.py"
+    models.write_text(
+        models.read_text(encoding="utf-8")
+        + "\nfrom base_models import SharedBase\n"
+        + "from typing import Optional\n"
+        + "class CrossModuleUser(SharedBase):\n"
+        + "    optional_name: Optional[str] = None\n"
+        + "    union_value: str | int | None = None\n"
+        + "    required_value: str = Field()\n",
+        encoding="utf-8",
+    )
+    main = project_path / "main.py"
+    main.write_text(
+        main.read_text(encoding="utf-8")
+        + "\nfrom typing import Annotated, Optional\n"
+        + "from datetime import datetime\n"
+        + "from fastapi import Depends, Query\n"
+        + "def current_user(): return None\n"
+        + "@app.get('/lookup/{item_id:int}')\n"
+        + "async def lookup(item_id: int, q: Optional[str] = Query(), "
+        + "filter_by: Annotated[str, Query()] = 'active', "
+        + "current: UserIn = Depends(current_user), created_at: datetime = None):\n"
+        + "    return {'item_id': item_id}\n",
+        encoding="utf-8",
+    )
+    git(project_path, "add", ".")
+    git(project_path, "commit", "-m", "add annotated dependency and cross-module models")
+
+    snapshot = service.discover(project["id"])
+    assert snapshot["counts"]["apis"] == 2
+    inherited = service.get_asset(project["id"], "schemas", "models.CrossModuleUser")["asset"]
+    assert inherited["parent_schema_refs"] == ["base_models.SharedBase"]
+    fields = {item["name"]: item for item in inherited["fields"]}
+    assert fields["optional_name"]["nullable"] is True
+    assert fields["union_value"]["nullable"] is True
+    assert fields["required_value"]["required"] is True
+
+    api_items = service.list_assets(project["id"], "apis")["items"]
+    lookup_item = next(item for item in api_items if item["path"] == "/lookup/{item_id:int}")
+    lookup_api = service.get_asset(project["id"], "apis", lookup_item["id"])
+    parameters = {item["name"]: item for item in lookup_api["asset"]["parameters"]}
+    assert parameters["item_id"]["location"] == "path"
+    assert parameters["q"]["location"] == "query"
+    assert parameters["filter_by"]["location"] == "query"
+    assert parameters["current"]["location"] == "dependency"
+    relations = lookup_api["relationships"]
+    assert not any(item["target_ref"] == "models.UserIn" and item["relation"] == "api_request" for item in relations)
+    assert any(item["relation"] == "api_path_parameter" for item in relations)
+
+
+def test_python_parser_skips_unreadable_and_null_byte_sources(tmp_path):
+    _, registry, project, service = make_python_project(tmp_path)
+    root = Path(registry.connection(project["id"])["path"])
+    (root / "null_byte.py").write_bytes(b"\\x00")
+    (root / "invalid_encoding.py").write_bytes(b"\\xff\\xfe\\xfa")
+    git(root, "add", "null_byte.py", "invalid_encoding.py")
+    git(root, "commit", "-m", "add unreadable Python source files")
+    assert service.discover(project["id"])["counts"]["apis"] == 1
