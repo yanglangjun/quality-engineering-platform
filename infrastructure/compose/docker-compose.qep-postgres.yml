@@ -1,0 +1,29 @@
+services:
+  qep-postgres:
+    image: postgres:16
+    container_name: qep-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${QEP_POSTGRES_USER:-qep}
+      POSTGRES_PASSWORD: ${QEP_POSTGRES_PASSWORD:?Set QEP_POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${QEP_POSTGRES_DB:-qep}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${QEP_POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - qep_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - qep-platform-data
+
+volumes:
+  qep_postgres_data:
+
+networks:
+  qep-platform-data:
+    name: qep-platform-data
