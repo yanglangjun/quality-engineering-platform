@@ -41,7 +41,9 @@ Project + full Commit SHA → change understanding and Feature mapping → Syste
 
 ## Initial implementation scope
 
-The first implementation remains a focused, backend-oriented single-project workflow, using the RuoYi Spring Boot 3 fixture where useful. Existing Java API/DTO discovery, source evidence and schema relationships are retained as supporting technical-context capabilities, not as the product's mandatory entry point or primary value proposition. The product direction is to add commit-bound System Testing and Feature-oriented Acceptance Testing incrementally. Frontend interaction and visual acceptance remain manual unless separately approved.
+The first implementation remains a focused, backend-oriented single-project workflow, using the RuoYi Spring Boot 3 fixture where useful. Existing Java API/DTO discovery, source evidence and schema relationships are retained as supporting technical-context capabilities, not as the product's mandatory entry point or primary value proposition. The product direction is to add commit-bound System Testing and Feature-oriented Acceptance Testing incrementally. The new frontend scaffold is under `frontend/`; the legacy UI is reference-only. Frontend interaction and visual acceptance remain manual unless separately approved.
+
+The PostgreSQL foundation now has an isolated development Compose service, separate from the RuoYi MySQL/Redis stack. Copy `.env.example` to `.env`, change `QEP_POSTGRES_PASSWORD`, then start it with `bash scripts/dev/qep-postgres.sh up -d --wait qep-postgres`. The service is not connected to the stable deployment; database migration and application cutover remain gated work packages.
 
 ## Architecture principles
 
