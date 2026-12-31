@@ -2,9 +2,9 @@
 
 **Purpose:** Preserve the project's current product intent, architecture, decisions, collaboration rules, and active work so a new ChatGPT conversation can resume without relying on prior chat history.
 
-**Last reviewed:** 2026-12-30  
+**Last reviewed:** 2027-01-01  
 **Source of truth:** GitHub `main`; detailed specifications and source code take precedence over this summary.  
-**Current implementation baseline:** `f5afe51463f1348b1f18831a702d6739c7bd9678` on `main` (Stage 1B changes are Markdown-only; consult current `main` for the latest document commit). Original Stage 1 and its follow-up documentation revisions passed exact-SHA independent acceptance.
+**Current implementation baseline:** consult the current `main` HEAD and its exact-SHA CI/acceptance evidence. `f5afe51463f1348b1f18831a702d6739c7bd9678` is the historical Original Stage 1 acceptance SHA, not the current implementation baseline. The persistence/documentation decision convergence was accepted at `b084b25ffd7a0bf8a325fb04e10d2c8bd7d47e06`.
 
 > This document is a maintained handoff snapshot, not a substitute for reading the relevant specification, implementation, tests, and commit history. Update it when a major decision, stage, acceptance result, or next-step priority changes. Always replace stale SHA/status statements with evidence from the current repository.
 >
@@ -241,29 +241,29 @@ Acceptance of this architecture direction does not mean the feature is implement
 **Reviewed baseline:** `main` at `aa2276d08c78bf7ad15c2602b0811d678fa3ad4d`.
 
 - Exact-SHA GitHub Actions workflow #52682029411 completed successfully. The complete job logs/test totals were not retrieved during this review; do not reuse historical test counts as current-SHA totals.
-- The current frontend is `backend/quality-engine/src/api_discovery/web/server.py` plus `web/static/index.html`. There is no standalone React/Node frontend project.
+- At this historical 2026-12-30 checkpoint, the frontend was `backend/quality-engine/src/api_discovery/web/server.py` plus `web/static/index.html`; the statement that no standalone React/Node frontend existed describes only that checkpoint. The repository now contains a standalone React/TypeScript/Vite frontend scaffold under `frontend/`.
 - P3 AI analysis is implemented and has a connected browser workflow; P4 test asset management is implemented in the backend but only partially exposed in the browser.
 - P5 execution/result foundations and P6 governance/repair service layers exist. Their existence must not be described as complete Web productization. Execution launch is disabled in the current UI and its server route returns `503 execution_unavailable`; P6 governance/repair workflows have no complete browser surface.
 - Historical snapshot only (observed before the PostgreSQL Project Registry cutover): persistence was SQLite for the Project Registry plus JSON repositories and filesystem artifacts. This is not the current platform status; PostgreSQL is now used for the Project Registry, and the redesigned persistence target is defined by ADR-004 and PERSISTENCE_ARCHITECTURE.
 - The code-defined default data root is `.workspace/platform/`. No local `.workspace` runtime contents were inspected in this review.
 - The former four-stage sequence is historical and superseded. The active implementation sequence is the integrated architecture roadmap; PostgreSQL foundation and Project Registry persistence are established, while the broader persistence model is rebuilt from an empty business database without importing legacy records.
-- Canonical current-state references: [Implementation Baseline](docs/IMPLEMENTATION_BASELINE.md), [Storage Migration Baseline](docs/STORAGE_MIGRATION_BASELINE.md), [Engineering Upgrade Roadmap](docs/ENGINEERING_UPGRADE_ROADMAP.md), [Product Delivery Plan](docs/PRODUCT_DELIVERY_PLAN.md).
+- These four documents were listed as current-state references in the 2026-12-30 snapshot. Their dated content should be read as historical where superseded; current architecture and persistence decisions are governed by [ADR-004](docs/architecture/ADR-004-no-historical-data-migration.md), [Persistence Architecture](docs/architecture/PERSISTENCE_ARCHITECTURE.md), and the integrated implementation roadmap.
 
 Historical status notes elsewhere in this file are preserved as historical snapshots. When a historical SHA or CI result differs from the reviewed baseline, the exact SHA controls the scope of that evidence.
 
 
-## 8. Current architecture calibration — Stage 1B
+## 10. Historical architecture calibration — Stage 1B
 
-- Original Stage 1 documentation calibration: **closed / PASS** at f5afe51463f1348b1f18831a702d6739c7bd9678. Exact-SHA CI Run 52689928662 succeeded; independent follow-up verification passed.
-- Active work: **Stage 1B — Product architecture and data architecture deepening**, Markdown-only.
-- Historical Stage 1B documentation clarified the Autonomous Quality Engineering System positioning, three core systems, eight logical layers, capability evidence, PostgreSQL target boundaries and eight-stage evolution.
+- Original Stage 1 documentation calibration: **historical checkpoint / PASS** at f5afe51463f1348b1f18831a702d6739c7bd9678. Exact-SHA CI Run 52689928662 succeeded; independent follow-up verification passed. This SHA is not the current implementation baseline.
+- Stage 1B was a historical, Markdown-only documentation calibration increment; it is closed as a historical checkpoint and is not the active work item.
+- The historical Stage 1B documentation clarified the Autonomous Quality Engineering System positioning, three core systems, eight logical layers, capability evidence, PostgreSQL target boundaries and eight-stage evolution. Current implementation priorities are governed by the integrated architecture roadmap and current stage specifications.
 - The statement that Stage 1B did not implement PostgreSQL was accurate only at that historical checkpoint; PostgreSQL foundation and the Project Registry application cutover have since been implemented.
 - The former Stage 2 PostgreSQL migration gate is superseded. Follow the current integrated roadmap and ADR-004; do not treat historical stage labels as active authorization.
 - Canonical target architecture: docs/architecture/AUTONOMOUS_QUALITY_ENGINEERING_ARCHITECTURE.md.
-- Canonical current/target data design: docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md.
+- Historical domain/data reference: `docs/architecture/QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md`; its former migration/cutover proposals are superseded by ADR-004 and `PERSISTENCE_ARCHITECTURE.md`.
 
 
-## 10. Durable collaboration automation workflow (2026-12-30)
+## 11. Durable collaboration automation workflow (2026-12-30)
 
 **This section is the default collaboration model for every new ChatGPT conversation.** The canonical detailed contract is `docs/REPOSITORY_AUTOMATION_WORKFLOW.md`; `WORKFLOW.md` and `CLAUDE.md` are aligned with it.
 
