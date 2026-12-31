@@ -40,4 +40,3 @@ projects = Table(
 )
 
 Index("ix_projects_created_at", projects.c.created_at)
-
