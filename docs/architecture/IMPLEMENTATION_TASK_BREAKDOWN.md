@@ -296,7 +296,8 @@ Acceptance:
 | WP-10 | Foundation established; P1 completion pending | PostgreSQL engine/metadata/Alembic foundation is committed; Project Registry reads/writes use PostgreSQL; startup fails closed when PostgreSQL or the schema is unavailable; Project Registry tests run against isolated PostgreSQL. SQLAlchemy Core is the adopted data-access style. Next: verify empty-database initialization and complete the shared repository/transaction pattern as part of WP-14. |
 | WP-12 | Scaffold started | React/TypeScript/Vite/React Router application exists under `frontend/`; its independent typecheck/build job passed in GitHub Actions #52979745855. The lockfile and Vitest/Playwright foundation remain outstanding. Next: establish deterministic dependency locking and add frontend tests. |
 | WP-11 | Re-scoped | Legacy persistence boundary assessment only. No historical SQLite/JSON/JSONL records will be imported. Keep legacy stores untouched; retire a runtime path only with an accepted replacement and proof of no remaining call sites. |
-| WP-14 | Approved; not started | First P1 persistence vertical slice: Scenario → Case → RegressionPlan → ExecutionTask → Worker Claim, using SQLAlchemy Core and PostgreSQL queue semantics. |\n| WP-13 | Not started | Begins after WP-12 scaffold and verified backend API contract. |
+| WP-14 | Approved; not started | First P1 persistence vertical slice: Scenario → Case → RegressionPlan → ExecutionTask → Worker Claim, using SQLAlchemy Core and PostgreSQL queue semantics. |
+| WP-13 | Not started | Begins after WP-12 scaffold and verified backend API contract. |
 | WP-20 / WP-21 | Not started | System Testing product workflow follows the accepted P1 persistence/Worker-claim foundation. |
 
 ## Current execution queue
