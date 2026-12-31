@@ -279,4 +279,6 @@ These are long-term stages. They do not block the initial PostgreSQL/frontend/Sy
 - [Storage migration baseline](../STORAGE_MIGRATION_BASELINE.md)
 - [Frontend architecture](FRONTEND_ARCHITECTURE.md)
 - [Implementation task breakdown](IMPLEMENTATION_TASK_BREAKDOWN.md)
+- [Modernization baseline audit](BASELINE_AUDIT_2026-12-31.md)
+- [PostgreSQL persistence tooling ADR](ADR-003-postgresql-persistence-tooling.md)
 - [Stable and sandbox environment ADR](../decisions/ADR-002-stable-and-sandbox-environments.md)
