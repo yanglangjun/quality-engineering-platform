@@ -35,7 +35,7 @@ This plan's V1–V8 labels are product workflow groupings, not authorization to 
 | Regression selection and RegressionPlan creation/view | Implemented and connected |
 | Execution task list/detail | Partial |
 | Execution launch and complete task control | Not available; launch is disabled and server reports `execution_unavailable` |
-| VerificationRun / case result / report / artifact browser | Not complete |
+| VerificationRun / case result / report / artifact browser | Not complete |\n| Claude independent verification history and report browser | Task submission/status panel only; no durable quality record or project/revision history |
 | Quality gates and quality history | No complete Web workflow |
 | Finding lifecycle | No complete Web workflow |
 | RepairTask / fix commit / regression verification | No complete Web workflow |
@@ -67,14 +67,24 @@ The following is the candidate scope for engineering stage 3. Prioritize complet
 - Browse and safely retrieve ArtifactRecord files, logs, and JUnit evidence.
 - Support incomplete/malformed report and missing-artifact states.
 
-### 4. Quality governance
+### 4. External independent verification
+
+- Persist external Claude verification as a first-class, provider-neutral independent-verification record linked to the QEP project, repository URL, branch, exact commit SHA, immutable prompt snapshot/hash, execution task ID, provider/model metadata, report, findings and evidence.
+- Keep the external task lifecycle (queued/claimed/running/completed/failed/blocked/cancelled), the agent's verification verdict (PASS/PASS_WITH_WARNINGS/FAIL/BLOCKED), and the human acceptance decision (pending/accepted/rejected/accepted_with_follow_up) as separate dimensions.
+- Preserve the raw report snapshot and source evidence references; do not treat narrative findings as parsed TestCaseResult records.
+- Provide project-scoped list/detail/history views and filters by revision, verdict and acceptance decision.
+- Record human acceptance/rejection as append-only actor-attributed decisions; never let the agent set the human decision.
+- Link an independent verification to P5 VerificationRun/TestReport only when an explicit, validated relationship exists. Never manufacture a P5 run or case outcomes from an external Markdown/JSON review report.
+- Keep TestScenario/TestCase reusable intent separate from both P5 execution outcomes and external independent verification records.
+
+### 5. Quality governance
 
 - Evaluate/view policy-versioned QualityGate decisions.
 - Browse quality history and revision-to-revision comparisons.
 - Browse Findings, acknowledge/resolve/reopen where permitted, and inspect audit history.
 - Preserve actor, revision, run, case, and evidence provenance.
 
-### 5. Repair collaboration and feedback
+### 6. Repair collaboration and feedback
 
 - Create and manage RepairTasks from findings.
 - Capture confirmed facts separately from hypotheses.
