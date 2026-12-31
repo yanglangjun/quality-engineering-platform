@@ -1,5 +1,7 @@
 # QEP Architecture Modernization — Work Package Breakdown
 
+> **Persistence amendment (2027-01-01):** Governed by [ADR-004](ADR-004-no-historical-data-migration.md) and [Persistence Architecture](PERSISTENCE_ARCHITECTURE.md). WP-11 is not a historical data migration. Do not import legacy SQLite/JSON/JSONL records. Start the new system from an empty PostgreSQL database; retain validated domain semantics, and leave legacy data untouched as reference.
+
 > Parent roadmap: [Integrated Architecture Implementation Roadmap](IMPLEMENTATION_ROADMAP_AND_DOMAIN_DECISIONS.md)
 > Baseline SHA: `461a2863474d47c9ba4788a8e1ad90f6279210b3`
 > Status: Ready for staged implementation
@@ -23,7 +25,7 @@ This backlog turns the adopted roadmap into dependency-aware, independently veri
 ```text
 WP-00 Baseline audit and decisions
   +--> WP-10 PostgreSQL foundation and schema migrations
-  |      +--> WP-11 SQLite + JSON migration and reconciliation
+  |      +--> WP-11 Legacy persistence boundary and retirement assessment
   |              +--> WP-20 System Testing backend vertical slice
   |                      +--> WP-30 Acceptance Testing backend slice
   |                              +--> WP-40 Evidence/diagnostic workbench
@@ -46,7 +48,7 @@ WP-30 and WP-31 must converge as one accepted Acceptance Testing vertical slice.
 
 Tasks:
 - Confirm main SHA, existing CI, current test profiles and acceptance tooling.
-- Inventory SQLite schema, JSON repositories, JSONL/event files, artifact roots and all configured overrides.
+- Inventory persistence call sites and legacy-store dependencies to plan replacement and safe retirement; do not prepare historical data export/import.
 - Trace persistence reads/writes, task/run transactions, idempotency, event ordering and recovery.
 - Inspect all current API routes and map reusable backend services to API contracts.
 - Confirm qe-monitor's externally documented inbox/source/sandbox contract; do not infer unreadable internals.
@@ -78,34 +80,24 @@ Acceptance:
 - Backend health/readiness distinguishes unavailable database from application readiness.
 - No SQLite or JSON production data has been deleted or rewritten.
 
-## WP-11 — Existing data migration
+## WP-11 — Legacy persistence boundary and retirement assessment
 
-**Purpose:** migrate current platform business records without losing identity, provenance or recovery semantics.
-
-Migration groups:
-1. Project Registry (SQLite `projects` table).
-2. Quality snapshots/assets/diffs.
-3. AI analyses and proposals.
-4. TestScenario/TestCase.
-5. RegressionPlan.
-6. ExecutionTask, immutable snapshots, idempotency and task events.
-7. VerificationRun, ExecutionRecord, TestCaseResult, TestReport, ArtifactRecord and governance/repair records.
-8. Executor ownership events, where the ownership ledger is confirmed as durable business/recovery state.
+**Purpose:** ensure the new product workflows do not depend on legacy SQLite/JSON/JSONL repositories, without importing or deleting historical records.
 
 Tasks:
-- Implement deterministic export/import with stable IDs and source manifest.
-- Use bounded batches and idempotent checkpoints.
-- Reconcile counts, IDs, project ownership, relationships, event order, state versions, artifact metadata and file hashes.
-- Preserve artifact bytes in their existing filesystem roots; migrate only metadata and storage keys.
-- Test interrupted migration and restart from checkpoints.
-- Test restore of PostgreSQL and artifact storage as a coordinated recovery unit.
-- Define the final cutover and rollback/forward-fix policy; do not rely on stale SQLite rollback after new PostgreSQL writes exist.
+- Map each legacy repository to its intended new domain owner and API/workflow.
+- Identify runtime call sites that still read or write legacy stores.
+- Define the minimum new aggregate contracts and transaction invariants needed to replace those call sites.
+- Keep legacy SQLite/JSON/JSONL files and importer tooling untouched and out of the new-system startup path.
+- Remove or disable a legacy runtime path only in the same accepted slice that provides its replacement and proves there are no remaining call sites.
+- Do not create bulk export/import scripts, migration manifests, ID mapping or historical reconciliation jobs.
 
 Acceptance:
-- A representative isolated data set migrates and reconciles exactly.
-- Restart, duplicate execution and partial-failure tests pass.
-- The source SQLite/JSON snapshot remains available and unchanged through acceptance.
-- No RuoYi MySQL/Redis or source checkout is included.
+- The fresh-install application starts without legacy workspace stores.
+- New product workflows use PostgreSQL as the sole authoritative store for their formal business records.
+- No dual-write exists between PostgreSQL and JSON/JSONL for the same aggregate.
+- Legacy data has not been imported, reset, deleted or modified.
+- Each legacy path has an explicit keep-as-reference, replace, or later-retire disposition.
 
 ## WP-12 — Independent frontend scaffold
 
