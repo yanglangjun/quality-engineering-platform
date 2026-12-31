@@ -2,7 +2,7 @@
 
 > Status: Adopted target architecture; implementation is incremental
 > Date: 2027-01-01
-> Decision: [ADR-004 — Rebuild Persistence Without Migrating Historical Business Data](ADR-004-no-historical-data-migration.md)
+> Decisions: [ADR-004 — Rebuild Persistence Without Migrating Historical Business Data](ADR-004-no-historical-data-migration.md), [ADR-005 — P1 Persistence Implementation Decisions](ADR-005-p1-persistence-implementation-decisions.md)
 > Database tooling: [ADR-003 — PostgreSQL Persistence and Migration Tooling](ADR-003-postgresql-persistence-tooling.md)
 
 ## 1. Purpose and governing decision
