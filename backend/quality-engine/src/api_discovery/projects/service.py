@@ -7,7 +7,7 @@ import tempfile
 import subprocess
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from api_discovery.persistence import create_database_engine
@@ -365,7 +365,7 @@ class ProjectRegistry:
     def list(self):
         statement = select(projects_table).order_by(
             projects_table.c.created_at.desc(),
-            projects_table.c.name.collate("NOCASE"),
+            func.lower(projects_table.c.name),
         )
         with self.engine.connect() as connection:
             rows = connection.execute(statement).mappings().all()
