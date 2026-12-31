@@ -28,6 +28,8 @@ dist/
 *.key
 
 # Local downloaded system under test and generated baseline
+# Local-only QEP Web restart helper (not committed)
+/restart-qe-platform-web.sh
 .workspace/
 
 # Runtime artifacts
