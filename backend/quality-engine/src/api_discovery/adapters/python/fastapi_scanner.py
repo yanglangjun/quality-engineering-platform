@@ -104,6 +104,29 @@ def _simple_type(ref: TypeReference | None) -> str:
     return ref.name
 
 
+def _contains_model_type(ref: TypeReference | None) -> bool:
+    if ref is None:
+        return False
+    if ref.kind == "parameterized":
+        return any(_contains_model_type(item) for item in ref.arguments)
+    return ref.name.rsplit(".", 1)[-1] not in _SCALARS and ref.name not in {
+        "Optional", "Union", "Annotated", "list", "List", "dict", "Dict",
+        "set", "Set", "tuple", "Tuple", "Sequence", "Mapping",
+    }
+
+
+def _required_from_helper(default: ast.AST | None) -> bool:
+    if default is None:
+        return True
+    if isinstance(default, ast.Call):
+        keywords = _call_keywords(default)
+        sentinel = keywords.get("default")
+        if sentinel is None and default.args:
+            sentinel = default.args[0]
+        return isinstance(sentinel, ast.Constant) and sentinel.value is Ellipsis
+    return False
+
+
 def _module_name(root: Path, path: Path) -> str:
     relative = path.resolve().relative_to(root.resolve()).with_suffix("")
     parts = list(relative.parts)
@@ -225,12 +248,12 @@ class PythonFastApiScanner:
                         if isinstance(default, ast.Call):
                             helper = _PARAM_HELPERS.get(_annotation_name(default.func))
                         type_ref = _type_ref(annotation)
-                        annotated_name = type_ref.name.rsplit(".", 1)[-1] if type_ref else ""
-                        is_model = bool(annotated_name and annotated_name not in _SCALARS and annotated_name not in {"Optional", "Union", "list", "List", "dict", "Dict", "set", "Set", "tuple", "Tuple"})
+                        is_model = _contains_model_type(type_ref)
                         location = helper or ("path" if arg.arg in path_names else ("body" if is_model else "query"))
+                        required = _required_from_helper(default) if helper else default is None
                         parameters.append(ApiParameter(
                             name=arg.arg, location=location,
-                            required=default is None,
+                            required=required,
                             data_type=_simple_type(type_ref),
                         ))
                     response_node = next((
