@@ -158,7 +158,7 @@ Constraints/indexes:
 - Composite FK `(project_id, plan_id) → regression_plans`.
 - Unique idempotency scope `(project_id, plan_id, actor, operation, idempotency_key)`, matching the current enqueue scope.
 - Unique `run_id`.
-- Check allowed task states, operation values, non-negative attempt/lease counters and positive version.
+- Check allowed task states; `operation` is restricted to `start` and `retry`; enforce non-negative attempt/lease counters and positive version.
 - Partial queue index for claimable `queued` tasks ordered by `created_at`.
 - Partial lease index for active tasks with non-null `lease_expires_at`.
 
