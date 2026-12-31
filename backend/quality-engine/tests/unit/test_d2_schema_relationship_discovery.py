@@ -138,3 +138,29 @@ def test_raw_java_collection_field_types_do_not_emit_unresolved_diagnostics():
     ))
     _, relations = JavaSchemaRelationshipDiscovery().discover(Path("."), (holder,), ())
     assert not any(item.relation == "unresolved_type" for item in relations)
+
+
+def test_relationship_discovery_includes_sources_when_project_root_is_named_build(tmp_path):
+    root = tmp_path / "build"
+    root.mkdir()
+    (root / "BuildController.java").write_text("""
+package demo.web;
+import org.springframework.web.bind.annotation.*;
+import demo.dto.UserRequest;
+@RestController
+class BuildController {
+    @PostMapping("/users")
+    public String create(@RequestBody UserRequest request) { return "ok"; }
+}
+""", encoding="utf-8")
+    request = ObjectSchema("demo.dto.UserRequest")
+    api = ApiAsset(
+        api_id="api-build-root", project_id="demo",
+        endpoint=ApiEndpoint("/users", ("POST",)),
+        operation=ApiOperation("create", controller="BuildController"),
+        source=ApiSource("java", "spring-mvc", "java-spring-mvc"),
+    )
+    _, relations = JavaSchemaRelationshipDiscovery().discover(root, (request,), (api,))
+    assert ("api_request", "demo.dto.UserRequest") in {
+        (item.relation, item.target_ref) for item in relations
+    }
