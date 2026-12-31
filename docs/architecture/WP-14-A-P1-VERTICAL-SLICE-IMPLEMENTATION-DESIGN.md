@@ -1,6 +1,6 @@
 # WP-14-A: P1 Persistence Vertical Slice Implementation Design
 
-- Status: Draft for repository-owner review
+- Status: Approved implementation baseline
 - Date: 2027-01-01
 - Baseline: `main` at `9b3099d9c568b48f5d2dca64a84219cabe26868`
 - Governing decisions: ADR-004, ADR-005
@@ -49,7 +49,7 @@ The following observations were confirmed from the current source tree at the ba
 - Plan creation validates project scope, candidate membership, approved case status, duplicate selection, and selected-case fingerprints.
 - The plan captures Diff/snapshot/revision references, selected case IDs, per-case fingerprints, selection/request fingerprints, status and actor.
 - Plan staleness is currently recomputed by comparing current Diff/snapshot/candidate/case state.
-- The selected case IDs are currently sorted; the new relational model will preserve the accepted selection order explicitly through a position column. API ordering must be deterministic and the selection order must be defined at creation.
+- The current implementation sorts selected case IDs; the new relational model will preserve that canonical sorted order explicitly through a zero-based position column. This keeps plan fingerprints deterministic and avoids making request array order a semantic difference.
 - The current RegressionSelectionService remains an upstream source for Diff and quality-asset impact information in this slice. Its own persistence migration is outside WP-14.
 
 ### 2.4 ExecutionTask and worker behavior
@@ -432,12 +432,12 @@ Each implementation step is additive and must not reset or clean existing databa
 
 ## 11. Review points requiring repository-owner approval
 
-The architecture decisions in ADR-005 remain fixed. The following are implementation details to confirm before coding:
+Repository-owner decisions accepted for implementation:
 
-1. **Task/attempt model**: this design uses one logical `execution_tasks` row with one `execution_task_attempts` row per successful claim/reclaim. This is preferable to carrying one task row per attempt because it gives a stable idempotency identity and a first-class attempt history.
-2. **Plan item ordering**: this design preserves the submitted selection order with a `position` column. The current implementation sorts IDs; confirm that deterministic submitted order is desired, or explicitly choose canonical sorted order.
-3. **Worker HTTP adapter**: confirm whether P1 should expose the authenticated internal HTTP claim/heartbeat endpoints immediately, or first deliver the same contract as an in-process service and add HTTP in the same WP-14 slice after auth review.
-4. **Lease/retry defaults**: choose initial lease duration, heartbeat interval and maximum attempts. These must be configuration, not hidden constants.
-5. **Test database isolation**: CI already provisions a disposable PostgreSQL service per job. The implementation must adapt the current autouse fixture and make local integration-test database selection explicit; never point tests at a developer/stable database.
+1. **Task/attempt model**: one logical `execution_tasks` row with one `execution_task_attempts` row per successful claim/reclaim, preserving stable task idempotency and first-class attempt history.
+2. **Plan item ordering**: canonical sorted case-ID order, persisted explicitly through a zero-based `position` column.
+3. **Worker HTTP adapter**: expose authenticated internal HTTP claim/heartbeat endpoints in this WP-14 slice, using a dedicated Worker Token.
+4. **Lease/retry defaults**: 60-second lease, 15-second heartbeat interval, maximum 3 attempts. Keep all three configurable and validate them at startup.
+5. **Test database isolation**: use the existing disposable PostgreSQL CI service; require explicit local test database configuration and never point tests at a developer/stable database.
 
-No code or database changes are authorized by this draft until these review points are accepted.
+ADR-005 remains the governing architecture decision. These accepted implementation details authorize WP-14-A1 through WP-14-A5; they do not authorize historical-data import, dual-write, database reset, or changes to existing stable environments.
