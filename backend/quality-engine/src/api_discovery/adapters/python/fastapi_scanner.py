@@ -382,7 +382,10 @@ class PythonPydanticSchemaScanner:
                         imports[alias.asname or alias.name] = f"{target_module}.{alias.name}" if target_module else alias.name
                 elif isinstance(item, ast.Import):
                     for alias in item.names:
-                        imports[alias.asname or alias.name.split(".")[0]] = alias.name
+                        # Without an explicit alias, Python binds the first
+                        # package segment; with an alias, it binds the full module.
+                        bound_name = alias.asname or alias.name.split(".")[0]
+                        imports[bound_name] = alias.name if alias.asname else alias.name.split(".")[0]
             imports_by_module[module] = imports
             classes = [item for item in tree.body if isinstance(item, ast.ClassDef)]
             parsed.append((path, source, module, classes))
