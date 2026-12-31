@@ -1,6 +1,6 @@
 # QEP PostgreSQL Migration Plan
 
-> Status: PostgreSQL foundation accepted; Project Registry application persistence now uses PostgreSQL; legacy import is available but not yet run
+> Status: PostgreSQL foundation and Project Registry application persistence implemented; CI passed 571 tests with 3 skips; legacy import is available but not yet run
 > Target: independently deployed PostgreSQL for QEP platform business data
 > Source inventory: [Quality Domain and Data Architecture](QUALITY_DOMAIN_AND_DATA_ARCHITECTURE.md)
 
@@ -63,7 +63,7 @@ This Compose service is a development/acceptance resource only. It does not poin
 
 ## 5. Persistence toolchain decision
 
-The selected toolchain is recorded in [ADR-003](ADR-003-postgresql-persistence-tooling.md):
+The selected toolchain is recorded in [ADR-003](ADR-003-postgresql-persistence-tooling.md) and is implemented for the Project Registry:
 
 - SQLAlchemy 2.x synchronous Core/ORM for explicit transactions and repository boundaries.
 - Alembic for versioned schema migrations.
