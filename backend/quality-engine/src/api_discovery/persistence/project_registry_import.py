@@ -10,8 +10,8 @@ import sqlite3
 import subprocess
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Engine
 
 from .database import create_database_engine
@@ -104,31 +104,28 @@ def import_sqlite_project_registry(source: str | Path, engine: Engine) -> dict[s
                     "default_branch": row["default_branch"] if "default_branch" in columns else None,
                     "test_branch": (row["test_branch"] if "test_branch" in columns else None) or _legacy_test_branch(str(row["source_path"])),
                 }
-                result = target.execute(
-                    pg_insert(projects)
-                    .values(**value)
-                    .on_conflict_do_nothing(index_elements=[projects.c.project_id])
-                )
-                if result.rowcount == 1:
-                    imported += 1
-                    continue
-
                 existing = target.execute(
                     select(projects).where(projects.c.project_id == value["project_id"])
                 ).mappings().one_or_none()
-                if existing is None:
+                if existing is not None:
+                    comparable = dict(existing)
+                    comparable["created_at"] = _created_at(comparable["created_at"])
+                    if comparable != value:
+                        raise ValueError(
+                            "Project Registry import conflict: existing PostgreSQL record differs for project_id "
+                            + value["project_id"]
+                        )
+                    skipped += 1
+                    continue
+
+                try:
+                    target.execute(insert(projects).values(**value))
+                except IntegrityError as exc:
                     raise ValueError(
                         "Project Registry import conflict: source_path is already owned by another project_id "
                         + value["source_path"]
-                    )
-                comparable = dict(existing)
-                comparable["created_at"] = _created_at(comparable["created_at"])
-                if comparable != value:
-                    raise ValueError(
-                        "Project Registry import conflict: existing PostgreSQL record differs for project_id "
-                        + value["project_id"]
-                    )
-                skipped += 1
+                    ) from exc
+                imported += 1
         return {
             "source": str(source_path),
             "source_count": len(rows),
