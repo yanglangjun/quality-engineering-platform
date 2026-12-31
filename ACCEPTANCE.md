@@ -4,150 +4,119 @@
 > Acceptance executor: Claude Code (DeepSeek API)
 > Decision owner: repository owner
 > Contract branch: `main`
-> Current round: Stage 1B — product, domain, architecture and target data-model documentation
-> Target commit: `7737cfa482a281892099835b198ad87c676ad2c6`
-> Comparison baseline: `f5afe51463f1348b1f18831a702d6739c7bd9678`
-> Contract date: 2026-12-30
-> Contract timestamp: see the commit timestamp; report filenames use UTC timestamps.
+> Current round: Manual Claude independent-verification integration and P5 result workbench
+> Target commit: `6ea90e9dbe6188a86866329c0acb385f78175a7c`
+> Comparison baseline: `5c6093e606983ec79e9a707512bac742126a9f2f`
+> CI run: `52919429119` — 545 passed, 3 skipped
+> Contract date: 2026-12-31
 
-This file is the executable acceptance contract for the current round. Do not silently change the target SHA or broaden the scope. A new round must update this file on `main` before Claude starts that round.
+This contract supersedes the prior Stage 1B acceptance round for this verification task only. Do not silently change the target SHA or broaden the expected change scope. The target is the implementation commit above; this contract update is a separate commit.
 
 ## 1. Round objective
 
-Independently verify that Stage 1B is a documentation-only architecture and data-model calibration, that its claims match the repository's actual implementation, and that it provides a sound boundary for the later PostgreSQL migration.
+Independently verify the QEP manual Claude task quality-hardening and result-productization increment:
 
-Stage 2 (PostgreSQL implementation) is **blocked** until this round is reported PASS and the repository owner explicitly authorizes continuation.
+1. Harden the QEP-to-qe-monitor shared-inbox boundary and validate task/event/report data.
+2. Persist Claude independent-verification records separately from reusable test assets and P5 platform execution records.
+3. Expose project-scoped independent-verification history, report details and append-only human decisions.
+4. Expose the existing P5 VerificationRun, TestCaseResult, TestReport, ExecutionRecord and ArtifactRecord data through a separate read-only result workbench.
+5. Preserve the distinction between task lifecycle, runtime execution status, agent verdict and human acceptance decision.
 
-## 2. Scope and constraints
+The target must not turn an external Claude report into synthetic P5 test-case outcomes.
 
-- Verify the exact target commit above, not merely the current branch tip.
-- Compare `f5afe51..7737cfa` (use the full SHAs above).
-- Expected changed-file scope: exactly 12 Markdown files, including two new architecture documents; no deleted files and no source, test, SQL, CI, Docker, deployment or other runtime configuration changes.
-- Check the architecture, current implementation inventory, API/test traceability, persistence inventory, FindingEvent-derived lifecycle, PostgreSQL target boundaries, tenant/workspace decisions, external executor resource reconciliation, and serial Stage 2–8 roadmap.
-- Treat target architecture and future domain models as plans, not implemented functionality.
-- Do not modify files, fix issues, stage, commit, push, create/switch branches, or alter the external `.workspace/ruoyi` checkout.
-- Do not rerun the full pytest suite as part of this documentation-only independent review. Use exact-SHA CI evidence below.
-- Small non-blocking editorial suggestions must not prevent PASS.
+## 2. Exact change boundary
 
-## 3. Acceptance items
+Compare `5c6093e606983ec79e9a707512bac742126a9f2f..6ea90e9dbe6188a86866329c0acb385f78175a7c`.
 
-For every item, execute the command and record the exact command, unedited stdout/stderr, and process exit code in the report. If a command is unavailable, record that fact and the attempted command; do not fabricate output.
+Expected changed paths (exactly 12):
 
-### A1 — Synchronize and establish the exact revision
+- `README.md`
+- `backend/quality-engine/src/api_discovery/verification/__init__.py`
+- `backend/quality-engine/src/api_discovery/verification/independent.py`
+- `backend/quality-engine/src/api_discovery/web/server.py`
+- `backend/quality-engine/src/api_discovery/web/static/index.html`
+- `backend/quality-engine/tests/unit/test_independent_verification_api.py`
+- `backend/quality-engine/tests/unit/test_independent_verifications.py`
+- `backend/quality-engine/tests/unit/test_manual_claude_task_api.py`
+- `backend/quality-engine/tests/unit/test_p5_verification_results_api.py`
+- `docs/PRODUCT_DELIVERY_PLAN.md`
+- `docs/development/CLAUDE_TASK_INBOX_DEPLOYMENT.md`
+- `docs/product/MANUAL_CLAUDE_VERIFICATION_INTEGRATION.md`
 
-**Commands**
+No qe-monitor or QE collaboration contract repository changes are expected in this round. No database migration, React migration, execution-launch feature, new external provider call or private-repository credential feature is in scope.
 
-```bash
-git fetch origin main
-git switch main
-git pull --ff-only origin main
-git status --short --branch
-git rev-parse HEAD
-git rev-parse 7737cfa482a281892099835b198ad87c676ad2c6^{commit}
-```
+## 3. Acceptance procedure
 
-**Expected**
-
-- Current branch is `main`.
-- Working tree is clean before review.
-- Target SHA resolves exactly to `7737cfa482a281892099835b198ad87c676ad2c6`.
-- Record the current main HEAD separately; it may be newer than the target after this contract is pushed.
-
-### A2 — Verify the change boundary
-
-**Commands**
-
-```bash
-git diff --check f5afe51463f1348b1f18831a702d6739c7bd9678 7737cfa482a281892099835b198ad87c676ad2c6
-git diff --name-status f5afe51463f1348b1f18831a702d6739c7bd9678 7737cfa482a281892099835b198ad87c676ad2c6
-git diff --stat f5afe51463f1348b1f18831a702d6739c7bd9678 7737cfa482a281892099835b198ad87c676ad2c6
-```
-
-**Expected**
-
-- `git diff --check` exits 0.
-- Exactly 12 changed paths, all `.md`; two are added architecture documents, no paths are deleted.
-- No code, test, CI, SQL, Docker, deployment or runtime configuration changes.
-
-### A3 — Run the independent acceptance procedure
-
-**Command (Claude Code custom command)**
+Run the repository's standard independent verifier against the exact target:
 
 ```text
-/verify-commit 7737cfa482a281892099835b198ad87c676ad2c6
+/verify-commit 6ea90e9dbe6188a86866329c0acb385f78175a7c
 ```
 
-**Expected**
+The review is read-only. Do not modify files, fix issues, stage, commit, push, create/switch branches, change Git refs, or alter the external `.workspace/ruoyi` checkout. Do not make real DeepSeek/Anthropic API calls or start/stop system services.
 
-- The verifier reviews the exact target SHA and the Stage 1B-specific requirements in this contract.
-- Final result is explicitly PASS, FAIL or BLOCKED.
-- The review is read-only. No project file or Git ref is changed by the verifier.
-- Record the verifier's complete final report (or a faithful verbatim capture) in the acceptance report. For this interactive custom command, record the process exit code as `N/A — Claude Code command` if no shell exit code is exposed; never invent one.
+Use the existing verifier's standard procedure; do not duplicate its generic preflight/test steps in this contract. Record the exact target SHA, final result and evidence in the acceptance report.
 
-The review must specifically establish:
+## 4. Required independent checks
 
-1. The two new architecture documents are linked and terminology is consistent.
-2. Current backend, API, frontend and test claims match the actual code; no planned capability is described as implemented.
-3. Finding lifecycle is accurately described as derived from append-only FindingEvent records, not as an existing independent Finding record family.
-4. Execution launch, P6 Web exposure, React frontend, Agent Runtime, Knowledge/Intelligence, SaaS and multi-tenant implementation are not overstated.
-5. `QE_VERIFICATION_ROOT`, `verification/` and `verification-records/` are correctly distinguished; artifact bytes, RuoYi SUT checkout and executor resource ownership boundaries are accurate.
-6. PostgreSQL target schema and migration boundaries address transaction consistency, append-only history, concurrency, recovery, resource ownership and tenant/workspace boundaries without claiming future models already exist.
-7. Stage 1B and Stages 2–8 remain strictly serial; PostgreSQL implementation has not started.
+### A. Shared inbox and report contract
 
-### A4 — Confirm exact-SHA GitHub Actions evidence
+- An explicitly configured `QE_COLLABORATION_TASK_INBOX` must be non-empty and absolute; empty/relative configuration fails closed.
+- The immutable task snapshot retains the four business inputs, exact prompt snapshot and SHA-256, full Commit SHA, schema version and queued initial status.
+- URL/ref validation rejects credential-bearing URLs, malformed repository paths and unsafe Git refs.
+- Request media type, same-origin checks and the byte-size limit are enforced.
+- Event JSONL rejects malformed/non-object records, invalid IDs/status/timestamps/details and mismatched task identity with controlled errors.
+- Report parsing accepts the actual qe-monitor Agent SDK producer's `test_verdict` field and the legacy `verdict` alias. Do not silently map PASS_WITH_WARNINGS to PASS.
+- Report task/repository/branch/commit/prompt-hash provenance matches the immutable task snapshot.
+- Temporary files are not treated as tasks; task publication and report publication are atomic.
 
-**Command**
+### B. Independent-verification persistence
 
-```bash
-gh run list --commit 7737cfa482a281892099835b198ad87c676ad2c6 --event push --json databaseId,name,status,conclusion,headSha,event,url
-```
+- Each external task maps idempotently to one durable IndependentVerificationRecord.
+- Preserve repository URL, branch, exact target SHA, exact prompt snapshot/hash, project association when exactly one registered project matches, task ID, event history, report snapshot and provider/model metadata.
+- Task event history and human decision history are append-only; changed task snapshots, event rewrites or report rewrites are rejected.
+- Task status, execution status, agent verdict and human decision remain distinct.
+- Human decisions cannot be set by the agent; negative/follow-up decisions require a note and are only available after a terminal task with a published report.
+- Unmatched project tasks remain explicitly unassociated; do not guess a project.
+- The history list synchronizes available task snapshots/events/reports from the shared inbox and remains queryable after browser refresh.
+- Claude findings/evidence do not create TestScenario, TestCase, TestCaseResult, TestReport, P6 Finding or a synthetic VerificationRun.
 
-**Expected**
+### C. P5 formal verification results
 
-- A GitHub Actions run exists for the exact target SHA and `push` event.
-- Workflow name is `Quality Engine Tests`; conclusion is `success`.
-- Expected known run: [#52694299796](https://github.com/yanglangjun/quality-engineering-platform/actions/runs/52694299796).
-- The report must distinguish the target commit's CI from CI triggered later by the contract/report commits.
-- If `gh` is unavailable or unauthenticated, record its raw output and exit code, then independently inspect the exact run URL in GitHub and record the displayed run ID, head SHA, event and conclusion.
+- Project-scoped list/detail APIs expose persisted VerificationRun, ExecutionRecord, TestCaseResult, TestReport and ArtifactRecord records.
+- Per-case outcomes remain distinct from process execution status and run lifecycle.
+- Artifact download checks project/run/artifact ownership, normalized relative paths, symlink boundaries, regular-file type, size and SHA-256.
+- P5 results are displayed in a separate browser workbench from both the Test Asset Library and Claude Independent Verification History.
+- No execution launch or fake/mock result is enabled by this read-only workbench.
 
-## 4. Overall decision rules
+### D. Browser workflow
 
-- **PASS**: A1–A4 are satisfied; no material factual, architectural, scope or safety blocker remains.
-- **FAIL**: At least one material requirement is demonstrably false or the target changes exceed the documented scope.
-- **BLOCKED**: Required evidence cannot be obtained or the review cannot be completed safely.
-- Non-blocking recommendations are listed separately and do not change PASS to FAIL.
-- Claude provides an assessment only. The repository owner makes the final continue/revert decision.
-- A PASS does not itself authorize Stage 2. Wait for explicit owner approval.
+- Claude task submission disables duplicate submissions and stale polling responses cannot overwrite a newer task.
+- Task ID can be restored/re-queried after refresh or timeout; prompt hash and target revision remain visible.
+- Independent-verification history/detail shows task status, verdict, findings/evidence provenance and human decision history separately.
+- P5 result list/detail shows per-case outcomes, report provenance, execution metadata and verified artifact download links.
+- Loading, empty, unavailable, invalid and server-error states are visible.
+- User-provided report text is rendered as text, not executable HTML.
 
-## 5. Required report
+### E. Tests and documentation
 
-Create `reports/acceptance-YYYY-MM-DDTHH-mm-ssZ.md` using the actual UTC time when the report is created (seconds precision). Example: `reports/acceptance-2026-12-30T12-34-56Z.md`. Record the same instant in the report metadata as ISO 8601 UTC (`YYYY-MM-DDTHH:mm:ssZ`). If a same-second collision occurs, use the documented rerun suffix.
+- Review the new unit/API tests and their boundary coverage.
+- Confirm the deployment guide documents the actual task, event, report, permission and artifact-root contracts.
+- Confirm the product plan distinguishes test assets, external independent verification and P5 formal execution results.
+- Confirm the README does not describe Claude agent conclusions as authoritative platform test outcomes.
 
-The report must contain:
+## 5. CI evidence
 
-1. Report date/time and executor identity/model.
-2. Contract path and contract commit SHA.
-3. Target SHA, comparison baseline SHA, current main HEAD and branch.
-4. Overall result: PASS / FAIL / BLOCKED.
-5. One section per A1–A4 with:
-   - item ID and result;
-   - exact command/invocation;
-   - raw, unedited stdout and stderr (separately where possible);
-   - process exit code, or explicit N/A reason for interactive commands;
-   - concise interpretation against expected output.
-6. Stage 1B-specific review findings, with file/line references where possible.
-7. Blocking issues and non-blocking recommendations, clearly separated.
-8. CI run URL, run ID, event, exact head SHA and conclusion.
-9. Explicit read-only declaration: no project files modified; no stage/commit/push; no branch changes; no SUT checkout changes.
-10. Final rationale and any owner decision still required.
+The target commit's GitHub Actions run `52919429119` completed successfully with:
 
-Use the template in `reports/README.md`. Preserve raw output; do not replace it with summaries. Redact secrets/tokens if unexpectedly emitted, and state that redaction occurred.
+- 545 passed
+- 3 skipped
+- 0 failed
 
-## 6. Handoff sequence
+Treat this as deterministic CI evidence only. It does not prove a live qe-monitor/DeepSeek integration or a browser session against the user's running QEP instance. Do not claim those runtime checks were executed in this review.
 
-1. ChatGPT updates this contract and pushes it to `main`.
-2. Claude fetches the latest `main`, reads this contract, then performs the review and writes the report.
-3. Claude commits and pushes the report (and only report-related files) to `main`.
-4. Wait for CI triggered by that push to finish.
-5. ChatGPT reads the report and exact-SHA CI evidence, then updates the next contract only after the owner decides.
-6. The owner explicitly authorizes continuation or performs a revert. No participant force-pushes or rewrites shared history.
+## 6. Final result
+
+Return exactly one of PASS, PASS_WITH_WARNINGS, FAIL or BLOCKED, with concise evidence and any remaining findings. The repository owner makes the final acceptance decision.
+
+After acceptance, a separate local deployment/real-task smoke test is still required against the user's configured QEP 8765 and qe-monitor service. Preserve all existing local uncommitted changes; do not overwrite or clean the user's working tree as part of this review.
