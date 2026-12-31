@@ -43,7 +43,25 @@ PostgreSQL is an independently operated service with its own database, role, vol
 - The stable deployment uses a separately managed database instance and storage volume.
 - Database migrations are explicit release artifacts; application startup must not silently perform destructive schema changes.
 
-## 4. Persistence toolchain decision
+## 4. Independent development service
+
+The repository provides a separate development-only Compose definition at `infrastructure/compose/docker-compose.qep-postgres.yml`. It creates a dedicated PostgreSQL 16 service and named volume, separate from the RuoYi MySQL/Redis Compose stack. The default host port is 5433 so it does not collide with the RuoYi MySQL port or an ordinary local PostgreSQL service. Configuration is supplied through the root `.env` file; copy `.env.example` and change the local password before starting it.
+
+Start the isolated service with the single-line command:
+
+```bash
+bash scripts/dev/qep-postgres.sh up -d --wait qep-postgres
+```
+
+Run Alembic with the configured URL exported into the current shell:
+
+```bash
+set -a && source .env && set +a && cd backend/quality-engine && alembic upgrade head
+```
+
+This Compose service is a development/acceptance resource only. It does not point to, start, stop, migrate or replace the stable QEP database. Do not use `docker compose down -v` against a database containing data that must be retained.
+
+## 5. Persistence toolchain decision
 
 WP-00 must record the final toolchain ADR before implementation. Preferred option for the current Python backend:
 
@@ -54,7 +72,7 @@ WP-00 must record the final toolchain ADR before implementation. Preferred optio
 
 The direct psycopg 3 alternative remains valid if the code-backed assessment shows the ORM/migration abstraction adds unjustified complexity. Do not combine two competing persistence frameworks.
 
-## 5. Modeling rules
+## 6. Modeling rules
 
 Relational columns and constraints own:
 - stable IDs and aggregate identity;
@@ -73,7 +91,7 @@ JSONB is limited to:
 
 Do not use one generic `documents` table as the replacement for all current repositories. Do not store arbitrary unbounded logs or artifact bytes in JSONB.
 
-## 6. Transaction and recovery invariants
+## 7. Transaction and recovery invariants
 
 1. ExecutionTask state transition, attempt allocation, immutable snapshot reference and idempotency binding commit atomically.
 2. Authoritative state changes and their append-only audit/workflow events commit in the same transaction.
@@ -86,7 +104,7 @@ Do not use one generic `documents` table as the replacement for all current repo
 9. Append-only event histories are not silently rewritten. Corrections create explicit superseding/reconciliation records.
 10. Single-host ownership/serialization remains until distributed execution is separately accepted.
 
-## 7. Migration procedure
+## 8. Migration procedure
 
 ### 7.1 Inventory and source freeze
 
@@ -132,7 +150,7 @@ A migration is not accepted merely because import completed without exceptions.
 - After PostgreSQL accepts new writes, rollback must preserve/replay those writes or use a forward-fix; simply switching back to an old SQLite/JSON snapshot would lose data.
 - Stable cutover is a separate manually approved operation and is not part of ordinary development acceptance.
 
-## 8. Backup and restore
+## 9. Backup and restore
 
 - Define backup cadence, retention, encryption and off-host copy policy for the deployment.
 - Test PostgreSQL logical/physical recovery as appropriate to the selected deployment.
@@ -140,7 +158,7 @@ A migration is not accepted merely because import completed without exceptions.
 - Perform restore drills in an isolated environment and verify referential and hash integrity.
 - Never run backup/restore tests against the stable database.
 
-## 9. Acceptance gates
+## 10. Acceptance gates
 
 - Fresh schema can be created from migrations.
 - Existing schema upgrades are deterministic and versioned.
