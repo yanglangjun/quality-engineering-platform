@@ -193,3 +193,85 @@ def test_python_parser_skips_unreadable_and_null_byte_sources(tmp_path):
     git(root, "add", "null_byte.py", "invalid_encoding.py")
     git(root, "commit", "-m", "add unreadable Python source files")
     assert service.discover(project["id"])["counts"]["apis"] == 1
+
+
+def test_python_qualified_imports_annotated_defaults_and_helper_metadata(tmp_path):
+    project_path, _, project, service = make_python_project(tmp_path)
+    package = project_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "base_models.py").write_text(
+        "from pydantic import BaseModel\\n"
+        "class SharedBase(BaseModel):\\n"
+        "    shared_id: int\\n",
+        encoding="utf-8",
+    )
+    models = project_path / "models.py"
+    models.write_text(
+        models.read_text(encoding="utf-8")
+        + "\\nimport pkg.base_models\\n"
+        + "import pydantic\\n"
+        + "import pydantic.main\\n"
+        + "import pydantic as pyd\\n"
+        + "class PackageChild(pkg.base_models.SharedBase):\\n"
+        + "    factory_values: list[str] = Field(default_factory=list)\\n"
+        + "class QualifiedChild(pydantic.BaseModel):\\n"
+        + "    value: str\\n"
+        + "class MainQualifiedChild(pydantic.main.BaseModel):\\n"
+        + "    value: str\\n"
+        + "class AliasedChild(pyd.BaseModel):\\n"
+        + "    value: str\\n",
+        encoding="utf-8",
+    )
+    main = project_path / "main.py"
+    main.write_text(
+        main.read_text(encoding="utf-8")
+        + "\\nfrom typing import Annotated\\n"
+        + "from fastapi import Path, Query, Security\\n"
+        + "@app.get('/annotated-defaults')\\n"
+        + "def annotated_defaults(q: Annotated[str, Query(default='abc')], "
+        + "required_path: str = Path(), token: str = Security(...)):\\n"
+        + "    return {'q': q}\\n",
+        encoding="utf-8",
+    )
+    git(project_path, "add", ".")
+    git(project_path, "commit", "-m", "cover qualified imports and FastAPI helper defaults")
+
+    service.discover(project["id"])
+    package_child = service.get_asset(project["id"], "schemas", "models.PackageChild")["asset"]
+    assert package_child["parent_schema_refs"] == ["pkg.base_models.SharedBase"]
+    factory = next(item for item in package_child["fields"] if item["name"] == "factory_values")
+    assert factory["required"] is False
+    assert any(item["name"] == "default_factory" for item in factory["annotations"])
+    for schema_name in ("models.QualifiedChild", "models.MainQualifiedChild", "models.AliasedChild"):
+        assert service.get_asset(project["id"], "schemas", schema_name)["asset"]["fields"]
+
+    api_item = next(
+        item for item in service.list_assets(project["id"], "apis")["items"]
+        if item["path"] == "/annotated-defaults"
+    )
+    api = service.get_asset(project["id"], "apis", api_item["id"])["asset"]
+    parameters = {item["name"]: item for item in api["parameters"]}
+    assert parameters["q"]["location"] == "query"
+    assert parameters["q"]["required"] is False
+    assert parameters["required_path"]["location"] == "path"
+    assert parameters["required_path"]["required"] is True
+    assert parameters["token"]["location"] == "dependency"
+    assert parameters["token"]["required"] is True
+    source_lines = main.read_text(encoding="utf-8").splitlines()
+    expected_line = next(i for i, line in enumerate(source_lines, 1) if line.startswith("def annotated_defaults"))
+    assert api["evidence"][0]["line_start"] == expected_line
+
+
+def test_python_file_exclusion_is_relative_to_project_root(tmp_path):
+    from api_discovery.adapters.python.fastapi_scanner import _python_files
+
+    root = tmp_path / "build"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "routes.py").write_text("def visible(): pass\\n", encoding="utf-8")
+    (root / "venv" / "lib").mkdir(parents=True)
+    (root / "venv" / "lib" / "hidden.py").write_text("def hidden(): pass\\n", encoding="utf-8")
+
+    files = {item.relative_to(root).as_posix() for item in _python_files(root)}
+    assert "src/routes.py" in files
+    assert "venv/lib/hidden.py" not in files
