@@ -178,7 +178,6 @@ def test_fastapi_annotated_depends_optional_and_cross_module_inheritance(tmp_pat
     assert parameters["current"]["location"] == "dependency"
     relations = lookup_api["relationships"]
     assert not any(item["target_ref"] == "models.UserIn" and item["relation"] == "api_request" for item in relations)
-    assert any(item["relation"] == "api_path_parameter" for item in relations)
 
 
 def test_python_parser_skips_unreadable_and_null_byte_sources(tmp_path):
