@@ -93,3 +93,25 @@ jobs:
       - name: Verify downgrade and re-upgrade
         working-directory: backend/quality-engine
         run: alembic downgrade base && alembic upgrade head
+
+
+  frontend-build:
+    name: React frontend typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --no-package-lock
+
+      - name: Type-check and build frontend
+        working-directory: frontend
+        run: npm run build
