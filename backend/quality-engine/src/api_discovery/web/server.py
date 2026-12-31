@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from uuid import uuid4
 import re
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from api_discovery.ai_analysis import AnalysisError, AnalysisNotFoundError, RiskAnalysisService
 from api_discovery.projects import (
@@ -21,7 +21,9 @@ from api_discovery.verification import (
     JsonExecutionTaskRepository, ExecutionTaskNotFound, ExecutionTaskError,
     ExecutionTaskConflict, DurableRegressionExecutionService, JsonVerificationRepository,
     JsonIndependentVerificationRepository, VerificationRecordNotFoundError, VerificationRecordConflictError,
+    VerificationRunService,
 )
+from api_discovery.verification.models import record_to_dict
 from api_discovery.execution import (
     DockerExecutionConfig, DockerExecutorRecoveryAdapter, ExecutionResourceRegistry,
 )
@@ -239,6 +241,11 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     execution_tasks = JsonExecutionTaskRepository(execution_task_root)
     verification_record_root = Path(os.environ.get("QE_VERIFICATION_RECORD_ROOT", registry.database.parent / "verification-records"))
     independent_verifications = JsonIndependentVerificationRepository(verification_record_root)
+    verification_records = JsonVerificationRepository(verification_record_root)
+    verification_artifact_root = Path(os.environ.get(
+        "QE_VERIFICATION_ARTIFACT_ROOT",
+        Path(os.environ.get("QE_VERIFICATION_ROOT", registry.database.parent / "verification")) / "artifacts",
+    )).expanduser()
 
     def build_operator_resolution_service(project_id):
         operator_token = os.environ.get("QE_OPERATOR_TOKEN")
@@ -312,6 +319,16 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_bytes(self, status, body, *, media_type, filename):
+            self.send_response(status)
+            self.send_header("Content-Type", media_type or "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(filename))
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
@@ -542,6 +559,74 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
         def do_GET(self):
             parsed_path = urlparse(self.path)
             path = parsed_path.path
+            run_match = re.fullmatch(r"/api/projects/([^/]+)/verification-runs(?:/([a-f0-9]{32}))?(?:/artifacts/([a-f0-9]{32}))?", path)
+            if run_match:
+                project_id, run_id, artifact_id = run_match.groups()
+                try:
+                    registry.get(project_id)
+                    if artifact_id:
+                        run = verification_records.load_run(run_id)
+                        if run.project_id != project_id:
+                            self.error(404, "verification_run_not_found", "Verification run was not found")
+                            return
+                        artifact = verification_records.load_artifact(artifact_id)
+                        if artifact.run_id != run_id:
+                            self.error(404, "verification_artifact_not_found", "Verification artifact was not found")
+                            return
+                        verification_artifact_root.mkdir(parents=True, exist_ok=True)
+                        reader = VerificationRunService(dispatch=None, reconciliation=None,
+                                                        repository=verification_records,
+                                                        artifact_root=verification_artifact_root)
+                        data = reader.read_artifact(artifact_id)
+                        self.send_bytes(200, data, media_type=artifact.media_type,
+                                        filename=Path(artifact.relative_path).name)
+                    elif run_id:
+                        run = verification_records.load_run(run_id)
+                        if run.project_id != project_id:
+                            self.error(404, "verification_run_not_found", "Verification run was not found")
+                            return
+                        bundle = {
+                            "run": record_to_dict(run),
+                            "executions": [record_to_dict(item) for item in verification_records.list_executions(run_id)],
+                            "case_results": [record_to_dict(item) for item in verification_records.list_case_results(run_id)],
+                            "reports": [record_to_dict(item) for item in verification_records.list_reports(run_id)],
+                            "artifacts": [record_to_dict(item) for item in verification_records.list_artifacts(run_id)],
+                        }
+                        self.send_json(200, {"verification": bundle})
+                    else:
+                        query = parse_qs(parsed_path.query)
+                        try:
+                            limit = int(query.get("limit", ["100"])[0])
+                        except ValueError:
+                            raise ProjectError("limit must be an integer")
+                        if not 1 <= limit <= 500:
+                            raise ProjectError("limit must be between 1 and 500")
+                        runs = sorted(verification_records.list_runs(project_id),
+                                      key=lambda item: (item.created_at, item.run_id), reverse=True)[:limit]
+                        items = []
+                        for run in runs:
+                            results = verification_records.list_case_results(run.run_id)
+                            outcomes = {}
+                            for result in results:
+                                outcomes[result.outcome] = outcomes.get(result.outcome, 0) + 1
+                            reports = verification_records.list_reports(run.run_id)
+                            items.append({
+                                "run": record_to_dict(run),
+                                "case_result_counts": outcomes,
+                                "case_result_total": len(results),
+                                "report_count": len(reports),
+                                "artifact_count": len(verification_records.list_artifacts(run.run_id)),
+                            })
+                        self.send_json(200, {"verifications": items})
+                except ProjectNotFoundError:
+                    self.error(404, "project_not_found", "Project was not found")
+                except VerificationRecordNotFoundError:
+                    self.error(404, "verification_record_not_found", "Verification record was not found")
+                except ValueError as exc:
+                    self.error(400, "verification_record_invalid", str(exc))
+                except OSError:
+                    self.error(503, "verification_artifact_unavailable", "Verification artifact storage is unavailable")
+                return
             verification_match = re.fullmatch(r"/api/projects/([^/]+)/independent-verifications(?:/([a-f0-9]{32}))?", path)
             if verification_match:
                 project_id, verification_id = verification_match.groups()
