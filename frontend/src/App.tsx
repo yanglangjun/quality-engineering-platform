@@ -33,9 +33,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-function formatTime(value: string) {
-  return new Date(value).toLocaleString();
-}
 function shortSha(value: string) {
   return value.slice(0, 12);
 }
