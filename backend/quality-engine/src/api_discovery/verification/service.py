@@ -95,6 +95,21 @@ class VerificationTaskService:
                 raise VerificationTaskConflictError("verification task identity already exists") from exc
         return task
 
+    def pending_dispatches(self, *, limit: int = 100) -> list[dict]:
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(verification_dispatch_outbox).where(
+                verification_dispatch_outbox.c.status == "pending",
+            ).order_by(verification_dispatch_outbox.c.created_at).limit(limit)).mappings().all()
+        return [dict(row) for row in rows]
+
+    def mark_dispatch_failed(self, task_id: str, error: str) -> None:
+        with self.engine.begin() as connection:
+            connection.execute(update(verification_dispatch_outbox).where(
+                verification_dispatch_outbox.c.task_id == task_id,
+                verification_dispatch_outbox.c.status == "pending",
+            ).values(attempts=verification_dispatch_outbox.c.attempts + 1,
+                     last_error=str(error)[:2000]))
+
     def mark_dispatched(self, task_id: str) -> None:
         now = datetime.now(timezone.utc)
         with self.engine.begin() as connection:
@@ -152,6 +167,22 @@ class VerificationTaskService:
             human_decisions.c.task_id == row["task_id"],
         ).order_by(human_decisions.c.occurred_at)).mappings().all()
         latest_report = dict(reports[-1]) if reports else None
+        event_values = []
+        for item in events:
+            value = dict(item)
+            value["occurred_at"] = value["occurred_at"].isoformat()
+            event_values.append(value)
+        run_values = []
+        for item in runs:
+            value = dict(item)
+            value["started_at"] = value["started_at"].isoformat()
+            value["finished_at"] = value["finished_at"].isoformat() if value["finished_at"] else None
+            run_values.append(value)
+        decision_values = []
+        for item in decisions:
+            value = dict(item)
+            value["occurred_at"] = value["occurred_at"].isoformat()
+            decision_values.append(value)
         return {
             "task_id": row["task_id"], "project_id": row["project_id"],
             "repository_url": row["repository_url"], "base_commit_sha": row["base_commit_sha"],
@@ -160,11 +191,11 @@ class VerificationTaskService:
             "status": row["task_status"], "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "dispatched_at": row["dispatched_at"].isoformat() if row["dispatched_at"] else None,
-            "events": [dict(item) for item in events],
-            "runs": [dict(item) for item in runs],
+            "events": event_values,
+            "runs": run_values,
             "report": latest_report["report"] if latest_report else None,
             "verdict": latest_report["verdict"] if latest_report else None,
-            "human_decisions": [dict(item) for item in decisions],
+            "human_decisions": decision_values,
             "human_decision": decisions[-1]["decision"] if decisions else "pending",
         }
 
