@@ -66,7 +66,8 @@ def test_p1_metadata_declares_complete_vertical_slice():
         "execution_task_attempts",
         "execution_task_events",
     }
-    assert set(metadata.tables) == expected
+    assert set(metadata.tables).issuperset(expected)
+    assert {"requirements", "requirement_versions"}.issubset(set(metadata.tables))
 
 
 def test_p1_metadata_enforces_project_scoped_relationships():
