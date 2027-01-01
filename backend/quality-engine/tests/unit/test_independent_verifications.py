@@ -7,134 +7,122 @@ from uuid import uuid4
 import pytest
 
 from api_discovery.verification import (
-    IndependentVerificationRecord,
-    JsonIndependentVerificationRepository,
+    IndependentVerificationRecord, JsonIndependentVerificationRepository,
     VerificationRecordConflictError,
 )
 
-
-NOW = datetime(2026, 12, 31, tzinfo=timezone.utc)
+NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 TASK_ID = "a" * 32
-PROMPT = "Verify exact revision."
 
 
 def task():
-    return {
-        "task_id": TASK_ID,
-        "created_at": NOW.isoformat(),
-        "repository_url": "https://github.com/example/demo",
-        "branch": "main",
-        "target_commit_sha": "b" * 40,
-        "acceptance_prompt": PROMPT,
-        "prompt_sha256": sha256(PROMPT.encode()).hexdigest(),
-        "schema_version": 1,
-        "status": "queued",
-    }
+    requirement = {"requirement_id": "REQ-1", "version": "1", "title": "API",
+                   "description": "Confirmed API behavior.", "acceptance_criteria": ["Returns data"]}
+    requirement["content_sha256"] = sha256(json.dumps(requirement, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    diff = "diff --git a/api.py b/api.py\n-old\n+new"
+    change = {"diff_format": "git-unified-diff", "diff": diff,
+              "diff_sha256": sha256(diff.encode()).hexdigest(),
+              "changed_files": [{"path": "api.py", "status": "modified", "additions": 1, "deletions": 1}]}
+    value = {"schema_version": 2, "task_id": TASK_ID, "project_id": "project-1",
+             "created_at": NOW.isoformat(), "repository_url": "https://github.com/example/demo",
+             "base_commit_sha": "b" * 40, "target_commit_sha": "c" * 40,
+             "requirement_snapshot": requirement, "code_change": change, "status": "queued"}
+    value["task_sha256"] = sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return value
 
 
 def event(status="completed"):
-    return {
-        "schema_version": 1,
-        "event_id": uuid4().hex,
-        "task_id": TASK_ID,
-        "status": status,
-        "occurred_at": NOW.isoformat(),
-        "details": {"execution_status": "completed", "test_verdict": "PASS_WITH_WARNINGS"},
-    }
+    return {"schema_version": 1, "event_id": uuid4().hex, "task_id": TASK_ID,
+            "status": status, "occurred_at": NOW.isoformat(),
+            "details": {"execution_status": "completed", "test_verdict": "PASS"}}
 
 
 def report():
-    return {
-        "task_id": TASK_ID,
-        "execution_status": "completed",
-        "test_verdict": "PASS_WITH_WARNINGS",
-        "summary": "Reviewed exact commit.",
-        "findings": [{"severity": "low", "title": "Observation"}],
-        "evidence": [],
-        "agent": {"model": "test-model"},
-    }
+    value = task()
+    return {"task_id": TASK_ID, "project_id": value["project_id"],
+            "repository_url": value["repository_url"], "base_commit_sha": value["base_commit_sha"],
+            "target_commit_sha": value["target_commit_sha"], "task_sha256": value["task_sha256"],
+            "requirement_snapshot_sha256": value["requirement_snapshot"]["content_sha256"],
+            "diff_sha256": value["code_change"]["diff_sha256"],
+            "execution_status": "completed", "test_verdict": "PASS", "verdict": "PASS",
+            "summary": "Reviewed exact code change.", "findings": [], "evidence": [],
+            "agent": {"model": "test-model"}}
 
 
-def test_task_sync_persists_immutable_snapshot_and_separate_verdict(tmp_path):
+def test_task_sync_persists_immutable_requirement_and_diff_snapshots(tmp_path):
     repo = JsonIndependentVerificationRepository(tmp_path)
-    created = repo.sync_task(task(), [], None, project_id="project-1")
+    created = repo.sync_task(task(), [], None)
     assert created.task_status == "queued"
     assert created.verdict is None
-    event_record = event()
-    updated = repo.sync_task(task(), [event_record], report(), project_id="project-1")
+    updated = repo.sync_task(task(), [event()], report())
     assert updated.task_status == "completed"
     assert updated.execution_status == "completed"
-    assert updated.verdict == "PASS_WITH_WARNINGS"
+    assert updated.verdict == "PASS"
     assert updated.model_id == "test-model"
     assert updated.human_decision == "pending"
     loaded = repo.load(TASK_ID)
     assert loaded == updated
-    assert loaded.acceptance_prompt == PROMPT
-    assert loaded.prompt_sha256 == task()["prompt_sha256"]
+    assert loaded.requirement_snapshot["requirement_id"] == "REQ-1"
+    assert loaded.code_change["diff_sha256"] == task()["code_change"]["diff_sha256"]
+    assert loaded.task_sha256 == task()["task_sha256"]
     assert repo.list_for_project("project-1") == (loaded,)
 
 
-def test_task_sync_is_idempotent_and_rejects_changed_prompt_or_event_history(tmp_path):
+def test_task_sync_is_idempotent_and_rejects_changed_snapshot_or_event_history(tmp_path):
     repo = JsonIndependentVerificationRepository(tmp_path)
-    repo.sync_task(task(), [], None, project_id=None)
+    repo.sync_task(task(), [], None)
     item = event("running")
-    first = repo.sync_task(task(), [item], None, project_id=None)
-    again = repo.sync_task(task(), [item], None, project_id=None)
+    first = repo.sync_task(task(), [item], None)
+    again = repo.sync_task(task(), [item], None)
     assert again.task_events == first.task_events
     altered = task()
-    altered["acceptance_prompt"] = "changed"
-    altered["prompt_sha256"] = sha256(b"changed").hexdigest()
+    altered["project_id"] = "another-project"
     with pytest.raises(VerificationRecordConflictError):
-        repo.sync_task(altered, [item], None, project_id=None)
+        repo.sync_task(altered, [item], None)
     with pytest.raises(VerificationRecordConflictError):
-        repo.sync_task(task(), [], None, project_id=None)
+        repo.sync_task(task(), [], None)
 
 
 def test_human_decisions_are_append_only_and_require_notes_for_negative_outcomes(tmp_path):
     repo = JsonIndependentVerificationRepository(tmp_path)
-    completed_event = event()
-    repo.sync_task(task(), [completed_event], report(), project_id="project-1")
+    repo.sync_task(task(), [event()], report())
     with pytest.raises(ValueError, match="require a note"):
         repo.append_decision(TASK_ID, decision="rejected", actor="reviewer", note="")
     accepted = repo.append_decision(TASK_ID, decision="accepted", actor="reviewer", note="")
     assert accepted.human_decision == "accepted"
     followed = repo.append_decision(TASK_ID, decision="accepted_with_follow_up",
-                                    actor="reviewer", note="Fix the low-severity issue.")
+                                    actor="reviewer", note="Address the finding.")
     assert followed.human_decision == "accepted_with_follow_up"
     assert len(followed.human_decisions) == 2
     assert repo.load(TASK_ID).human_decisions == followed.human_decisions
 
 
-def test_sync_accepts_qe_monitor_test_verdict_field_when_creating_record(tmp_path):
-    repo = JsonIndependentVerificationRepository(tmp_path)
-    value = report()
-    created = repo.sync_task(task(), [], value, project_id=None)
-    assert created.verdict == "PASS_WITH_WARNINGS"
-    assert created.report["test_verdict"] == "PASS_WITH_WARNINGS"
-
-
-def test_record_rejects_prompt_hash_mismatch_and_invalid_verdict():
+def test_record_rejects_invalid_commit_identity_and_verdict():
     value = task()
-    with pytest.raises(ValueError, match="does not match"):
+    with pytest.raises(ValueError, match="base_commit_sha"):
         IndependentVerificationRecord(
-            verification_id=TASK_ID, task_id=TASK_ID, project_id=None,
-            repository_url=value["repository_url"], branch=value["branch"],
-            target_commit_sha=value["target_commit_sha"], acceptance_prompt=value["acceptance_prompt"],
-            prompt_sha256="0" * 64, created_at=NOW, updated_at=NOW,
+            verification_id=TASK_ID, task_id=TASK_ID, project_id=value["project_id"],
+            repository_url=value["repository_url"], base_commit_sha="bad",
+            target_commit_sha=value["target_commit_sha"], requirement_snapshot=value["requirement_snapshot"],
+            code_change=value["code_change"], task_sha256=value["task_sha256"],
+            created_at=NOW, updated_at=NOW,
         )
-    record = IndependentVerificationRecord(
-        verification_id=TASK_ID, task_id=TASK_ID, project_id=None,
-        repository_url=value["repository_url"], branch=value["branch"],
-        target_commit_sha=value["target_commit_sha"], acceptance_prompt=value["acceptance_prompt"],
-        prompt_sha256=value["prompt_sha256"], created_at=NOW, updated_at=NOW,
+    valid = IndependentVerificationRecord(
+        verification_id=TASK_ID, task_id=TASK_ID, project_id=value["project_id"],
+        repository_url=value["repository_url"], base_commit_sha=value["base_commit_sha"],
+        target_commit_sha=value["target_commit_sha"], requirement_snapshot=value["requirement_snapshot"],
+        code_change=value["code_change"], task_sha256=value["task_sha256"],
+        created_at=NOW, updated_at=NOW,
     )
     with pytest.raises(ValueError, match="verdict"):
-        replace(record, verdict="MAYBE")
+        replace(valid, verdict="MAYBE")
 
 
 def test_repository_detects_corrupt_record(tmp_path):
     repo = JsonIndependentVerificationRepository(tmp_path)
-    repo.sync_task(task(), [], None, project_id=None)
+    repo.sync_task(task(), [], None)
     path = repo.records / (TASK_ID + ".json")
     path.write_text("{", encoding="utf-8")
     with pytest.raises(ValueError, match="corrupt"):

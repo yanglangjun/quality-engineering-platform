@@ -3,26 +3,14 @@ from sqlalchemy import delete
 
 from api_discovery.persistence import create_database_engine
 from api_discovery.persistence.metadata import (
-    execution_task_attempts,
-    execution_task_events,
-    execution_tasks,
-    projects,
-    regression_plan_items,
-    regression_plans,
-    test_cases,
-    test_scenarios,
+    execution_task_attempts, execution_task_events, execution_tasks, projects,
+    regression_plan_items, regression_plans, requirement_versions, requirements,
+    test_cases, test_scenarios,
 )
 
-
 _PROJECT_SCOPED_TABLES_CHILD_FIRST = (
-    execution_task_events,
-    execution_task_attempts,
-    execution_tasks,
-    regression_plan_items,
-    regression_plans,
-    test_cases,
-    test_scenarios,
-    projects,
+    requirement_versions, requirements, execution_task_events, execution_task_attempts,
+    execution_tasks, regression_plan_items, regression_plans, test_cases, test_scenarios, projects,
 )
 
 
@@ -40,8 +28,6 @@ def postgres_engine():
 
 @pytest.fixture(autouse=True)
 def isolate_project_registry(postgres_engine):
-    # PostgreSQL is shared across integration tests in the CI job. Clear the
-    # P1 tables child-first so RESTRICT foreign keys remain meaningful.
     with postgres_engine.begin() as connection:
         _clear_project_data(connection)
     yield
