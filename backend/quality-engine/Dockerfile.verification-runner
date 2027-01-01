@@ -1,5 +1,0 @@
-# Minimal platform-owned workload image. The fixed HTTP runner is copied
-# into each run workspace by VerificationDispatchService; only pytest is needed.
-FROM python:3.11-slim
-
-RUN pip install --no-cache-dir "pytest>=8.0,<9"
