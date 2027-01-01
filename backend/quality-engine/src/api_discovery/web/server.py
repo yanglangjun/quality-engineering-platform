@@ -154,25 +154,41 @@ def read_task_snapshot(inbox, task_id):
         task = json.loads(matches[0].read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise TaskRecordCorruptError("The immutable task snapshot could not be read or decoded") from exc
-    required = {"schema_version", "task_id", "created_at", "repository_url", "branch",
-                "target_commit_sha", "acceptance_prompt", "prompt_sha256", "status"}
-    if (not isinstance(task, dict) or set(task) != required
-            or type(task.get("schema_version")) is not int or task["schema_version"] != 1
-            or task.get("task_id") != task_id or task.get("status") != "queued"
-            or not isinstance(task.get("acceptance_prompt"), str)
-            or not task["acceptance_prompt"].strip()
-            or sha256(task["acceptance_prompt"].encode("utf-8")).hexdigest() != task.get("prompt_sha256")
-            or not re.fullmatch(r"[0-9a-f]{64}", str(task.get("prompt_sha256", "")))
-            or not re.fullmatch(r"[0-9a-f]{40}", str(task.get("target_commit_sha", "")))):
-        raise TaskRecordCorruptError("The immutable task snapshot violates the task contract")
+    required = {"schema_version", "task_id", "project_id", "created_at", "repository_url", "base_commit_sha", "target_commit_sha", "requirement_snapshot", "code_change", "task_sha256", "status"}
+    if (not isinstance(task, dict) or set(task) != required or type(task.get("schema_version")) is not int
+            or task["schema_version"] != 2 or task.get("task_id") != task_id or task.get("status") != "queued"
+            or not isinstance(task.get("project_id"), str) or not task["project_id"].strip()
+            or not re.fullmatch(r"[0-9a-f]{40}", str(task.get("base_commit_sha", "")))
+            or not re.fullmatch(r"[0-9a-f]{40}", str(task.get("target_commit_sha", "")))
+            or task.get("base_commit_sha") == task.get("target_commit_sha")
+            or not isinstance(task.get("requirement_snapshot"), dict) or not isinstance(task.get("code_change"), dict)):
+        raise TaskRecordCorruptError("The immutable verification task violates the task contract")
     try:
         datetime.fromisoformat(task["created_at"].replace("Z", "+00:00"))
         validate_task_repository_url(task["repository_url"])
-        validate_task_branch(task["branch"])
-    except (ValueError, ProjectError) as exc:
-        raise TaskRecordCorruptError("The immutable task snapshot contains invalid metadata") from exc
+        requirement = task["requirement_snapshot"]
+        requirement_fields = {"requirement_id", "version", "title", "description", "acceptance_criteria", "content_sha256"}
+        if set(requirement) != requirement_fields:
+            raise ValueError("requirement snapshot fields are invalid")
+        requirement_content = {key: requirement[key] for key in requirement_fields - {"content_sha256"}}
+        requirement_digest = sha256(json.dumps(requirement_content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        if requirement.get("content_sha256") != requirement_digest:
+            raise ValueError("requirement snapshot digest mismatch")
+        change = task["code_change"]
+        if set(change) != {"diff_format", "diff", "diff_sha256", "changed_files"} or change.get("diff_format") != "git-unified-diff":
+            raise ValueError("code change fields are invalid")
+        if not isinstance(change.get("diff"), str) or not change["diff"].strip():
+            raise ValueError("Diff content is empty")
+        if sha256(change["diff"].encode("utf-8")).hexdigest() != change.get("diff_sha256"):
+            raise ValueError("Diff digest mismatch")
+        unsigned = dict(task)
+        supplied_digest = unsigned.pop("task_sha256")
+        task_digest = sha256(json.dumps(unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        if supplied_digest != task_digest:
+            raise ValueError("task content digest mismatch")
+    except (ValueError, TypeError, KeyError) as exc:
+        raise TaskRecordCorruptError("The immutable verification task contains invalid snapshots") from exc
     return task
-
 
 def canonical_repository_url(value):
     parsed = urlparse(str(value or ""))
