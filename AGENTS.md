@@ -1,6 +1,6 @@
 # 仓库协作规则
 
-本文件是所有参与者在本仓库工作的强制规则。产品范围以 [PRD.md](PRD.md) 为准，通用人机协作规范见 [knowledge-base](knowledge-base/README.md)。
+本文件是所有参与者在本仓库工作的强制规则。产品范围以 [PRD](docs/PRD.md) 为准，通用人机协作规范见 [knowledge-base](knowledge-base/README.md)。
 
 ## 1. 角色边界
 
@@ -45,9 +45,9 @@
 ## 7. 必读文档
 
 开始工作前阅读：
-- `PRD.md`：产品范围与验收标准；
-- `ARCHITECTURE.md`：系统边界；
-- `DEVELOPMENT.md`：开发与验收流程；
+- `docs/PRD.md`：产品范围与验收标准；
+- `docs/architecture/ARCHITECTURE.md`：系统边界；
+- `docs/development/DEVELOPMENT.md`：开发与验收流程；
 - `CLAUDE.md`：Claude 只读约束；
 - `.claude/rules/testing.md`：详细验证规则；
 - `.claude/skills/verify-commit/SKILL.md`：独立验收技能。

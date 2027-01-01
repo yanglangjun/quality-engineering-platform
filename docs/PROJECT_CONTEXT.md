@@ -38,4 +38,4 @@ QEP 当前收敛为 AI 辅助独立测试平台。近期唯一产品目标是：
 
 ## 文档入口
 
-从 [README](README.md) 开始；当前需求见 [PRD](PRD.md)，架构见 [ARCHITECTURE](ARCHITECTURE.md)，研发流程见 [DEVELOPMENT](DEVELOPMENT.md)，有效技术决策见 [DECISIONS](DECISIONS.md)。通用研发规范见 [knowledge-base](knowledge-base/README.md)。
+从 [README](../README.md) 开始；当前需求见 [PRD](PRD.md)，架构见 [ARCHITECTURE](architecture/ARCHITECTURE.md)，研发流程见 [DEVELOPMENT](development/DEVELOPMENT.md)，有效技术决策见 [DECISIONS](decisions/DECISIONS.md)。通用研发规范见 [knowledge-base](../knowledge-base/README.md)。

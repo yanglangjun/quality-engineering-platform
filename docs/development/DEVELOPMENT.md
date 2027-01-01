@@ -40,8 +40,8 @@ Claude 不得：
 
 ## 5. 现有协议说明
 
-当前 qe-monitor 交接协议和本地验证步骤仍以仓库中的实际实现为准。自动化需求快照 + Diff 输入是目标方向，不应在新协议和代码尚未完成前假设旧协议已废弃。具体部署和共享目录约束见 `docs/development/CLAUDE_TASK_INBOX_DEPLOYMENT.md`。
+当前 qe-monitor 交接协议和本地验证步骤仍以仓库中的实际实现为准。自动化需求快照 + Diff 输入是目标方向，不应在新协议和代码尚未完成前假设旧协议已废弃。具体部署和共享目录约束见 `CLAUDE_TASK_INBOX_DEPLOYMENT.md`。
 
 ## 6. 通用研发方法
 
-通用 AI 协作、Vibecoding、需求拆解、变更控制、测试验收和知识沉淀规范集中在 [knowledge-base](knowledge-base/README.md)。项目文档只保留 QEP 专属事实，不复制通用规范。
+通用 AI 协作、Vibecoding、需求拆解、变更控制、测试验收和知识沉淀规范集中在 [knowledge-base](../../knowledge-base/README.md)。项目文档只保留 QEP 专属事实，不复制通用规范。

@@ -25,11 +25,11 @@ QEP（Quality Engineering Platform）正在收敛为一个目标明确的研发�
 
 ## 文档入口
 
-- [产品需求 PRD](PRD.md)：唯一当前产品目标、范围和验收标准。
-- [系统架构](ARCHITECTURE.md)：当前实现边界与目标闭环。
-- [开发与协作说明](DEVELOPMENT.md)：仓库开发、CI 和独立验收流程。
-- [项目上下文](PROJECT_CONTEXT.md)：当前状态和关键约束。
-- [技术决策](DECISIONS.md)：仍有效的项目决策索引。
+- [产品需求 PRD](docs/PRD.md)：唯一当前产品目标、范围和验收标准。
+- [系统架构](docs/architecture/ARCHITECTURE.md)：当前实现边界与目标闭环。
+- [开发与协作说明](docs/development/DEVELOPMENT.md)：仓库开发、CI 和独立验收流程。
+- [项目上下文](docs/PROJECT_CONTEXT.md)：当前状态和关键约束。
+- [技术决策](docs/decisions/DECISIONS.md)：仍有效的项目决策索引。
 - [AI 研发知识库](knowledge-base/README.md)：与 QEP 产品解耦的通用 AI/Vibecoding 研发方法。
 
 ## 仓库原则
