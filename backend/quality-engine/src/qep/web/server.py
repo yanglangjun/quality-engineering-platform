@@ -452,6 +452,13 @@ def create_handler(registry: ProjectRegistry):
                     record = tasks.get(project_id, task["task_id"])
                     self.send_json(201, {"task": record})
                     return
+                retry = re.fullmatch(r"/api/projects/([a-f0-9-]{36})/verification-tasks/([a-f0-9]{32})/retry", path)
+                if retry:
+                    project_id, task_id = retry.groups()
+                    tasks.retry(project_id, task_id)
+                    self._dispatch_pending()
+                    self.send_json(202, {"task": tasks.get(project_id, task_id)})
+                    return
                 decision = re.fullmatch(r"/api/projects/([a-f0-9-]{36})/verification-tasks/([a-f0-9]{32})/decisions", path)
                 if decision:
                     project_id, task_id = decision.groups()
