@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import subprocess
 from uuid import uuid4
 
 import pytest
@@ -40,6 +41,12 @@ def test_postgresql_task_run_report_evidence_and_human_decision(postgres_engine,
     registry = ProjectRegistry(tmp_path / "registry", [tmp_path], engine=postgres_engine)
     root = tmp_path / "project"
     root.mkdir()
+    subprocess.run(["git", "-C", str(root), "init", "-b", "main"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.name", "QEP Test"], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.email", "qep@example.test"], check=True)
+    (root / "README.md").write_text("project\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "README.md"], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-m", "initial"], check=True, capture_output=True)
     project = registry.register(name="Task Test", path=str(root))
     requirement = create_confirmed_requirement(postgres_engine, project["id"])
     task = create_task(postgres_engine, project["id"], requirement)
