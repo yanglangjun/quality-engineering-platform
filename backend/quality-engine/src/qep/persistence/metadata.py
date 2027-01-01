@@ -79,6 +79,7 @@ verification_tasks = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("dispatched_at", DateTime(timezone=True)),
+    Column("requested_attempt", Integer, nullable=False, server_default="1"),
     PrimaryKeyConstraint("project_id", "task_id", name="pk_verification_tasks"),
     UniqueConstraint("task_id", name="uq_verification_tasks_task_id"),
     ForeignKeyConstraint(["project_id"], ["projects.project_id"], name="fk_verification_tasks_project", ondelete="RESTRICT"),
@@ -89,6 +90,7 @@ verification_tasks = Table(
     CheckConstraint("length(target_commit_sha) = 40", name="verification_target_sha_length"),
     CheckConstraint("base_commit_sha <> target_commit_sha", name="verification_distinct_commits"),
     CheckConstraint("length(task_sha256) = 64", name="verification_task_digest_length"),
+    CheckConstraint("requested_attempt > 0", name="verification_requested_attempt_positive"),
     CheckConstraint("task_status IN ('queued','claimed','prepared','running','completed','failed','blocked','cancelled')",
                     name="verification_task_status"),
 )
