@@ -1,6 +1,6 @@
-# QEP 与 qe-monitor 独立验收交接部署
+# QEP 与 qe-monitor 外部测试执行器交接部署
 
-> **现状说明（2027-01-01）：** 本文描述当前代码已实现的任务 inbox、人工提示词快照和 qe-monitor 交接协议，仅作为现有实现/兼容性依据。产品目标已调整为由系统提供已确认的需求与验收标准、代码 Diff 两项业务输入，Agent 自主推导测试范围；本文中的 `acceptance_prompt` 不代表目标产品仍要求用户逐次编写提示词。在新协议实现并完成兼容迁移前，不得擅自删除或破坏当前交接字段。
+> **现状说明（2027-01-01）：** 本文描述当前已实现的任务 Inbox、人工提示词快照和 qe-monitor 交接协议，仅作为现有实现与兼容性依据。当前产品目标是由 QEP 提供已确认的需求与验收标准、代码 Diff 两项业务输入，再交由外部 Claude Code 测试执行器分析和验证。QEP 本身不内置大模型客户端或 Agent Runtime。本文中的 `acceptance_prompt` 是当前协议字段，不代表目标产品仍要求用户逐次编写提示词。在新协议实现并完成兼容迁移前，不得擅自删除或破坏当前交接字段。
 
 ## Shared task inbox
 
@@ -35,24 +35,24 @@ Append-only events are written to `events/{task_id}.jsonl`. Every non-empty line
 
 QEP validates every event line, identity, status, timestamp and details object. Malformed JSON, non-object JSON, unsupported versions, mismatched task IDs and invalid fields produce a controlled corruption response; they are not silently ignored.
 
-## Report contract
+## External execution report contract
 
-The completed agent report is atomically published as `reports/{task_id}.json`. The current qe-monitor Agent SDK producer includes:
+The completed external test execution report is atomically published as `reports/{task_id}.json`. The current qe-monitor Claude Agent SDK producer includes:
 
 - Task/repository provenance: `task_id`, `repository_url`, `branch`, `target_commit_sha`, `prompt_sha256`, `completed_at`
 - Execution outcome: `execution_status`
-- Agent verdict: `test_verdict` (for example `PASS`, `PASS_WITH_WARNINGS`, `FAIL`, `BLOCKED`, `INCONCLUSIVE`, `INSUFFICIENT_EVIDENCE`)
+- External test verdict: `test_verdict` (for example `PASS`, `PASS_WITH_WARNINGS`, `FAIL`, `BLOCKED`, `INCONCLUSIVE`, `INSUFFICIENT_EVIDENCE`)
 - Report content: `summary`, `findings[]`, `evidence[]`, `raw_output`
-- Agent metadata: `agent.model`, session/timing/turn/cost/tool metadata and terminal information
+- External executor metadata: `agent.model`, session/timing/turn/cost/tool metadata and terminal information
 - Runtime errors, if any
 
-The QEP reader accepts the producer's `test_verdict` field and the legacy `verdict` alias. It validates the report object, task identity, verdict, execution status, summary, findings, evidence and agent metadata. A report is immutable after publication. Do not rewrite a report to make an external agent conclusion appear as a platform-owned P5 TestReport.
+The QEP reader accepts the producer's `test_verdict` field and the legacy `verdict` alias. It validates the report object, task identity, verdict, execution status, summary, findings, evidence and external executor metadata. The `agent` JSON property is part of the current external report schema; it does not indicate that QEP hosts an Agent runtime. A report is immutable after publication. Do not rewrite a report to make an external executor conclusion appear as a platform-owned P5 TestReport.
 
 ## Durable QEP records and user-facing separation
 
-QEP persists each task as an `IndependentVerificationRecord` beneath `QE_VERIFICATION_RECORD_ROOT/independent-verifications/{task_id}.json`. The default record root is beside the project database under `verification-records`. It retains the immutable prompt snapshot/hash, project association when the repository URL matches exactly one registered project, branch, exact commit SHA, task events, report snapshot, provider/model metadata and human decision history.
+QEP persists each task as an `IndependentVerificationRecord` beneath `QE_VERIFICATION_RECORD_ROOT/independent-verifications/{task_id}.json`. The default record root is beside the project database under `verification-records`. It retains the immutable prompt snapshot/hash, project association when the repository URL matches exactly one registered project, branch, exact commit SHA, task events, report snapshot, external provider/model metadata and human decision history.
 
-Task lifecycle, Agent verdict and human acceptance decision are separate fields. Human decisions are append-only and require a note for rejection or acceptance-with-follow-up. The Agent cannot set the human decision.
+Task lifecycle, external test verdict and human acceptance decision are separate fields. Human decisions are append-only and require a note for rejection or acceptance-with-follow-up. The external executor cannot set the human decision.
 
 These records are not TestScenario/TestCase assets and are not P5 VerificationRun/TestCaseResult/TestReport records. P5 remains the authoritative platform-executed test result model. The browser exposes separate Claude Independent Verification History and P5 Verification Results workbenches.
 
@@ -66,7 +66,7 @@ Use a dedicated Unix group (the current deployment uses `qe-collaboration`) rath
 - `/var/lib/qe-shared/collaboration-tasks`: `root:qe-collaboration`, mode `2710`
 - `/var/lib/qe-shared/collaboration-tasks/inbox`: `root:qe-collaboration`, mode `2770`
 
-Both service accounts must be supplementary members of the shared group. Set `UMask=0007` for both QEP and qe-monitor. QEP requires create/write access to the inbox and read access to events/reports. qe-monitor requires read/claim/move access to task files and create/write access to lifecycle directories, events and reports. Keep private Agent credentials in the qe-monitor service environment/credential store, never in task files, reports, repository content or QEP configuration.
+Both service accounts must be supplementary members of the shared group. Set `UMask=0007` for both QEP and qe-monitor. QEP requires create/write access to the inbox and read access to events/reports. qe-monitor requires read/claim/move access to task files and create/write access to lifecycle directories, events and reports. Keep private Claude credentials in the qe-monitor service environment/credential store, never in task files, reports, repository content or QEP configuration.
 
 The current deployment has already passed bidirectional create/read/rename/delete checks under the `lenovo` and `qe-monitor` service identities. The permission details above document that working setup; do not loosen permissions to `0777`.
 
@@ -94,4 +94,4 @@ After changing systemd unit or drop-in configuration, run `systemctl daemon-relo
 - Confirm QEP health returns HTTP 200 and the running QEP process has the expected inbox environment variable.
 - Submit one harmless manual task and verify queued → claimed → prepared → running → completed/failed/blocked events, report publication, QEP status display and durable independent-verification history.
 - Verify the exact commit SHA and prompt hash in both task snapshot and durable QEP record.
-- Do not run provider smoke tests or real Agent tasks unless the qe-monitor credentials are configured and the user explicitly authorizes the external API call.
+- Do not run provider smoke tests or real Claude Code tasks unless the qe-monitor credentials are configured and the user explicitly authorizes the external API call.
