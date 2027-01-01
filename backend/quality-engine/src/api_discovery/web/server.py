@@ -14,6 +14,8 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from api_discovery.ai_analysis import AnalysisError, AnalysisNotFoundError, RiskAnalysisService
 from api_discovery.persistence import check_database, create_database_engine
+from api_discovery.requirements import RequirementError, RequirementNotFoundError, RequirementService
+from api_discovery.verification.code_change import CodeChangeError, build_code_change
 from sqlalchemy import inspect
 from api_discovery.projects import (
     LANGUAGE_FRAMEWORKS, LANGUAGE_LABELS, ProjectError, ProjectNotFoundError, ProjectRegistry,
@@ -269,6 +271,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     execution_tasks = JsonExecutionTaskRepository(execution_task_root)
     verification_record_root = Path(os.environ.get("QE_VERIFICATION_RECORD_ROOT", registry.database.parent / "verification-records"))
     independent_verifications = JsonIndependentVerificationRepository(verification_record_root)
+    requirements = RequirementService(registry.engine)
     verification_records = JsonVerificationRepository(verification_record_root)
     verification_artifact_root = Path(os.environ.get(
         "QE_VERIFICATION_ARTIFACT_ROOT",
