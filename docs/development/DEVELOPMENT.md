@@ -1,48 +1,37 @@
-# 开发与协作说明
+# Development Guide
 
-## 1. 当前研发模式
+## Product authority
 
-- 公共仓库只使用 `main` 分支；不创建 PR 或长期功能分支，除非项目所有者另行决定。
-- ChatGPT 负责需求澄清、方案、代码/文档修改，并直接提交到 `main`。
-- GitHub Actions 负责确定性自动化测试。
-- Claude Code 通过 qe-monitor 作为外部测试执行器，对精确 SHA 做独立验收，只读检查并生成报告；不得修改、暂存、提交或推送维护文件。
-- QEP 平台负责任务管理、外部任务交接、状态和报告管理；不在平台进程中调用大模型。
-- 项目所有者负责产品范围、验收决策和后续工作授权。
+[PRODUCT_SPECIFICATION.md](../PRODUCT_SPECIFICATION.md) is the normative product and domain contract. The PRD, architecture, database schema, API, frontend, task protocol, execution engine, and tests must conform to it.
 
-## 2. 验证策略
+## Collaboration workflow
 
-**CI 优先，外部独立验收补足。**
+- ChatGPT web: product analysis, architecture, implementation, documentation, and direct commits to `main`.
+- Claude Code: independent, read-only acceptance and test execution for the exact requested commit; it does not modify or commit source code.
+- GitHub Actions: deterministic, repeatable automated checks.
+- User: final decision maker.
 
-适合稳定重复执行的单元、集成、回归、静态检查、Lint、类型和编译检查应进入 GitHub Actions。Claude Code 不应重复运行 CI 已成功执行的完整确定性测试套件。
+The repository uses a single `main` branch. Do not create branches or pull requests unless the user explicitly changes this rule.
 
-Claude Code 重点验证 CI 难以可靠覆盖的复杂运行时行为、真实环境集成、跨进程恢复、并发/竞态、故障注入和需要独立判断的验收事项。
+## Implementation rules
 
-每次重要验收必须绑定完整 40 位目标 SHA，并检查该 SHA 对应的 CI 结果。PASS、FAIL、BLOCKED、SKIPPED 必须严格区分。
+1. Define domain behavior before changing persistence, APIs, or UI.
+2. Keep task identity bound to project, requirement snapshot, base SHA, target SHA, and Diff digest.
+3. Keep business data in PostgreSQL. Filesystem artifacts are transport or large-object storage, not a parallel business database.
+4. Use versioned schemas for task, event, evidence, and report contracts.
+5. Add tests for state transitions, immutable snapshots, digests, idempotency, failure recovery, and authorization.
+6. Keep qe-monitor an internal implementation of QEP's execution contract; do not create separate product semantics there.
+7. Do not introduce model clients, general Agent Runtime, chat UI, or autonomous product policy into QEP.
+8. Bash commands provided to the user must be single-line commands.
+9. Claude acceptance instructions should be one concise copyable block and normally invoke `/verify-commit <full SHA>`.
 
-## 3. 标准协作流程
+## Verification
 
-1. 明确本次改动与 PRD 的关系，优先选择能形成闭环的最小工作批次。
-2. 检查当前 `main`、工作区状态、相关代码和文档引用。
-3. 实施代码或文档变更；不得触碰稳定环境、用户数据或其他仓库工作区。
-4. 运行必要的本地快速检查，并提交到 `main`。
-5. 检查精确 SHA 的 GitHub Actions 结果。
-6. 对重要阶段或高风险变更，按当前 qe-monitor 协议提交 Claude Code 独立验收任务。
-7. Claude Code 只读验收并生成报告；项目所有者审阅证据并决定是否接受。
+GitHub Actions runs deterministic tests and static checks. Claude Code performs independent checks that require repository understanding, realistic local execution, or human-style judgment. Reports must identify the exact commit SHA and distinguish execution status from test verdict.
 
-## 4. Claude Code 外部验收要求
+## Database changes
 
-标准入口为 `/verify-commit <完整SHA>`。除非当前任务有额外风险，不重复描述该技能已覆盖的通用流程。只补充本次独有的验收重点。
-
-Claude Code 不得：
-- 修改源代码、测试、配置、文档、脚本或依赖文件；
-- 修复问题、暂存、提交、推送、切换分支、reset、clean 或 revert；
-- 操作稳定 QEP、稳定数据库或其他持久化用户数据；
-- 将未执行、跳过或缺少证据的检查报告为通过。
-
-## 5. 现有协议说明
-
-当前 qe-monitor 交接协议和本地验证步骤以仓库中的实际实现为准。当前任务协议包含人工提供的 `acceptance_prompt`。目标流程是由 QEP 提供已确认的需求与验收标准快照，并绑定本次代码 Diff；该流程尚未完整实现，不应在新协议和代码尚未完成前假设旧协议已废弃。具体部署和共享目录约束见 [CLAUDE_TASK_INBOX_DEPLOYMENT.md](CLAUDE_TASK_INBOX_DEPLOYMENT.md)。
-
-## 6. 通用研发方法
-
-通用 AI 协作、Vibecoding、需求拆解、变更控制、测试验收和知识沉淀规范集中在 [knowledge-base](../../knowledge-base/README.md)。项目文档只保留 QEP 专属事实，不复制通用规范。
+- Add an Alembic migration for every schema change.
+- Test PostgreSQL constraints, JSONB behavior, transactions, concurrency, and migration upgrades.
+- Do not use SQLite as a substitute for PostgreSQL integration semantics.
+- Avoid destructive database operations on stable environments.
