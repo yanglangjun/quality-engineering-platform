@@ -105,7 +105,11 @@ def test_confirmed_requirement_and_exact_diff_create_and_complete_task(app, tmp_
     assert stored["target_commit_sha"] == target_sha
     assert stored["requirement_snapshot"]["content_sha256"] == confirmed["content_sha256"]
     assert stored["code_change"]["diff_sha256"]
-    assert set(stored) == {"schema_version", "task_id", "project_id", "created_at", "repository_url",\n                         "base_commit_sha", "target_commit_sha", "requirement_snapshot", "code_change",\n                         "task_sha256", "status"}
+    assert set(stored) == {
+        "schema_version", "task_id", "project_id", "created_at", "repository_url",
+        "base_commit_sha", "target_commit_sha", "requirement_snapshot", "code_change",
+        "task_sha256", "status",
+    }
     assert stored["task_sha256"] == created["task_sha256"]
     assert created["dispatched_at"] is not None
 
