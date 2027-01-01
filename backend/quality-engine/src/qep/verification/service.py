@@ -188,7 +188,7 @@ class VerificationTaskService:
             "repository_url": row["repository_url"], "base_commit_sha": row["base_commit_sha"],
             "target_commit_sha": row["target_commit_sha"], "requirement_snapshot": row["requirement_snapshot"],
             "code_change": row["code_change"], "task_sha256": row["task_sha256"],
-            "status": row["task_status"], "created_at": row["created_at"].isoformat(),
+            "status": row["task_status"], "requested_attempt": row["requested_attempt"], "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "dispatched_at": row["dispatched_at"].isoformat() if row["dispatched_at"] else None,
             "events": event_values,
@@ -213,10 +213,14 @@ class VerificationTaskService:
                 self._ingest_report(connection, project_id, task_row, report)
             latest_event = events[-1] if events else None
             if latest_event:
-                connection.execute(update(verification_tasks).where(
-                    verification_tasks.c.project_id == project_id,
-                    verification_tasks.c.task_id == task_id,
-                ).values(task_status=latest_event["status"], updated_at=datetime.now(timezone.utc)))
+                latest_attempt = connection.execute(select(verification_runs.c.attempt_number).where(
+                    verification_runs.c.run_id == latest_event["run_id"],
+                )).scalar_one_or_none()
+                if latest_attempt == task_row["requested_attempt"]:
+                    connection.execute(update(verification_tasks).where(
+                        verification_tasks.c.project_id == project_id,
+                        verification_tasks.c.task_id == task_id,
+                    ).values(task_status=latest_event["status"], updated_at=datetime.now(timezone.utc)))
             refreshed = connection.execute(select(verification_tasks).where(
                 verification_tasks.c.project_id == project_id,
                 verification_tasks.c.task_id == task_id,
@@ -325,6 +329,33 @@ class VerificationTaskService:
             verification_tasks.c.task_id == task["task_id"],
         ).values(task_status="completed" if report["execution_status"] == "completed" else "failed",
                  updated_at=datetime.now(timezone.utc)))
+
+    def retry(self, project_id: str, task_id: str) -> dict:
+        """Request another run without changing the immutable task input."""
+        now = datetime.now(timezone.utc)
+        with self.engine.begin() as connection:
+            task = connection.execute(select(verification_tasks).where(
+                verification_tasks.c.project_id == project_id,
+                verification_tasks.c.task_id == task_id,
+            ).with_for_update()).mappings().first()
+            if task is None:
+                raise VerificationTaskNotFoundError("verification task was not found")
+            if task["task_status"] not in {"completed", "failed", "blocked", "cancelled"}:
+                raise VerificationTaskError("only a terminal verification task can be retried")
+            outbox = connection.execute(select(verification_dispatch_outbox).where(
+                verification_dispatch_outbox.c.task_id == task_id,
+            ).with_for_update()).mappings().first()
+            if outbox is None:
+                raise VerificationTaskError("verification dispatch record is missing")
+            connection.execute(update(verification_tasks).where(
+                verification_tasks.c.project_id == project_id,
+                verification_tasks.c.task_id == task_id,
+            ).values(task_status="queued", requested_attempt=verification_tasks.c.requested_attempt + 1,
+                     dispatched_at=None, updated_at=now))
+            connection.execute(update(verification_dispatch_outbox).where(
+                verification_dispatch_outbox.c.task_id == task_id,
+            ).values(status="pending", delivered_at=None, last_error=None))
+        return self.get(project_id, task_id)
 
     def append_decision(self, project_id: str, task_id: str, *, decision: str, actor: str, note: str) -> dict:
         if decision not in _DECISIONS:
