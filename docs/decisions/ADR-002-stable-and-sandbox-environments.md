@@ -6,9 +6,7 @@
 
 ## Context
 
-QEP has completed its MVP and is the default quality platform for testing subsequent backend projects. QEP must also be able to test a newer, potentially defective revision of itself.
-
-The running QEP instance is the stable management environment. A test must never update, restart, or otherwise destabilize that instance. Testing a new QEP revision therefore means that the stable QEP instance tests a separate QEP instance in an isolated sandbox.
+QEP provides a stable management environment for creating and tracking verification tasks. Test execution must not update, restart, or otherwise destabilize that environment. Testing a new QEP revision therefore uses a separate QEP instance or test target in an isolated sandbox.
 
 The same model applies to other managed repositories such as RuoYi-Vue. To reduce setup time, a repository's sandbox is persistent and reused across test tasks rather than created and destroyed for every run.
 
@@ -32,7 +30,7 @@ QEP currently manages backend quality verification, including applicable source 
 - The tested revision is identified by its full immutable Git commit SHA, not merely by a branch name.
 - The owner reviews the automated evidence and performs the manual acceptance, including frontend interaction checks where applicable.
 - Only the owner may decide to promote an accepted revision to the stable QEP deployment.
-- Promotion is a separate manual operation. Test-task execution, Claude verification, and a green report must never trigger it automatically.
+- Promotion is a separate manual operation. Test-task execution, Claude Code verification, and a green report must never trigger it automatically.
 
 ### 4. One persistent sandbox per source repository
 
