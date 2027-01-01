@@ -1,149 +1,324 @@
-"""End-to-end platform-owned verification orchestration (P5.3.4)."""
+"""PostgreSQL application service for immutable verification tasks and outcomes."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
-import os
-from pathlib import Path
-import stat
-from threading import Event
+import json
+from uuid import uuid4
 
-from .dispatch import DispatchResult, VerificationDispatchService
-from .http_workload import HttpWorkloadPolicy
-from .junit import VerificationResultReconciliationService
-from .models import (
-    ArtifactRecord, ExecutionRecord, TestCaseResult, TestReport, VerificationRun,
+from sqlalchemy import insert, select, update, func
+from sqlalchemy.exc import IntegrityError
+
+from api_discovery.persistence.metadata import (
+    human_decisions, requirement_versions, verification_dispatch_outbox,
+    verification_evidence, verification_reports, verification_runs,
+    verification_task_events, verification_tasks,
 )
-from .repository import JsonVerificationRepository
 
 
-@dataclass(frozen=True, slots=True)
-class VerificationRunBundle:
-    """Persisted records associated with one run, including artifact metadata."""
-
-    run: VerificationRun
-    executions: tuple[ExecutionRecord, ...]
-    case_results: tuple[TestCaseResult, ...]
-    reports: tuple[TestReport, ...]
-    artifacts: tuple[ArtifactRecord, ...]
+class VerificationTaskError(ValueError):
+    pass
 
 
-class VerificationRunService:
-    """Own the complete dispatch → JUnit reconciliation → retrieval workflow.
+class VerificationTaskNotFoundError(VerificationTaskError):
+    pass
 
-    The dispatch service owns workload compilation and executor invocation.
-    The reconciliation service owns all terminal run-state decisions. This
-    facade deliberately does not infer test outcomes from a process exit code.
-    """
 
-    def __init__(
-        self,
-        *,
-        dispatch: VerificationDispatchService,
-        reconciliation: VerificationResultReconciliationService,
-        repository: JsonVerificationRepository,
-        artifact_root: Path | str,
-    ) -> None:
-        self._dispatch = dispatch
-        self._reconciliation = reconciliation
-        self._records = repository
-        self._artifact_root = Path(artifact_root).resolve(strict=True)
-        if not self._artifact_root.is_dir():
-            raise NotADirectoryError(str(self._artifact_root))
+class VerificationTaskConflictError(VerificationTaskError):
+    pass
 
-    def execute(
-        self,
-        *,
-        run_id: str,
-        project_id: str,
-        revision: str,
-        case_ids: tuple[str, ...],
-        policy: HttpWorkloadPolicy,
-        cancel_event: Event | None = None,
-        plan_id: str | None = None, diff_id: str | None = None,
-        attempt_number: int | None = None, triggered_by: str | None = None,
-        expected_case_fingerprints: dict[str, dict[str, str]] | None = None,
-    ) -> VerificationRunBundle:
-        """Create, execute, reconcile, and return a complete persisted run."""
-        dispatched: DispatchResult = self._dispatch.dispatch(
-            run_id=run_id,
-            project_id=project_id,
-            revision=revision,
-            case_ids=case_ids,
-            policy=policy,
-            cancel_event=cancel_event,
-            plan_id=plan_id, diff_id=diff_id,
-            attempt_number=attempt_number, triggered_by=triggered_by,
-            expected_case_fingerprints=expected_case_fingerprints,
-        )
-        if dispatched.run.status != "running":
-            raise RuntimeError(
-                "dispatch must leave the run running until result reconciliation"
-            )
-        junit = next(
-            (item for item in dispatched.artifacts if item.kind == "junit"),
-            None,
-        )
-        self._reconciliation.reconcile(
-            run_id=run_id,
-            execution_id=dispatched.execution.execution_id,
-            junit_artifact_id=junit.artifact_id if junit is not None else None,
-        )
-        return self.get_run(run_id)
 
-    def get_run(self, run_id: str) -> VerificationRunBundle:
-        """Retrieve all persisted structured records for a run."""
-        run = self._records.load_run(run_id)
-        return VerificationRunBundle(
-            run=run,
-            executions=self._records.list_executions(run_id),
-            case_results=self._records.list_case_results(run_id),
-            reports=self._records.list_reports(run_id),
-            artifacts=self._records.list_artifacts(run_id),
-        )
+_VERDICTS = {"PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NEEDS_HUMAN_REVIEW"}
+_TASK_STATES = {"queued", "claimed", "prepared", "running", "completed", "failed", "blocked", "cancelled"}
+_EXECUTION_STATES = {"running", "completed", "failed", "timed_out", "cancelled", "error"}
+_DECISIONS = {"accepted", "rejected", "accepted_with_follow_up"}
 
-    def read_artifact(self, artifact_id: str, *, max_bytes: int = 16 * 1024 * 1024) -> bytes:
-        """Read a persisted artifact after path, file-type, size, and hash checks."""
-        if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or max_bytes < 0:
-            raise ValueError("max_bytes must be a non-negative integer")
-        artifact = self._records.load_artifact(artifact_id)
-        if artifact.size_bytes > max_bytes:
-            raise ValueError("artifact exceeds the configured retrieval size limit")
 
-        relative = Path(artifact.relative_path)
-        if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
-            raise ValueError("artifact path is not a normalized safe relative path")
-        target = self._artifact_root / relative
-        current = self._artifact_root
-        for part in relative.parts:
-            current = current / part
-            if current.is_symlink():
-                raise ValueError("artifact path must not contain symlinks")
-        resolved = target.resolve(strict=True)
-        if self._artifact_root not in resolved.parents:
-            raise ValueError("artifact path escapes the configured artifact root")
+def _canonical(value: dict) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
-        fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+
+def _timestamp(value, name: str) -> datetime:
+    if isinstance(value, datetime):
+        result = value
+    elif isinstance(value, str):
         try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode):
-                raise ValueError("artifact must be a regular file")
-            if info.st_size != artifact.size_bytes or info.st_size > max_bytes:
-                raise ValueError("artifact size does not match its persisted record")
-            chunks = []
-            remaining = max_bytes + 1
-            while remaining:
-                chunk = os.read(fd, min(65_536, remaining))
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                remaining -= len(chunk)
-            data = b"".join(chunks)
-        finally:
-            os.close(fd)
+            result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise VerificationTaskError(f"{name} must be an ISO-8601 timestamp") from exc
+    else:
+        raise VerificationTaskError(f"{name} must be an ISO-8601 timestamp")
+    if result.tzinfo is None or result.utcoffset() is None:
+        raise VerificationTaskError(f"{name} must include a timezone")
+    return result
 
-        if len(data) != artifact.size_bytes:
-            raise ValueError("artifact size changed while being read")
-        if sha256(data).hexdigest() != artifact.sha256:
-            raise ValueError("artifact SHA-256 does not match its persisted record")
-        return data
+
+class VerificationTaskService:
+    def __init__(self, engine):
+        self.engine = engine
+
+    def create(self, task: dict) -> dict:
+        required = {"schema_version", "task_id", "project_id", "created_at", "repository_url",
+                    "base_commit_sha", "target_commit_sha", "requirement_snapshot", "code_change",
+                    "status", "task_sha256"}
+        if not isinstance(task, dict) or set(task) != required or task.get("schema_version") != 2 or task.get("status") != "queued":
+            raise VerificationTaskError("verification task does not match schema version 2")
+        unsigned = dict(task)
+        supplied_digest = unsigned.pop("task_sha256")
+        if sha256(_canonical(unsigned)).hexdigest() != supplied_digest:
+            raise VerificationTaskError("task_sha256 does not match immutable task content")
+        snapshot = task["requirement_snapshot"]
+        with self.engine.begin() as connection:
+            confirmed = connection.execute(select(requirement_versions.c.content_sha256).where(
+                requirement_versions.c.project_id == task["project_id"],
+                requirement_versions.c.requirement_id == snapshot["requirement_id"],
+                requirement_versions.c.version == int(snapshot["version"]),
+                requirement_versions.c.status == "confirmed",
+            )).scalar_one_or_none()
+            if confirmed != snapshot["content_sha256"]:
+                raise VerificationTaskError("task requirement snapshot is not a confirmed QEP requirement version")
+            try:
+                connection.execute(insert(verification_tasks).values(
+                    project_id=task["project_id"], task_id=task["task_id"],
+                    requirement_id=snapshot["requirement_id"], requirement_version=int(snapshot["version"]),
+                    repository_url=task["repository_url"], base_commit_sha=task["base_commit_sha"],
+                    target_commit_sha=task["target_commit_sha"], requirement_snapshot=snapshot,
+                    code_change=task["code_change"], task_sha256=supplied_digest,
+                    task_status="queued", created_at=_timestamp(task["created_at"], "created_at"),
+                    updated_at=datetime.now(timezone.utc),
+                ))
+                connection.execute(insert(verification_dispatch_outbox).values(
+                    project_id=task["project_id"], task_id=task["task_id"], payload=task,
+                    status="pending", attempts=0,
+                ))
+            except IntegrityError as exc:
+                raise VerificationTaskConflictError("verification task identity already exists") from exc
+        return task
+
+    def mark_dispatched(self, task_id: str) -> None:
+        now = datetime.now(timezone.utc)
+        with self.engine.begin() as connection:
+            connection.execute(update(verification_dispatch_outbox).where(
+                verification_dispatch_outbox.c.task_id == task_id,
+                verification_dispatch_outbox.c.status == "pending",
+            ).values(status="delivered", delivered_at=now, attempts=verification_dispatch_outbox.c.attempts + 1))
+            connection.execute(update(verification_tasks).where(
+                verification_tasks.c.task_id == task_id,
+            ).values(dispatched_at=now, updated_at=now))
+
+    def get(self, project_id: str, task_id: str) -> dict:
+        with self.engine.connect() as connection:
+            row = connection.execute(select(verification_tasks).where(
+                verification_tasks.c.project_id == project_id,
+                verification_tasks.c.task_id == task_id,
+            )).mappings().first()
+            if row is None:
+                raise VerificationTaskNotFoundError("verification task was not found")
+            return self._payload(connection, dict(row))
+
+    def get_by_id(self, task_id: str) -> dict:
+        with self.engine.connect() as connection:
+            row = connection.execute(select(verification_tasks).where(
+                verification_tasks.c.task_id == task_id,
+            )).mappings().first()
+            if row is None:
+                raise VerificationTaskNotFoundError("verification task was not found")
+            return self._payload(connection, dict(row))
+
+    def list_for_project(self, project_id: str, *, limit: int = 100) -> list[dict]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise VerificationTaskError("limit must be between 1 and 500")
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(verification_tasks).where(
+                verification_tasks.c.project_id == project_id,
+            ).order_by(verification_tasks.c.created_at.desc()).limit(limit)).mappings().all()
+            return [self._payload(connection, dict(row)) for row in rows]
+
+    def _payload(self, connection, row: dict) -> dict:
+        events = connection.execute(select(verification_task_events).where(
+            verification_task_events.c.project_id == row["project_id"],
+            verification_task_events.c.task_id == row["task_id"],
+        ).order_by(verification_task_events.c.occurred_at, verification_task_events.c.sequence)).mappings().all()
+        runs = connection.execute(select(verification_runs).where(
+            verification_runs.c.project_id == row["project_id"],
+            verification_runs.c.task_id == row["task_id"],
+        ).order_by(verification_runs.c.attempt_number)).mappings().all()
+        reports = connection.execute(select(verification_reports).where(
+            verification_reports.c.project_id == row["project_id"],
+            verification_reports.c.task_id == row["task_id"],
+        ).order_by(verification_reports.c.created_at)).mappings().all()
+        decisions = connection.execute(select(human_decisions).where(
+            human_decisions.c.project_id == row["project_id"],
+            human_decisions.c.task_id == row["task_id"],
+        ).order_by(human_decisions.c.occurred_at)).mappings().all()
+        latest_report = dict(reports[-1]) if reports else None
+        return {
+            "task_id": row["task_id"], "project_id": row["project_id"],
+            "repository_url": row["repository_url"], "base_commit_sha": row["base_commit_sha"],
+            "target_commit_sha": row["target_commit_sha"], "requirement_snapshot": row["requirement_snapshot"],
+            "code_change": row["code_change"], "task_sha256": row["task_sha256"],
+            "status": row["task_status"], "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+            "dispatched_at": row["dispatched_at"].isoformat() if row["dispatched_at"] else None,
+            "events": [dict(item) for item in events],
+            "runs": [dict(item) for item in runs],
+            "report": latest_report["report"] if latest_report else None,
+            "verdict": latest_report["verdict"] if latest_report else None,
+            "human_decisions": [dict(item) for item in decisions],
+            "human_decision": decisions[-1]["decision"] if decisions else "pending",
+        }
+
+    def sync_execution(self, task_id: str, events: list[dict], report: dict | None = None) -> dict:
+        with self.engine.begin() as connection:
+            task_row = connection.execute(select(verification_tasks).where(
+                verification_tasks.c.task_id == task_id,
+            ).with_for_update()).mappings().first()
+            if task_row is None:
+                raise VerificationTaskNotFoundError("verification task was not found")
+            project_id = task_row["project_id"]
+            for event in events:
+                self._ingest_event(connection, project_id, task_row, event)
+            if report is not None:
+                self._ingest_report(connection, project_id, task_row, report)
+            latest_event = events[-1] if events else None
+            if latest_event:
+                connection.execute(update(verification_tasks).where(
+                    verification_tasks.c.project_id == project_id,
+                    verification_tasks.c.task_id == task_id,
+                ).values(task_status=latest_event["status"], updated_at=datetime.now(timezone.utc)))
+            refreshed = connection.execute(select(verification_tasks).where(
+                verification_tasks.c.project_id == project_id,
+                verification_tasks.c.task_id == task_id,
+            )).mappings().one()
+            return self._payload(connection, dict(refreshed))
+
+    def _ingest_event(self, connection, project_id: str, task_row, event: dict) -> None:
+        required = {"schema_version", "event_id", "task_id", "run_id", "sequence", "status", "occurred_at", "details"}
+        if not isinstance(event, dict) or set(event) != required or event.get("schema_version") != 2:
+            raise VerificationTaskError("execution event does not match schema version 2")
+        if event["task_id"] != task_row["task_id"] or event["status"] not in _TASK_STATES - {"queued"}:
+            raise VerificationTaskError("execution event identity or status is invalid")
+        if not isinstance(event["details"], dict) or type(event["sequence"]) is not int or event["sequence"] < 1:
+            raise VerificationTaskError("execution event sequence or details are invalid")
+        run_id = event["run_id"]
+        if not isinstance(run_id, str) or len(run_id) != 32:
+            raise VerificationTaskError("execution event run_id is invalid")
+        existing = connection.execute(select(verification_task_events).where(
+            verification_task_events.c.event_id == event["event_id"],
+        )).mappings().first()
+        if existing:
+            if existing["details"] != event["details"] or existing["status"] != event["status"] or existing["run_id"] != run_id:
+                raise VerificationTaskConflictError("execution event identity was reused with different content")
+            return
+        run = connection.execute(select(verification_runs).where(verification_runs.c.run_id == run_id)).mappings().first()
+        if run is None:
+            if event["status"] != "claimed":
+                raise VerificationTaskError("the first event for a run must be claimed")
+            attempt = connection.execute(select(func.coalesce(func.max(verification_runs.c.attempt_number), 0)).where(
+                verification_runs.c.project_id == project_id,
+                verification_runs.c.task_id == task_row["task_id"],
+            )).scalar_one() + 1
+            connection.execute(insert(verification_runs).values(
+                run_id=run_id, project_id=project_id, task_id=task_row["task_id"],
+                attempt_number=attempt, execution_status="running",
+                started_at=_timestamp(event["occurred_at"], "event.occurred_at"),
+            ))
+        connection.execute(insert(verification_task_events).values(
+            event_id=event["event_id"], project_id=project_id, task_id=task_row["task_id"],
+            run_id=run_id, sequence=event["sequence"], status=event["status"],
+            occurred_at=_timestamp(event["occurred_at"], "event.occurred_at"),
+            details=event["details"],
+        ))
+        if event["status"] in {"completed", "failed", "blocked", "cancelled"}:
+            execution_status = event["details"].get("execution_status", event["status"])
+            if execution_status not in _EXECUTION_STATES:
+                execution_status = "error"
+            connection.execute(update(verification_runs).where(
+                verification_runs.c.run_id == run_id,
+            ).values(execution_status=execution_status,
+                     finished_at=_timestamp(event["occurred_at"], "event.occurred_at")))
+
+    def _ingest_report(self, connection, project_id: str, task_row, report: dict) -> None:
+        required = {"task_id", "project_id", "repository_url", "base_commit_sha", "target_commit_sha",
+                    "task_sha256", "requirement_snapshot_sha256", "diff_sha256", "run_id",
+                    "execution_status", "verdict", "summary", "findings", "evidence", "agent"}
+        if not isinstance(report, dict) or not required.issubset(report):
+            raise VerificationTaskError("verification report is missing required identity or result fields")
+        task = dict(task_row)
+        identity = {
+            "task_id": task["task_id"], "project_id": project_id,
+            "repository_url": task["repository_url"], "base_commit_sha": task["base_commit_sha"],
+            "target_commit_sha": task["target_commit_sha"], "task_sha256": task["task_sha256"],
+            "requirement_snapshot_sha256": task["requirement_snapshot"]["content_sha256"],
+            "diff_sha256": task["code_change"]["diff_sha256"],
+        }
+        if any(report.get(key) != value for key, value in identity.items()):
+            raise VerificationTaskError("verification report does not match the immutable task identity")
+        if report["execution_status"] not in _EXECUTION_STATES or report["verdict"] not in _VERDICTS:
+            raise VerificationTaskError("verification report status or verdict is invalid")
+        run = connection.execute(select(verification_runs).where(
+            verification_runs.c.run_id == report["run_id"],
+            verification_runs.c.project_id == project_id,
+            verification_runs.c.task_id == task["task_id"],
+        )).mappings().first()
+        if run is None:
+            raise VerificationTaskError("verification report references an unknown run")
+        digest = sha256(_canonical(report)).hexdigest()
+        existing = connection.execute(select(verification_reports).where(
+            verification_reports.c.run_id == report["run_id"],
+        )).mappings().first()
+        if existing:
+            if existing["content_sha256"] != digest:
+                raise VerificationTaskConflictError("a run's verification report is immutable")
+            return
+        report_id = uuid4().hex
+        connection.execute(insert(verification_reports).values(
+            report_id=report_id, project_id=project_id, task_id=task["task_id"],
+            run_id=report["run_id"], verdict=report["verdict"], content_sha256=digest, report=report,
+        ))
+        connection.execute(update(verification_runs).where(
+            verification_runs.c.run_id == report["run_id"],
+        ).values(execution_status=report["execution_status"], verdict=report["verdict"],
+                 report=report, agent_metadata=report["agent"],
+                 finished_at=datetime.now(timezone.utc)))
+        for item in report["evidence"]:
+            if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not isinstance(item.get("detail"), str):
+                continue
+            connection.execute(insert(verification_evidence).values(
+                evidence_id=uuid4().hex, project_id=project_id, task_id=task["task_id"],
+                run_id=report["run_id"], kind="agent_observation", locator=item["file"],
+                metadata={"detail": item["detail"]},
+            ))
+        connection.execute(update(verification_tasks).where(
+            verification_tasks.c.project_id == project_id,
+            verification_tasks.c.task_id == task["task_id"],
+        ).values(task_status="completed" if report["execution_status"] == "completed" else "failed",
+                 updated_at=datetime.now(timezone.utc)))
+
+    def append_decision(self, project_id: str, task_id: str, *, decision: str, actor: str, note: str) -> dict:
+        if decision not in _DECISIONS:
+            raise VerificationTaskError("unsupported human decision")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 160:
+            raise VerificationTaskError("actor must contain 1 to 160 characters")
+        if not isinstance(note, str) or len(note) > 8000:
+            raise VerificationTaskError("note must not exceed 8000 characters")
+        if decision in {"rejected", "accepted_with_follow_up"} and not note.strip():
+            raise VerificationTaskError("rejection and follow-up decisions require a note")
+        with self.engine.begin() as connection:
+            task = connection.execute(select(verification_tasks).where(
+                verification_tasks.c.project_id == project_id,
+                verification_tasks.c.task_id == task_id,
+            ).with_for_update()).mappings().first()
+            if task is None:
+                raise VerificationTaskNotFoundError("verification task was not found")
+            report = connection.execute(select(verification_reports).where(
+                verification_reports.c.project_id == project_id,
+                verification_reports.c.task_id == task_id,
+            ).order_by(verification_reports.c.created_at.desc())).mappings().first()
+            if report is None or task["task_status"] not in {"completed", "failed", "blocked", "cancelled"}:
+                raise VerificationTaskError("human acceptance requires a terminal task with a published report")
+            connection.execute(insert(human_decisions).values(
+                decision_id=uuid4().hex, project_id=project_id, task_id=task_id,
+                report_id=report["report_id"], decision=decision, actor=actor.strip(), note=note,
+            ))
+        return self.get(project_id, task_id)
