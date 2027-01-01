@@ -7,7 +7,7 @@ QEP is a software quality verification platform. It binds confirmed business req
 1. **Confirmed requirement and acceptance criteria** — a versioned, immutable requirement snapshot.
 2. **Code change Diff** — generated from a repository and a full base/target Commit SHA pair.
 
-Users do not write per-task test prompts, test plans, test scopes, or test cases. The external Claude Code executor derives verification scope from the requirement snapshot and Diff, runs suitable checks, collects evidence, and returns a structured report.
+Users confirm the requirement and acceptance criteria, then select the code change to verify. QEP creates the immutable task, and the external Claude Code executor derives verification scope from the requirement snapshot and Diff, runs suitable checks, collects evidence, and returns a structured report.
 
 ## Product flow
 

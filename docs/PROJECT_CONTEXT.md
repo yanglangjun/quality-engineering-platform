@@ -10,7 +10,7 @@ A verification task is created from two business inputs:
 - a confirmed requirement version containing acceptance criteria;
 - a code change Diff bound to a repository, base Commit SHA, and target Commit SHA.
 
-The platform generates and freezes the task context. The user does not write a test prompt or predefine the test scope.
+The platform generates and freezes the task context from the confirmed requirement snapshot and selected code change. The executor derives the verification scope from those inputs.
 
 ## Domain entities
 
