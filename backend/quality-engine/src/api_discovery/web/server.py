@@ -42,7 +42,7 @@ ID_PATTERN = re.compile(r"^[0-9a-f-]{36}$")
 _TASK_ID = re.compile(r"^[a-f0-9]{32}$")
 _TASK_EVENT_STATUSES = {"claimed", "prepared", "running", "completed", "failed", "blocked", "cancelled"}
 _TASK_STATUS_DIRS = ("", "processing", "ready", "running", "completed", "failed", "blocked", "cancelled")
-_TASK_VERDICTS = {"PASS", "PASS_WITH_WARNINGS", "FAIL", "BLOCKED", "INCONCLUSIVE", "INSUFFICIENT_EVIDENCE"}
+_TASK_VERDICTS = {"PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NEEDS_HUMAN_REVIEW"}
 
 
 class TaskInboxConfigurationError(ValueError):
@@ -610,6 +610,17 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
         def do_GET(self):
             parsed_path = urlparse(self.path)
             path = parsed_path.path
+            requirement_match = re.fullmatch(r"/api/projects/([^/]+)/requirements", path)
+            if requirement_match:
+                project_id = requirement_match.group(1)
+                try:
+                    registry.get(project_id)
+                    self.send_json(200, {"requirements": requirements.list_for_project(project_id)})
+                except ProjectNotFoundError:
+                    self.error(404, "project_not_found", "Project was not found")
+                except Exception:
+                    self.error(500, "internal_error", "Requirements could not be loaded")
+                return
             run_match = re.fullmatch(r"/api/projects/([^/]+)/verification-runs(?:/([a-f0-9]{32}))?(?:/artifacts/([a-f0-9]{32}))?", path)
             if run_match:
                 project_id, run_id, artifact_id = run_match.groups()
@@ -688,7 +699,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                         if record.project_id != project_id:
                             self.error(404, "independent_verification_not_found", "Independent verification was not found")
                             return
-                        self.send_json(200, {"verification": independent_verification_payload(record)})
+                        self.send_json(200, {"task": independent_verification_payload(record)})
                     else:
                         project = registry.get(project_id)
                         sync_warnings = sync_project_task_records(registry, project_id, project.get("repository_url"), independent_verifications)
@@ -701,7 +712,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                                    if (not commit_filter or item.target_commit_sha.startswith(commit_filter))
                                    and (not verdict_filter or item.verdict == verdict_filter)
                                    and (not decision_filter or item.human_decision == decision_filter)]
-                        self.send_json(200, {"verifications": [independent_verification_payload(item) for item in records],
+                        self.send_json(200, {"tasks": [independent_verification_payload(item) for item in records],
                                              "sync_warnings": sync_warnings})
                 except ProjectNotFoundError:
                     self.error(404, "project_not_found", "Project was not found")
@@ -849,7 +860,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     updated = independent_verifications.append_decision(
                         verification_id, decision=decision, actor="local-user", note=note
                     )
-                    self.send_json(201, {"verification": independent_verification_payload(updated)})
+                    self.send_json(201, {"task": independent_verification_payload(updated)})
                 except ProjectNotFoundError:
                     self.error(404, "project_not_found", "Project was not found")
                 except VerificationRecordNotFoundError:
