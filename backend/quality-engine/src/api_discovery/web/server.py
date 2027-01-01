@@ -859,37 +859,66 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 except (ProjectError, ValueError) as exc:
                     self.error(400, "invalid_independent_verification_decision", str(exc))
                 return
-            if path == "/api/claude-test-tasks":
-                record_created = False
-                task_target = None
-                task_inbox = None
+            requirement_create_match = re.fullmatch(r"/api/projects/([^/]+)/requirements", path)
+            if requirement_create_match:
+                project_id = requirement_create_match.group(1)
                 try:
                     self.require_same_origin_json()
-                    data = self.read_body(max_bytes=350000)
-                    repository_url = str(data.get("repository_url", "")).strip()
-                    branch = str(data.get("branch", "")).strip()
-                    target_sha = str(data.get("target_commit_sha", "")).strip().lower()
-                    prompt = data.get("acceptance_prompt")
-                    validate_task_repository_url(repository_url)
-                    validate_task_branch(branch)
-                    if not re.fullmatch(r"[0-9a-f]{40}", target_sha):
-                        raise ProjectError("target_commit_sha must be a full 40-character hexadecimal SHA")
-                    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 50000:
-                        raise ProjectError("acceptance_prompt must contain 1 to 50000 characters")
+                    data = self.read_body()
+                    registry.get(project_id)
+                    item = requirements.create(project_id, title=data.get("title"),
+                        description=data.get("description", ""), acceptance_criteria=data.get("acceptance_criteria"))
+                    self.send_json(201, {"requirement": item})
+                except ProjectNotFoundError:
+                    self.error(404, "project_not_found", "Project was not found")
+                except (RequirementError, TypeError) as exc:
+                    self.error(400, "invalid_requirement", str(exc))
+                return
+            requirement_confirm_match = re.fullmatch(r"/api/projects/([^/]+)/requirements/([a-f0-9-]{36})/versions/([0-9]+)/confirm", path)
+            if requirement_confirm_match:
+                project_id, requirement_id, version = requirement_confirm_match.groups()
+                try:
+                    self.require_same_origin_json()
+                    registry.get(project_id)
+                    item = requirements.confirm(project_id, requirement_id, int(version))
+                    self.send_json(200, {"requirement": item})
+                except ProjectNotFoundError:
+                    self.error(404, "project_not_found", "Project was not found")
+                except RequirementNotFoundError as exc:
+                    self.error(404, "requirement_not_found", str(exc))
+                except RequirementError as exc:
+                    self.error(400, "invalid_requirement", str(exc))
+                return
+            task_create_match = re.fullmatch(r"/api/projects/([^/]+)/verification-tasks", path)
+            if task_create_match:
+                project_id = task_create_match.group(1)
+                record_created = False
+                task_target = None
+                try:
+                    self.require_same_origin_json()
+                    data = self.read_body(max_bytes=10000)
+                    project = registry.get(project_id)
+                    requirement_id = str(data.get("requirement_id", "")).strip()
+                    version = data.get("requirement_version")
+                    if type(version) is not int or version < 1:
+                        raise ProjectError("requirement_version must be a positive integer")
+                    snapshot = requirements.load_confirmed_snapshot(project_id, requirement_id, version)
+                    change = build_code_change(project, str(data.get("base_commit_sha", "")).strip().lower(),
+                                               str(data.get("target_commit_sha", "")).strip().lower())
                     task_id = uuid4().hex
                     created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-                    prompt_digest = sha256(prompt.encode("utf-8")).hexdigest()
-                    task = {"schema_version": 1, "task_id": task_id, "created_at": created_at,
-                            "repository_url": repository_url, "branch": branch,
-                            "target_commit_sha": target_sha, "acceptance_prompt": prompt,
-                            "prompt_sha256": prompt_digest, "status": "queued"}
+                    task = {"schema_version": 2, "task_id": task_id, "project_id": project_id,
+                            "created_at": created_at, "repository_url": change["repository_url"],
+                            "base_commit_sha": change["base_commit_sha"],
+                            "target_commit_sha": change["target_commit_sha"],
+                            "requirement_snapshot": snapshot, "code_change": change["code_change"],
+                            "status": "queued"}
+                    task["task_sha256"] = sha256(json.dumps(task, ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
                     inbox = collaboration_inbox_path(registry)
                     inbox.mkdir(parents=True, exist_ok=True)
                     inbox = inbox.resolve(strict=True)
-                    target = inbox / (task_id + ".json")
-                    task_inbox = inbox
-                    task_target = target
-                    project_id = resolve_project_for_repository(registry, repository_url)
+                    task_target = inbox / (task_id + ".json")
                     independent_verifications.sync_task(task, [], None, project_id=project_id)
                     record_created = True
                     temporary = inbox / (task_id + ".json.tmp")
@@ -899,7 +928,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                             stream.write(chr(10))
                             stream.flush()
                             os.fsync(stream.fileno())
-                        os.replace(temporary, target)
+                        os.replace(temporary, task_target)
                         directory_fd = os.open(inbox, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
                         try:
                             os.fsync(directory_fd)
@@ -910,19 +939,16 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                             temporary.unlink()
                         except FileNotFoundError:
                             pass
-                    self.send_json(201, {"task": {"task_id": task_id, "created_at": created_at,
-                        "status": "queued", "repository_url": repository_url, "branch": branch,
-                        "target_commit_sha": target_sha, "prompt_sha256": prompt_digest}})
+                    self.send_json(201, {"task": {key: task[key] for key in ("task_id", "project_id",
+                        "created_at", "repository_url", "base_commit_sha", "target_commit_sha", "task_sha256")}})
                 except RequestTooLargeError as exc:
-                    if record_created:
-                        independent_verifications.delete(task_id)
                     self.error(413, "request_too_large", str(exc))
                 except TaskInboxConfigurationError as exc:
                     self.error(503, "task_inbox_misconfigured", str(exc))
-                except ProjectError as exc:
-                    if record_created:
-                        independent_verifications.delete(task_id)
-                    self.error(400, "invalid_claude_test_task", str(exc))
+                except RequirementNotFoundError as exc:
+                    self.error(409, "requirement_not_confirmed", str(exc))
+                except (ProjectError, RequirementError, CodeChangeError) as exc:
+                    self.error(400, "invalid_verification_task", str(exc))
                 except FileExistsError:
                     if record_created:
                         independent_verifications.delete(task_id)
@@ -935,7 +961,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                             task_target.unlink()
                         except FileNotFoundError:
                             pass
-                    self.error(503, "task_inbox_unavailable", "The shared collaboration task inbox is unavailable")
+                    self.error(503, "task_inbox_unavailable", "The shared execution inbox is unavailable")
                 except Exception:
                     if record_created:
                         independent_verifications.delete(task_id)
@@ -944,9 +970,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                             task_target.unlink()
                         except FileNotFoundError:
                             pass
-                    self.error(500, "internal_error", "The Claude test task could not be created")
-                return
-            if path not in {"/api/projects", "/api/projects/clone"}:
+                    self.error(500, "internal_error", "The verification task could not be created")
+                return            if path not in {"/api/projects", "/api/projects/clone"}:
                 self.error(404, "not_found", "Resource was not found")
                 return
             try:
