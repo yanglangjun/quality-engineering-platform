@@ -72,9 +72,17 @@ def _task_path(inbox: Path, task_id: str) -> Path | None:
         candidate = inbox / folder / (task_id + ".json") if folder else inbox / (task_id + ".json")
         if candidate.is_file() and not candidate.is_symlink():
             matches.append(candidate)
+    if not matches:
+        return None
     if len(matches) > 1:
-        raise TaskRecordCorruptError("task snapshot exists in multiple lifecycle locations")
-    return matches[0] if matches else None
+        try:
+            snapshots = [candidate.read_bytes() for candidate in matches]
+        except OSError as exc:
+            raise TaskRecordCorruptError("task snapshots could not be compared") from exc
+        if any(value != snapshots[0] for value in snapshots[1:]):
+            raise TaskRecordCorruptError("duplicate lifecycle snapshots contain different immutable task content")
+        matches.sort(key=lambda candidate: candidate.stat().st_mtime_ns, reverse=True)
+    return matches[0]
 
 
 def read_task_snapshot(inbox: Path, task_id: str) -> dict | None:

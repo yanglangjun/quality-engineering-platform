@@ -96,6 +96,11 @@ def test_confirmed_requirement_and_exact_diff_create_and_complete_task(app, tmp_
     task_id = created["task_id"]
     stored = json.loads((inbox / (task_id + ".json")).read_text(encoding="utf-8"))
     assert stored["schema_version"] == 2
+    completed_snapshot_dir = inbox / "completed"
+    completed_snapshot_dir.mkdir(exist_ok=True)
+    (completed_snapshot_dir / (task_id + ".json")).write_text(
+        (inbox / (task_id + ".json")).read_text(encoding="utf-8"), encoding="utf-8")
+    assert read_task_snapshot(inbox, task_id) == stored
     assert stored["base_commit_sha"] == base_sha
     assert stored["target_commit_sha"] == target_sha
     assert stored["requirement_snapshot"]["content_sha256"] == confirmed["content_sha256"]
