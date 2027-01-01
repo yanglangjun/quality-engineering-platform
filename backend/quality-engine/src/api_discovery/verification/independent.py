@@ -1,13 +1,8 @@
-"""Durable records for external independent verification tasks.
-
-These records are deliberately separate from P5 VerificationRun/TestReport data:
-an agent review is not a platform-executed test case result.
-"""
+"""Immutable verification-task records and human acceptance decisions."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -19,9 +14,9 @@ from .repository import JsonVerificationRepository, VerificationRecordConflictEr
 
 _ID = re.compile(r"^[a-f0-9]{32}$")
 _SHA = re.compile(r"^[a-f0-9]{40}$")
-_PROMPT_SHA = re.compile(r"^[a-f0-9]{64}$")
+_DIGEST = re.compile(r"^[a-f0-9]{64}$")
 _TASK_STATUSES = {"queued", "claimed", "prepared", "running", "completed", "failed", "blocked", "cancelled"}
-_VERDICTS = {"PASS", "PASS_WITH_WARNINGS", "FAIL", "BLOCKED", "INCONCLUSIVE", "INSUFFICIENT_EVIDENCE"}
+_VERDICTS = {"PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NEEDS_HUMAN_REVIEW"}
 _DECISIONS = {"accepted", "rejected", "accepted_with_follow_up"}
 
 
@@ -39,16 +34,15 @@ def _parse_time(value: str, name: str) -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class IndependentVerificationRecord:
-    """One external agent verification linked to an immutable project revision."""
-
     verification_id: str
     task_id: str
-    project_id: str | None
+    project_id: str
     repository_url: str
-    branch: str
+    base_commit_sha: str
     target_commit_sha: str
-    acceptance_prompt: str
-    prompt_sha256: str
+    requirement_snapshot: dict[str, Any]
+    code_change: dict[str, Any]
+    task_sha256: str
     created_at: datetime
     updated_at: datetime
     task_status: str = "queued"
@@ -66,25 +60,27 @@ class IndependentVerificationRecord:
             if not isinstance(value, str) or not _ID.fullmatch(value):
                 raise ValueError(f"{name} must be a 32-character lowercase hexadecimal ID")
         if self.verification_id != self.task_id:
-            raise ValueError("verification_id must be the immutable external task_id")
-        if self.project_id is not None and (not isinstance(self.project_id, str) or not self.project_id.strip()):
-            raise ValueError("project_id must be a non-empty string or None")
-        for name in ("repository_url", "branch", "acceptance_prompt", "provider_id"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{name} must not be empty")
-        if not isinstance(self.target_commit_sha, str) or not _SHA.fullmatch(self.target_commit_sha):
-            raise ValueError("target_commit_sha must be a full lowercase 40-character SHA")
-        if not isinstance(self.prompt_sha256, str) or not _PROMPT_SHA.fullmatch(self.prompt_sha256):
-            raise ValueError("prompt_sha256 must be a lowercase 64-character SHA-256")
-        if sha256(self.acceptance_prompt.encode("utf-8")).hexdigest() != self.prompt_sha256:
-            raise ValueError("prompt_sha256 does not match the immutable prompt snapshot")
+            raise ValueError("verification_id must equal task_id")
+        if not isinstance(self.project_id, str) or not self.project_id.strip():
+            raise ValueError("project_id must not be empty")
+        if not isinstance(self.repository_url, str) or not self.repository_url.strip():
+            raise ValueError("repository_url must not be empty")
+        for name in ("base_commit_sha", "target_commit_sha"):
+            if not isinstance(getattr(self, name), str) or not _SHA.fullmatch(getattr(self, name)):
+                raise ValueError(f"{name} must be a full lowercase 40-character SHA")
+        if self.base_commit_sha == self.target_commit_sha:
+            raise ValueError("base and target commits must differ")
+        if not isinstance(self.requirement_snapshot, dict) or not isinstance(self.code_change, dict):
+            raise ValueError("requirement_snapshot and code_change must be objects")
+        for name in ("task_sha256",):
+            if not isinstance(getattr(self, name), str) or not _DIGEST.fullmatch(getattr(self, name)):
+                raise ValueError(f"{name} must be a lowercase SHA-256 digest")
         if self.task_status not in _TASK_STATUSES:
-            raise ValueError("unsupported external task status")
+            raise ValueError("unsupported verification task status")
         if self.execution_status is not None and self.execution_status not in {"completed", "failed", "running", "timed_out", "cancelled", "error"}:
-            raise ValueError("unsupported external execution status")
+            raise ValueError("unsupported execution status")
         if self.verdict is not None and self.verdict not in _VERDICTS:
-            raise ValueError("unsupported independent verification verdict")
+            raise ValueError("unsupported verification verdict")
         if self.model_id is not None and (not isinstance(self.model_id, str) or not self.model_id.strip()):
             raise ValueError("model_id must be a non-empty string or None")
         if self.report is not None and not isinstance(self.report, dict):
@@ -94,10 +90,10 @@ class IndependentVerificationRecord:
         seen = set()
         for event in self.task_events:
             if not isinstance(event, dict) or event.get("task_id") != self.task_id:
-                raise ValueError("task event must belong to this external task")
+                raise ValueError("task event must belong to this task")
             event_id = event.get("event_id")
             if not isinstance(event_id, str) or not _ID.fullmatch(event_id) or event_id in seen:
-                raise ValueError("task event IDs must be unique 32-character hexadecimal IDs")
+                raise ValueError("task event IDs must be unique")
             if event.get("status") not in _TASK_STATUSES - {"queued"}:
                 raise ValueError("task event has an unsupported status")
             if not isinstance(event.get("details"), dict):
@@ -110,7 +106,7 @@ class IndependentVerificationRecord:
                 raise ValueError("human decision has an unsupported decision value")
             decision_id = decision.get("decision_id")
             if not isinstance(decision_id, str) or not _ID.fullmatch(decision_id) or decision_id in decision_ids:
-                raise ValueError("human decision IDs must be unique 32-character hexadecimal IDs")
+                raise ValueError("human decision IDs must be unique")
             if not isinstance(decision.get("actor"), str) or not decision["actor"].strip():
                 raise ValueError("human decision actor must not be empty")
             if not isinstance(decision.get("note"), str):
@@ -130,21 +126,21 @@ class IndependentVerificationRecord:
 
 
 class JsonIndependentVerificationRepository:
-    """Atomic single-host JSON persistence with append-only task/decision histories."""
+    """Atomic local persistence for verification records and append-only histories."""
 
-    FORMAT_VERSION = 1
+    FORMAT_VERSION = 2
 
     def __init__(self, root: Path | str):
         self.root = Path(root)
-        self.records = self.root / "independent-verifications"
+        self.records = self.root / "verification-tasks"
         self._lock_repository = JsonVerificationRepository(self.root)
 
     def _path(self, verification_id: str) -> Path:
         if not isinstance(verification_id, str) or not _ID.fullmatch(verification_id):
-            raise ValueError("invalid independent verification ID")
+            raise ValueError("invalid verification task ID")
         self.records.mkdir(parents=True, exist_ok=True)
         if self.records.is_symlink():
-            raise ValueError("independent verification directory must not be a symlink")
+            raise ValueError("verification task directory must not be a symlink")
         return self.records / (verification_id + ".json")
 
     def _write(self, path: Path, record: IndependentVerificationRecord) -> None:
@@ -177,12 +173,12 @@ class JsonIndependentVerificationRepository:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise ValueError("corrupt independent verification record") from exc
+            raise ValueError("corrupt verification task record") from exc
         if not isinstance(payload, dict) or payload.get("format_version") != self.FORMAT_VERSION:
-            raise ValueError("unsupported independent verification format version")
+            raise ValueError("unsupported verification task record format")
         value = payload.get("record")
         if not isinstance(value, dict):
-            raise ValueError("independent verification record payload must be an object")
+            raise ValueError("verification task record payload must be an object")
         value = dict(value)
         value["created_at"] = _parse_time(value["created_at"], "created_at")
         value["updated_at"] = _parse_time(value["updated_at"], "updated_at")
@@ -190,21 +186,21 @@ class JsonIndependentVerificationRepository:
         value["human_decisions"] = tuple(value.get("human_decisions", ()))
         record = IndependentVerificationRecord(**value)
         if record.verification_id != path.stem:
-            raise ValueError("independent verification record identity mismatch")
+            raise ValueError("verification task record identity mismatch")
         return record
 
     def create(self, record: IndependentVerificationRecord) -> IndependentVerificationRecord:
         path = self._path(record.verification_id)
         with self._lock_repository._lock(path):
             if path.exists():
-                raise VerificationRecordConflictError("independent verification already exists")
+                raise VerificationRecordConflictError("verification task already exists")
             self._write(path, record)
         return record
 
     def load(self, verification_id: str) -> IndependentVerificationRecord:
         path = self._path(verification_id)
         if not path.is_file():
-            raise VerificationRecordNotFoundError("independent verification was not found")
+            raise VerificationRecordNotFoundError("verification task was not found")
         return self._decode(path)
 
     def list_for_project(self, project_id: str, *, limit: int = 100) -> tuple[IndependentVerificationRecord, ...]:
@@ -219,62 +215,51 @@ class JsonIndependentVerificationRepository:
         return tuple(sorted(values, key=lambda item: (item.created_at, item.verification_id), reverse=True)[:limit])
 
     def sync_task(self, task: dict[str, Any], events: list[dict[str, Any]], report: dict[str, Any] | None,
-                  *, project_id: str | None) -> IndependentVerificationRecord:
+                  *, project_id: str | None = None) -> IndependentVerificationRecord:
         task_id = task.get("task_id")
         path = self._path(task_id)
         with self._lock_repository._lock(path):
+            immutable_fields = ("project_id", "repository_url", "base_commit_sha", "target_commit_sha",
+                                "requirement_snapshot", "code_change", "task_sha256", "created_at")
             if path.exists():
                 current = self._decode(path)
-                immutable = (current.repository_url, current.branch, current.target_commit_sha,
-                             current.acceptance_prompt, current.prompt_sha256, current.created_at)
-                incoming = (task.get("repository_url"), task.get("branch"), task.get("target_commit_sha"),
-                            task.get("acceptance_prompt"), task.get("prompt_sha256"),
-                            _parse_time(task.get("created_at"), "created_at"))
+                immutable = tuple(getattr(current, name) for name in immutable_fields)
+                incoming = tuple(_parse_time(task[name], "created_at") if name == "created_at" else task[name]
+                                 for name in immutable_fields)
                 if immutable != incoming:
-                    raise VerificationRecordConflictError("external task snapshot changed after registration")
-                old_ids = [item["event_id"] for item in current.task_events]
-                new_ids = [item.get("event_id") for item in events]
-                if list(events[:len(old_ids)]) != list(current.task_events):
-                    raise VerificationRecordConflictError("external task event history is not append-only")
+                    raise VerificationRecordConflictError("verification task snapshot changed after registration")
+                if list(events[:len(current.task_events)]) != list(current.task_events):
+                    raise VerificationRecordConflictError("task event history is not append-only")
                 if current.report is not None and report is not None and current.report != report:
-                    raise VerificationRecordConflictError("published external report is immutable")
-                decisions = current.human_decisions
-                resolved_project = current.project_id or project_id
+                    raise VerificationRecordConflictError("published verification report is immutable")
                 latest = events[-1] if events else None
-                task_status = latest["status"] if latest else "queued"
                 details = latest.get("details", {}) if latest else {}
                 verdict = report.get("test_verdict", report.get("verdict")) if report else details.get("test_verdict")
                 execution_status = report.get("execution_status") if report else details.get("execution_status")
                 agent = report.get("agent", {}) if report else {}
-                model_id = agent.get("model") or current.model_id
-                report_snapshot = report or current.report
-                event_snapshot = tuple(events)
-                if (resolved_project, task_status, execution_status, verdict, model_id,
-                        report_snapshot, event_snapshot) == (
-                        current.project_id, current.task_status, current.execution_status, current.verdict,
-                        current.model_id, current.report, current.task_events):
+                updated = replace(current, updated_at=datetime.now(timezone.utc),
+                    task_status=latest["status"] if latest else "queued",
+                    execution_status=execution_status, verdict=verdict,
+                    model_id=agent.get("model") or current.model_id, report=report or current.report,
+                    task_events=tuple(events))
+                if updated == current:
                     return current
-                updated = replace(current, project_id=resolved_project, updated_at=datetime.now(timezone.utc),
-                                  task_status=task_status, execution_status=execution_status,
-                                  verdict=verdict, model_id=model_id, report=report_snapshot,
-                                  task_events=event_snapshot, human_decisions=decisions)
                 self._write(path, updated)
                 return updated
-            created_at = _parse_time(task.get("created_at"), "created_at")
+            created_at = _parse_time(task["created_at"], "created_at")
             latest = events[-1] if events else None
             details = latest.get("details", {}) if latest else {}
             verdict = report.get("test_verdict", report.get("verdict")) if report else details.get("test_verdict")
             execution_status = report.get("execution_status") if report else details.get("execution_status")
             agent = report.get("agent", {}) if report else {}
             record = IndependentVerificationRecord(
-                verification_id=task_id, task_id=task_id, project_id=project_id,
-                repository_url=task["repository_url"], branch=task["branch"],
-                target_commit_sha=task["target_commit_sha"].lower(),
-                acceptance_prompt=task["acceptance_prompt"], prompt_sha256=task["prompt_sha256"],
+                verification_id=task_id, task_id=task_id, project_id=task["project_id"],
+                repository_url=task["repository_url"], base_commit_sha=task["base_commit_sha"],
+                target_commit_sha=task["target_commit_sha"], requirement_snapshot=task["requirement_snapshot"],
+                code_change=task["code_change"], task_sha256=task["task_sha256"],
                 created_at=created_at, updated_at=datetime.now(timezone.utc),
-                task_status=latest["status"] if latest else "queued",
-                execution_status=execution_status, verdict=verdict,
-                model_id=agent.get("model"), report=report, task_events=tuple(events),
+                task_status=latest["status"] if latest else "queued", execution_status=execution_status,
+                verdict=verdict, model_id=agent.get("model"), report=report, task_events=tuple(events),
             )
             self._write(path, record)
             return record
@@ -283,16 +268,13 @@ class JsonIndependentVerificationRepository:
         path = self._path(verification_id)
         with self._lock_repository._lock(path):
             if not path.is_file():
-                raise VerificationRecordNotFoundError("independent verification was not found")
+                raise VerificationRecordNotFoundError("verification task was not found")
             current = self._decode(path)
             if current.task_status not in {"completed", "failed", "blocked", "cancelled"} or current.report is None:
                 raise ValueError("human acceptance requires a terminal task with a published report")
             entry = {
-                "decision_id": __import__("uuid").uuid4().hex,
-                "decision": decision,
-                "actor": actor,
-                "note": note,
-                "occurred_at": datetime.now(timezone.utc).isoformat(),
+                "decision_id": __import__("uuid").uuid4().hex, "decision": decision,
+                "actor": actor, "note": note, "occurred_at": datetime.now(timezone.utc).isoformat(),
             }
             updated = replace(current, updated_at=datetime.now(timezone.utc),
                               human_decisions=current.human_decisions + (entry,))
