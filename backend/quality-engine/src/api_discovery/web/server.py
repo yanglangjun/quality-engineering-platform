@@ -982,7 +982,8 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                         except FileNotFoundError:
                             pass
                     self.error(500, "internal_error", "The verification task could not be created")
-                return            if path not in {"/api/projects", "/api/projects/clone"}:
+                return
+            if path not in {"/api/projects", "/api/projects/clone"}:
                 self.error(404, "not_found", "Resource was not found")
                 return
             try:
