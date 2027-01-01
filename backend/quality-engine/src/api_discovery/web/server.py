@@ -103,9 +103,13 @@ def read_task_events(inbox, task_id):
 def validate_task_report_matches_snapshot(report, task):
     if report is None or task is None:
         return
-    for field in ("repository_url", "branch", "target_commit_sha", "prompt_sha256"):
+    for field in ("project_id", "repository_url", "base_commit_sha", "target_commit_sha", "task_sha256"):
         if report.get(field) != task.get(field):
             raise TaskRecordCorruptError("The published report does not match the immutable task " + field)
+    if report.get("requirement_snapshot_sha256") != task["requirement_snapshot"].get("content_sha256"):
+        raise TaskRecordCorruptError("The report requirement snapshot digest does not match the task")
+    if report.get("diff_sha256") != task["code_change"].get("diff_sha256"):
+        raise TaskRecordCorruptError("The report Diff digest does not match the task")
 
 
 def read_task_report(inbox, task_id):
@@ -674,7 +678,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 except OSError:
                     self.error(503, "verification_artifact_unavailable", "Verification artifact storage is unavailable")
                 return
-            verification_match = re.fullmatch(r"/api/projects/([^/]+)/independent-verifications(?:/([a-f0-9]{32}))?", path)
+            verification_match = re.fullmatch(r"/api/projects/([^/]+)/verification-tasks(?:/([a-f0-9]{32}))?", path)
             if verification_match:
                 project_id, verification_id = verification_match.groups()
                 try:
@@ -708,7 +712,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 except ValueError as exc:
                     self.error(500, "independent_verification_corrupt", str(exc))
                 return
-            task_match = re.fullmatch(r"/api/claude-test-tasks/([a-f0-9]{32})", path)
+            task_match = re.fullmatch(r"/api/verification-tasks/([a-f0-9]{32})", path)
             if task_match:
                 task_id = task_match.group(1)
                 try:
@@ -732,13 +736,9 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     latest = events[-1] if events else None
                     self.send_json(200, {"task_id": task_id, "status": latest.get("status") if latest else "queued",
                                          "latest_event": latest, "report": report,
-                                         "task": ({"repository_url": task["repository_url"], "branch": task["branch"],
-                                                   "target_commit_sha": task["target_commit_sha"],
-                                                   "prompt_sha256": task["prompt_sha256"], "created_at": task["created_at"]}
-                                                  if task else ({"repository_url": record.repository_url, "branch": record.branch,
-                                                                 "target_commit_sha": record.target_commit_sha,
-                                                                 "prompt_sha256": record.prompt_sha256,
-                                                                 "created_at": record.created_at.isoformat()} if record else None)),
+                                         "task": ({key: task[key] for key in ("project_id", "repository_url",
+                                                   "base_commit_sha", "target_commit_sha", "requirement_snapshot",
+                                                   "code_change", "task_sha256", "created_at")} if task else None),
                                          "verification_id": record.verification_id if record else None,
                                          "project_id": record.project_id if record else None})
                 except TaskInboxConfigurationError as exc:
@@ -831,7 +831,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
             if self.handle_quality_assets("POST"):
                 return
             path = urlparse(self.path).path
-            decision_match = re.fullmatch(r"/api/projects/([^/]+)/independent-verifications/([a-f0-9]{32})/decisions", path)
+            decision_match = re.fullmatch(r"/api/projects/([^/]+)/verification-tasks/([a-f0-9]{32})/decisions", path)
             if decision_match:
                 project_id, verification_id = decision_match.groups()
                 try:
