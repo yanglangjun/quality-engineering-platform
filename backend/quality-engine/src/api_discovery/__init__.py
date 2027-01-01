@@ -1,3 +1,3 @@
-"""Language-agnostic API discovery package."""
+"""QEP backend application package."""
 
 __version__ = "0.1.0"

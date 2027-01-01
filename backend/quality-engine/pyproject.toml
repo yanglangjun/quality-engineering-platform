@@ -3,19 +3,22 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "qe-api-discovery"
+name = "qep-platform"
 version = "0.1.0"
-description = "Language-agnostic API discovery core"
+description = "Requirement-to-verification platform"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["tree-sitter>=0.23,<0.26", "tree-sitter-language-pack>=0.9,<1.0", "SQLAlchemy>=2.0,<3", "alembic>=1.13,<2", "psycopg[binary]>=3.2,<4"]
+dependencies = [
+  "SQLAlchemy>=2.0,<3",
+  "alembic>=1.13,<2",
+  "psycopg[binary]>=3.2,<4",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
 [project.scripts]
-qe-quality-gate-status = "api_discovery.cli.quality_gate:main"
-qe-platform-web = "api_discovery.web.server:main"
+qep-web = "api_discovery.web.server:main"
 
 [tool.setuptools.package-data]
 "api_discovery.web" = ["static/*.html"]

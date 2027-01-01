@@ -1,11 +1,15 @@
-# Quality Engine 后端
+# QEP Backend
 
-本目录包含 QEP 后端服务与领域实现。当前产品目标和范围以仓库根目录 [PRD.md](../../PRD.md) 为准，系统边界见 [ARCHITECTURE.md](../../ARCHITECTURE.md)。
+The backend owns project registration, confirmed requirement versions, immutable verification tasks, PostgreSQL persistence, task dispatch, execution result ingestion, and human acceptance decisions.
 
-## 开发原则
+## Runtime
 
-- 后端负责业务规则、任务状态、权限校验和正式业务数据。
-- PostgreSQL 保存正式业务记录；大型测试产物和报告字节由文件/对象存储承载，数据库保存元数据与引用。
-- API 层负责输入校验和协议转换，不绕过应用服务直接修改领域状态。
-- 对外接口和持久化结构变化时同步更新测试与必要文档。
-- 不在后端实现中引入超出当前 PRD 闭环范围的产品能力。
+- Python 3.11+
+- PostgreSQL
+- Alembic migrations
+
+Configure `QE_DATABASE_URL`, `QE_ALLOWED_PROJECT_ROOTS`, `QE_PLATFORM_DATA_ROOT`, `QE_COLLABORATION_TASK_INBOX`, `QE_HOST`, and `QE_PORT`.
+
+Install the package and dependencies, apply Alembic migrations, then run `qep-web`.
+
+All business records are stored in PostgreSQL. The shared task Inbox is a transport boundary for qe-monitor; it is not a second database.
