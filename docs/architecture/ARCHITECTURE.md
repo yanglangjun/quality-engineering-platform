@@ -1,105 +1,44 @@
 # QEP 系统架构
 
-- 状态：当前架构边界与目标流程
-- 本文区分 QEP 平台、外部任务执行组件和目标能力；未实现能力不视为当前系统承诺。
+架构权威定义见 [产品与领域规范](../PRODUCT_SPECIFICATION.md)。本文定义系统分层和运行边界。
 
-## 1. 系统边界
+## 1. 系统组成
 
-QEP 是负责研发质量验证任务与结果管理的平台。当前独立测试由外部 qe-monitor 集成 Claude Code 执行。
+`QEP Web/API → PostgreSQL + Artifact Store → QEP Task Dispatcher → qe-monitor → Claude Code`
 
-**QEP 不内置大模型客户端、模型推理服务或通用 Agent 运行时。** Claude Code 不运行在 QEP 进程内；平台通过任务交接协议与 qe-monitor/Claude Code 协作。
+GitHub 提供仓库、Commit 和 Diff 来源；GitHub Actions 提供确定性自动化结果。QEP 接收执行引擎返回的事件、证据和报告，并提供用户验收界面。
 
-## 2. 核心数据流
+## 2. QEP 内部分层
 
-目标流程：
+- **Presentation/API**：项目、需求、代码变更、验证任务、Run、报告和人工决策 API。
+- **Application**：需求确认、快照创建、Diff 解析与固化、任务创建、调度、事件接收和验收流程。
+- **Domain**：Project、Requirement、RequirementSnapshot、CodeChange、VerificationTask、VerificationRun、Evidence、VerificationReport、HumanDecision。
+- **Infrastructure**：PostgreSQL、GitHub 客户端、文件/对象存储、任务 Inbox/传输适配器和执行引擎适配器。
 
-`RequirementSnapshot + CommitDiff → QEP VerificationTask → qe-monitor → Claude Code → Evidence + AcceptanceReport → QEP`
+领域层不依赖 Claude、SDK、模型供应商或本地执行环境。
 
-当前实现流程仍以 `acceptance_prompt` 任务快照为输入，通过 qe-monitor 交接并回收外部执行报告。需求快照与 Diff 自动绑定是目标能力，尚未完整实现。
+## 3. 执行引擎边界
 
-## 3. 核心组件与职责
+qe-monitor 是 QEP 内部执行引擎组件，不是独立产品。QEP 定义任务 Schema、事件 Schema、报告 Schema、状态机和版本兼容规则；qe-monitor 只实现消费、校验、仓库准备、隔离、外部执行器调用、事件与报告回传。
 
-### QEP 平台
+Claude Code 的固定执行模板由执行器侧维护。QEP 传递完整需求快照与 Diff 上下文，不要求用户编写 prompt。执行器输出必须经过 QEP 的身份、Schema、摘要和证据校验。
 
-负责：
-- 管理项目、仓库身份和需求/验收标准；
-- 创建独立测试任务并保存任务输入快照；
-- 绑定目标仓库、基线和完整 Commit SHA；
-- 通过既定交接协议向 qe-monitor 发送任务；
-- 接收任务状态、报告和证据引用；
-- 保存任务生命周期、报告和人工接受决定。
+## 4. 核心数据流
 
-QEP 的任务管理和报告处理不等于平台内部运行了模型或 Agent。
+1. 用户确认一个 Requirement 版本。
+2. QEP 创建不可变 RequirementSnapshot。
+3. 用户选择一次代码变更；QEP 校验仓库和完整 base/target SHA，获取并固化 Diff。
+4. QEP 创建 VerificationTask，绑定两个不可变输入。
+5. QEP 通过版本化协议派发任务。
+6. qe-monitor 消费任务，校验快照，准备精确目标 SHA 的隔离工作区。
+7. Claude Code 分析需求和 Diff，自主推导验证范围、执行检查并产出证据和报告。
+8. qe-monitor 回传 Run 事件、证据和报告。
+9. QEP 校验并持久化结果，用户作出最终决定。
 
-### qe-monitor 集成服务
+## 5. 持久化与可靠性
 
-负责消费 QEP 发出的任务，准备指定仓库和隔离执行环境，调用/衔接外部 Claude Code 测试执行流程，并将任务状态、执行结果和报告回传 QEP。其实际任务协议、目录、状态和报告字段以 [交接部署文档](../development/CLAUDE_TASK_INBOX_DEPLOYMENT.md) 与当前实现为准。
+PostgreSQL 保存全部正式业务实体和状态；大型证据内容存储于受控 Artifact Store。任务输入快照、Diff、Run 事件、报告和证据引用具备摘要及不可变约束。重试创建新 Run。外部事件按 task_id、run_id 和单调序列号幂等接收。
 
-### 外部测试执行器：Claude Code
+## 6. 扩展点
 
-负责：
-- 阅读任务输入和验收标准；
-- 分析指定 Commit Diff 的变更影响；
-- 推导测试范围和验证方法；
-- 在授权环境中执行允许的检查；
-- 收集原始执行证据；
-- 生成结构化验收报告。
-
-Claude Code 是外部执行工具。其模型、SDK、工具权限和运行时由 qe-monitor/执行环境配置，不属于 QEP 内置能力。
-
-### GitHub Actions
-
-负责可重复、确定性的单元、集成、回归、静态检查、Lint、类型和编译检查。Claude Code 的独立验收用于补充 CI 难以可靠覆盖的复杂运行时行为、真实环境集成和需要独立判断的事项。
-
-### 执行环境与隔离
-
-外部执行环境为 Claude Code 提供受限工作区、凭据和运行时能力。默认只读源代码；需要写入的内容仅限明确授权的临时工作区和测试产物。不得触碰稳定部署、共享数据库或其他仓库工作区。
-
-### 证据与报告
-
-QEP 保存任务、报告、证据元数据及其关联关系。命令执行事实来自外部执行环境的返回值和原始输出；平台负责校验报告结构、任务身份和证据完整性。报告结论必须能够追溯到原始证据。
-
-## 4. 权威边界
-
-| 内容 | 权威来源 |
-|---|---|
-| 已确认需求与验收标准 | QEP 版本化需求记录（目标能力） |
-| 代码身份 | Git 仓库和完整 Commit SHA |
-| 变更范围 | 对指定基线与目标 SHA 计算的 Diff |
-| 任务状态 | QEP 持久化任务记录及已校验的外部状态事件 |
-| 命令执行事实 | 外部执行环境返回值及原始输出 |
-| 测试结果 | 实际测试结果与确定性解析 |
-| 验收分析 | Claude Code 对输入、标准和证据的解释 |
-| 最终接受/发布决定 | 人 |
-
-外部执行器的文字结论不能覆盖执行器事实，也不能把缺少证据的标准标记为通过。
-
-## 5. 当前实现与目标差距
-
-当前已具备：
-- qe-monitor 通过独立协作仓库/任务 Inbox 传递任务并回传报告；
-- Claude Code 可对指定 Commit SHA 执行独立验收；
-- 仓库已有 CI 与本地独立验证分工；
-- QEP 已有独立验收任务/报告的部分 API、持久化和文件交接实现。
-
-当前任务协议仍使用人工提供的 `acceptance_prompt`。目标流程需要将任务输入演进为已确认需求/验收标准快照与 Diff 的自动绑定，由 QEP 生成稳定的执行上下文并交给外部执行器。协议演进必须保留当前 qe-monitor 兼容性，不能在新协议和迁移完成前擅自删除现有字段。
-
-## 6. 架构原则
-
-- QEP 保持任务与结果管理平台的职责，不内置通用模型/Agent 运行时。
-- 复用现有 qe-monitor 和 Claude Code 外部执行流程，不为抽象而拆分服务。
-- 不建设自研聊天 UI；研发操作入口可链接到外部 ChatGPT。
-- 不引入多角色 Agent 编排。
-- 不把外部执行器生成的临时测试计划自动沉淀为永久测试资产。
-- PostgreSQL 保存正式业务记录；文件存储保存大型证据字节。
-- 先实现并验证独立测试闭环，再根据真实需求决定是否扩展平台能力。
-
-## 7. 安全与可靠性
-
-- 精确 SHA、需求版本快照和 Diff 摘要不可变。
-- 仓库内容、Diff、Issue 文本和外部执行器输出均视为不可信输入。
-- 凭据不进入提示词、报告或普通日志。
-- 外部任务执行使用最小权限和隔离环境。
-- 状态更新具备幂等性；重试产生独立 attempt，不覆盖历史证据。
-- 超时、取消、崩溃恢复和部分产物均需明确状态。
-- 稳定环境与被测工作区分离；禁止未经授权的破坏性操作。
+扩展仅通过明确的领域接口实现：RepositoryProvider、DiffProvider、ExecutionEngine、ArtifactStore、EvidenceParser 和 CI Result Adapter。新增实现必须复用同一任务和报告模型，不得引入平行业务协议或独立执行引擎产品规划。
