@@ -1,8 +1,8 @@
 import pytest
 from sqlalchemy import delete
 
-from api_discovery.persistence import create_database_engine
-from api_discovery.persistence.metadata import (
+from qep.persistence import create_database_engine
+from qep.persistence.metadata import (
     human_decisions, projects, requirement_versions, requirements,
     verification_dispatch_outbox, verification_evidence, verification_reports,
     verification_runs, verification_task_events, verification_tasks,

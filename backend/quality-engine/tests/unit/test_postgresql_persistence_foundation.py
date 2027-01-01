@@ -1,4 +1,4 @@
-from api_discovery.persistence.metadata import metadata
+from qep.persistence.metadata import metadata
 
 
 def test_metadata_contains_only_the_qep_verification_domain():

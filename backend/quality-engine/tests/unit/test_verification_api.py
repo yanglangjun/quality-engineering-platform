@@ -8,8 +8,8 @@ from uuid import uuid4
 
 import pytest
 
-from api_discovery.projects import ProjectRegistry
-from api_discovery.web.server import (
+from qep.projects import ProjectRegistry
+from qep.web.server import (
     TaskInboxConfigurationError, TaskRecordCorruptError, collaboration_inbox_path,
     create_handler, read_task_events, read_task_report, read_task_snapshot,
     validate_task_repository_url,
@@ -69,7 +69,7 @@ def test_inbox_requires_explicit_absolute_path(tmp_path, monkeypatch):
     "http://github.com/owner/repo",
 ])
 def test_repository_url_rejects_unsafe_values(url):
-    from api_discovery.projects import ProjectError
+    from qep.projects import ProjectError
     with pytest.raises(ProjectError):
         validate_task_repository_url(url)
 

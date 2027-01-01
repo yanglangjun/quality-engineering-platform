@@ -18,10 +18,10 @@ dependencies = [
 dev = ["pytest>=8.0"]
 
 [project.scripts]
-qep-web = "api_discovery.web.server:main"
+qep-web = "qep.web.server:main"
 
 [tool.setuptools.package-data]
-"api_discovery.web" = ["static/*.html"]
+"qep.web" = ["static/*.html"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

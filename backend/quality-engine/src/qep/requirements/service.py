@@ -9,7 +9,7 @@ from uuid import uuid4
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from api_discovery.persistence.metadata import requirements, requirement_versions
+from qep.persistence.metadata import requirements, requirement_versions
 
 
 class RequirementError(ValueError):

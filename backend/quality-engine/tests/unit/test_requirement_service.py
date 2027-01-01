@@ -1,5 +1,5 @@
-from api_discovery.projects import ProjectRegistry
-from api_discovery.requirements import RequirementNotFoundError, RequirementService
+from qep.projects import ProjectRegistry
+from qep.requirements import RequirementNotFoundError, RequirementService
 
 
 def test_requirement_version_requires_confirmation_and_is_immutable(postgres_engine, tmp_path):

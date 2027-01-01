@@ -5,9 +5,9 @@ from uuid import uuid4
 
 import pytest
 
-from api_discovery.projects import ProjectRegistry
-from api_discovery.requirements import RequirementService
-from api_discovery.verification import VerificationTaskConflictError, VerificationTaskService
+from qep.projects import ProjectRegistry
+from qep.requirements import RequirementService
+from qep.verification import VerificationTaskConflictError, VerificationTaskService
 
 
 def canonical(value):

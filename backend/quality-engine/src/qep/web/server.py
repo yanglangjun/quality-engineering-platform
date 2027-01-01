@@ -12,9 +12,9 @@ from hashlib import sha256
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
-from api_discovery.projects import ProjectError, ProjectNotFoundError, ProjectRegistry
-from api_discovery.requirements import RequirementError, RequirementNotFoundError, RequirementService
-from api_discovery.verification import (
+from qep.projects import ProjectError, ProjectNotFoundError, ProjectRegistry
+from qep.requirements import RequirementError, RequirementNotFoundError, RequirementService
+from qep.verification import (
     CodeChangeError, VerificationTaskError, VerificationTaskNotFoundError,
     VerificationTaskService, build_code_change,
 )
@@ -507,7 +507,7 @@ def main():
     storage_root.mkdir(parents=True, exist_ok=True)
     engine = None
     try:
-        from api_discovery.persistence import check_database, create_database_engine
+        from qep.persistence import check_database, create_database_engine
         engine = create_database_engine()
         check_database(engine)
         if not inspect(engine).has_table("verification_tasks"):

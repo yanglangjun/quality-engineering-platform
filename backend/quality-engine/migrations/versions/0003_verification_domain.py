@@ -1,15 +1,15 @@
 """Create QEP verification task, run, evidence and decision records.
 
-Revision ID: 0004_verification_domain
-Revises: 0003_requirements
+Revision ID: 0003_verification_domain
+Revises: 0002_requirements
 Create Date: 2027-01-01
 """
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision = "0004_verification_domain"
-down_revision = "0003_requirements"
+revision = "0003_verification_domain"
+down_revision = "0002_requirements"
 branch_labels = None
 depends_on = None
 

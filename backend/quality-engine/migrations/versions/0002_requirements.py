@@ -1,6 +1,6 @@
 """Create versioned requirements and immutable confirmation state.
 
-Revision ID: 0003_requirements
+Revision ID: 0002_requirements
 Revises: 0002_p1_vertical_slice
 Create Date: 2027-01-01
 """
@@ -8,8 +8,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision = "0003_requirements"
-down_revision = "0002_p1_vertical_slice"
+revision = "0002_requirements"
+down_revision = "0001_projects"
 branch_labels = None
 depends_on = None
 

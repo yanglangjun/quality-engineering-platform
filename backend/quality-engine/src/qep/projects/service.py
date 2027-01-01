@@ -10,8 +10,8 @@ from uuid import uuid4
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from api_discovery.persistence import create_database_engine
-from api_discovery.persistence.metadata import projects as projects_table
+from qep.persistence import create_database_engine
+from qep.persistence.metadata import projects as projects_table
 
 
 class ProjectError(ValueError):

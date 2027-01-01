@@ -9,7 +9,7 @@ from uuid import uuid4
 from sqlalchemy import insert, select, update, func
 from sqlalchemy.exc import IntegrityError
 
-from api_discovery.persistence.metadata import (
+from qep.persistence.metadata import (
     human_decisions, requirement_versions, verification_dispatch_outbox,
     verification_evidence, verification_reports, verification_runs,
     verification_task_events, verification_tasks,
