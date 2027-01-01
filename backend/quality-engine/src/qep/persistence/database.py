@@ -21,7 +21,7 @@ class DatabaseConfigurationError(ValueError):
 def resolve_database_url(database_url: str | URL | None = None) -> URL:
     """Resolve and validate the configured PostgreSQL URL.
 
-    The production persistence boundary intentionally rejects SQLite URLs so
+    The persistence boundary accepts PostgreSQL URLs only, ensuring that
     a missing PostgreSQL configuration cannot silently fall back to a local DB.
     """
 
