@@ -1,3 +1,5 @@
+import subprocess
+
 from qep.projects import ProjectRegistry
 from qep.requirements import RequirementNotFoundError, RequirementService
 

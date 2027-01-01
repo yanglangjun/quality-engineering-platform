@@ -1,7 +1,7 @@
 """Create versioned requirements and immutable confirmation state.
 
 Revision ID: 0002_requirements
-Revises: 0002_p1_vertical_slice
+Revises: 0001_projects
 Create Date: 2027-01-01
 """
 from alembic import op
