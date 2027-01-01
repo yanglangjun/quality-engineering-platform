@@ -33,5 +33,5 @@ GitHub Actions runs deterministic tests and static checks. Claude Code performs 
 
 - Add an Alembic migration for every schema change.
 - Test PostgreSQL constraints, JSONB behavior, transactions, concurrency, and migration upgrades.
-- Do not use SQLite as a substitute for PostgreSQL integration semantics.
+- Use PostgreSQL for persistence integration checks in every environment.
 - Avoid destructive database operations on stable environments.
