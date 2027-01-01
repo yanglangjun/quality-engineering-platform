@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from api_discovery.verification import (
-    IndependentVerificationRecord, JsonIndependentVerificationRepository,
+    VerificationTaskRecord, JsonVerificationTaskRepository,
     VerificationRecordConflictError,
 )
 
@@ -52,7 +52,7 @@ def report():
 
 
 def test_task_sync_persists_immutable_requirement_and_diff_snapshots(tmp_path):
-    repo = JsonIndependentVerificationRepository(tmp_path)
+    repo = JsonVerificationTaskRepository(tmp_path)
     created = repo.sync_task(task(), [], None)
     assert created.task_status == "queued"
     assert created.verdict is None
@@ -71,7 +71,7 @@ def test_task_sync_persists_immutable_requirement_and_diff_snapshots(tmp_path):
 
 
 def test_task_sync_is_idempotent_and_rejects_changed_snapshot_or_event_history(tmp_path):
-    repo = JsonIndependentVerificationRepository(tmp_path)
+    repo = JsonVerificationTaskRepository(tmp_path)
     repo.sync_task(task(), [], None)
     item = event("running")
     first = repo.sync_task(task(), [item], None)
@@ -86,7 +86,7 @@ def test_task_sync_is_idempotent_and_rejects_changed_snapshot_or_event_history(t
 
 
 def test_human_decisions_are_append_only_and_require_notes_for_negative_outcomes(tmp_path):
-    repo = JsonIndependentVerificationRepository(tmp_path)
+    repo = JsonVerificationTaskRepository(tmp_path)
     repo.sync_task(task(), [event()], report())
     with pytest.raises(ValueError, match="require a note"):
         repo.append_decision(TASK_ID, decision="rejected", actor="reviewer", note="")
@@ -102,14 +102,14 @@ def test_human_decisions_are_append_only_and_require_notes_for_negative_outcomes
 def test_record_rejects_invalid_commit_identity_and_verdict():
     value = task()
     with pytest.raises(ValueError, match="base_commit_sha"):
-        IndependentVerificationRecord(
+        VerificationTaskRecord(
             verification_id=TASK_ID, task_id=TASK_ID, project_id=value["project_id"],
             repository_url=value["repository_url"], base_commit_sha="bad",
             target_commit_sha=value["target_commit_sha"], requirement_snapshot=value["requirement_snapshot"],
             code_change=value["code_change"], task_sha256=value["task_sha256"],
             created_at=NOW, updated_at=NOW,
         )
-    valid = IndependentVerificationRecord(
+    valid = VerificationTaskRecord(
         verification_id=TASK_ID, task_id=TASK_ID, project_id=value["project_id"],
         repository_url=value["repository_url"], base_commit_sha=value["base_commit_sha"],
         target_commit_sha=value["target_commit_sha"], requirement_snapshot=value["requirement_snapshot"],
@@ -121,7 +121,7 @@ def test_record_rejects_invalid_commit_identity_and_verdict():
 
 
 def test_repository_detects_corrupt_record(tmp_path):
-    repo = JsonIndependentVerificationRepository(tmp_path)
+    repo = JsonVerificationTaskRepository(tmp_path)
     repo.sync_task(task(), [], None)
     path = repo.records / (TASK_ID + ".json")
     path.write_text("{", encoding="utf-8")

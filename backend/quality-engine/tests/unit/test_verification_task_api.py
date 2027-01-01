@@ -7,7 +7,7 @@ from threading import Thread
 from urllib.request import Request, urlopen
 
 from api_discovery.projects import ProjectRegistry
-from api_discovery.verification import JsonIndependentVerificationRepository
+from api_discovery.verification import JsonVerificationTaskRepository
 from api_discovery.web.server import create_handler
 
 
@@ -47,7 +47,7 @@ def test_project_scoped_verification_task_history_and_human_decision(tmp_path):
     registry = ProjectRegistry(tmp_path / "state" / "registry.sqlite3", [tmp_path])
     project = registry.register(name="Demo", path=str(workspace))
     task = _task(project["id"])
-    records = JsonIndependentVerificationRepository(tmp_path / "state" / "verification-records")
+    records = JsonVerificationTaskRepository(tmp_path / "state" / "verification-records")
     event = {"schema_version": 1, "event_id": "d" * 32, "task_id": task["task_id"],
              "status": "completed", "occurred_at": task["created_at"],
              "details": {"execution_status": "completed", "test_verdict": "PASS"}}

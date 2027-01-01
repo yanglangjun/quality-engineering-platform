@@ -24,7 +24,7 @@ from api_discovery.test_assets import (TestAssetConflictError, TestAssetNotFound
 from api_discovery.verification import (
     JsonExecutionTaskRepository, ExecutionTaskNotFound, ExecutionTaskError,
     ExecutionTaskConflict, DurableRegressionExecutionService, JsonVerificationRepository,
-    JsonIndependentVerificationRepository, VerificationRecordNotFoundError, VerificationRecordConflictError,
+    JsonVerificationTaskRepository, VerificationRecordNotFoundError, VerificationRecordConflictError,
     VerificationRunService,
 )
 from api_discovery.verification.models import record_to_dict
@@ -214,7 +214,7 @@ def resolve_project_for_repository(registry, repository_url):
     return matches[0] if len(matches) == 1 else None
 
 
-def independent_verification_payload(record):
+def verification_task_payload(record):
     value = asdict(record)
     value["created_at"] = record.created_at.isoformat()
     value["updated_at"] = record.updated_at.isoformat()
@@ -290,7 +290,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     execution_task_root = Path(os.environ.get("QE_EXECUTION_TASK_ROOT", registry.database.parent / "execution-tasks"))
     execution_tasks = JsonExecutionTaskRepository(execution_task_root)
     verification_record_root = Path(os.environ.get("QE_VERIFICATION_RECORD_ROOT", registry.database.parent / "verification-records"))
-    independent_verifications = JsonIndependentVerificationRepository(verification_record_root)
+    verification_tasks = JsonVerificationTaskRepository(verification_record_root)
     requirements = RequirementService(registry.engine) if getattr(registry, "engine", None) is not None else None
     verification_records = JsonVerificationRepository(verification_record_root)
     verification_artifact_root = Path(os.environ.get(
@@ -695,16 +695,16 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                 try:
                     registry.get(project_id)
                     if verification_id:
-                        record = independent_verifications.load(verification_id)
+                        record = verification_tasks.load(verification_id)
                         if record.project_id != project_id:
-                            self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                            self.error(404, "verification_task_not_found", "Verification task was not found")
                             return
-                        self.send_json(200, {"task": independent_verification_payload(record)})
+                        self.send_json(200, {"task": verification_task_payload(record)})
                     else:
                         project = registry.get(project_id)
-                        sync_warnings = sync_project_task_records(registry, project_id, project.get("repository_url"), independent_verifications)
+                        sync_warnings = sync_project_task_records(registry, project_id, project.get("repository_url"), verification_tasks)
                         query = parse_qs(parsed_path.query)
-                        records = independent_verifications.list_for_project(project_id, limit=100)
+                        records = verification_tasks.list_for_project(project_id, limit=100)
                         commit_filter = query.get("commit_sha", [""])[0].lower()
                         verdict_filter = query.get("verdict", [""])[0].upper()
                         decision_filter = query.get("decision", [""])[0].lower()
@@ -712,16 +712,16 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                                    if (not commit_filter or item.target_commit_sha.startswith(commit_filter))
                                    and (not verdict_filter or item.verdict == verdict_filter)
                                    and (not decision_filter or item.human_decision == decision_filter)]
-                        self.send_json(200, {"tasks": [independent_verification_payload(item) for item in records],
+                        self.send_json(200, {"tasks": [verification_task_payload(item) for item in records],
                                              "sync_warnings": sync_warnings})
                 except ProjectNotFoundError:
                     self.error(404, "project_not_found", "Project was not found")
                 except VerificationRecordNotFoundError:
-                    self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                    self.error(404, "verification_task_not_found", "Verification task was not found")
                 except VerificationRecordConflictError as exc:
-                    self.error(409, "independent_verification_conflict", str(exc))
+                    self.error(409, "verification_task_conflict", str(exc))
                 except ValueError as exc:
-                    self.error(500, "independent_verification_corrupt", str(exc))
+                    self.error(500, "verification_task_corrupt", str(exc))
                 return
             task_match = re.fullmatch(r"/api/verification-tasks/([a-f0-9]{32})", path)
             if task_match:
@@ -738,10 +738,10 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     record = None
                     if task is not None:
                         project_id = resolve_project_for_repository(registry, task["repository_url"])
-                        record = independent_verifications.sync_task(task, events, report, project_id=project_id)
+                        record = verification_tasks.sync_task(task, events, report, project_id=project_id)
                     else:
                         try:
-                            record = independent_verifications.load(task_id)
+                            record = verification_tasks.load(task_id)
                         except VerificationRecordNotFoundError:
                             pass
                     latest = events[-1] if events else None
@@ -754,7 +754,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                                          "project_id": record.project_id if record else None})
                 except TaskInboxConfigurationError as exc:
                     if record_created:
-                        independent_verifications.delete(task_id)
+                        verification_tasks.delete(task_id)
                     self.error(503, "task_inbox_misconfigured", str(exc))
                 except PermissionError:
                     self.error(503, "task_inbox_unavailable", "The shared collaboration task inbox is not readable")
@@ -849,26 +849,26 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     self.require_same_origin_json()
                     data = self.read_body()
                     registry.get(project_id)
-                    record = independent_verifications.load(verification_id)
+                    record = verification_tasks.load(verification_id)
                     if record.project_id != project_id:
-                        self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                        self.error(404, "verification_task_not_found", "Verification task was not found")
                         return
                     decision = str(data.get("decision", "")).strip().lower()
                     note = data.get("note", "")
                     if decision not in {"accepted", "rejected", "accepted_with_follow_up"} or not isinstance(note, str):
                         raise ProjectError("decision or note is invalid")
-                    updated = independent_verifications.append_decision(
+                    updated = verification_tasks.append_decision(
                         verification_id, decision=decision, actor="local-user", note=note
                     )
-                    self.send_json(201, {"task": independent_verification_payload(updated)})
+                    self.send_json(201, {"task": verification_task_payload(updated)})
                 except ProjectNotFoundError:
                     self.error(404, "project_not_found", "Project was not found")
                 except VerificationRecordNotFoundError:
-                    self.error(404, "independent_verification_not_found", "Independent verification was not found")
+                    self.error(404, "verification_task_not_found", "Verification task was not found")
                 except VerificationRecordConflictError as exc:
-                    self.error(409, "independent_verification_conflict", str(exc))
+                    self.error(409, "verification_task_conflict", str(exc))
                 except (ProjectError, ValueError) as exc:
-                    self.error(400, "invalid_independent_verification_decision", str(exc))
+                    self.error(400, "invalid_verification_task_decision", str(exc))
                 return
             requirement_create_match = re.fullmatch(r"/api/projects/([^/]+)/requirements", path)
             if requirement_create_match:
@@ -930,7 +930,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     inbox.mkdir(parents=True, exist_ok=True)
                     inbox = inbox.resolve(strict=True)
                     task_target = inbox / (task_id + ".json")
-                    independent_verifications.sync_task(task, [], None, project_id=project_id)
+                    verification_tasks.sync_task(task, [], None, project_id=project_id)
                     record_created = True
                     temporary = inbox / (task_id + ".json.tmp")
                     try:
@@ -962,11 +962,11 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     self.error(400, "invalid_verification_task", str(exc))
                 except FileExistsError:
                     if record_created:
-                        independent_verifications.delete(task_id)
+                        verification_tasks.delete(task_id)
                     self.error(409, "task_id_conflict", "A task with this ID already exists")
                 except OSError:
                     if record_created:
-                        independent_verifications.delete(task_id)
+                        verification_tasks.delete(task_id)
                     if task_target is not None:
                         try:
                             task_target.unlink()
@@ -975,7 +975,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
                     self.error(503, "task_inbox_unavailable", "The shared execution inbox is unavailable")
                 except Exception:
                     if record_created:
-                        independent_verifications.delete(task_id)
+                        verification_tasks.delete(task_id)
                     if task_target is not None:
                         try:
                             task_target.unlink()

@@ -33,7 +33,7 @@ def _parse_time(value: str, name: str) -> datetime:
 
 
 @dataclass(frozen=True, slots=True)
-class IndependentVerificationRecord:
+class VerificationTaskRecord:
     verification_id: str
     task_id: str
     project_id: str
@@ -125,7 +125,7 @@ class IndependentVerificationRecord:
         return self.human_decisions[-1]["decision"] if self.human_decisions else "pending"
 
 
-class JsonIndependentVerificationRepository:
+class JsonVerificationTaskRepository:
     """Atomic local persistence for verification records and append-only histories."""
 
     FORMAT_VERSION = 2
@@ -143,7 +143,7 @@ class JsonIndependentVerificationRepository:
             raise ValueError("verification task directory must not be a symlink")
         return self.records / (verification_id + ".json")
 
-    def _write(self, path: Path, record: IndependentVerificationRecord) -> None:
+    def _write(self, path: Path, record: VerificationTaskRecord) -> None:
         value = asdict(record)
         for key in ("created_at", "updated_at"):
             value[key] = value[key].isoformat()
@@ -169,7 +169,7 @@ class JsonIndependentVerificationRepository:
                 pass
             raise
 
-    def _decode(self, path: Path) -> IndependentVerificationRecord:
+    def _decode(self, path: Path) -> VerificationTaskRecord:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -184,12 +184,12 @@ class JsonIndependentVerificationRepository:
         value["updated_at"] = _parse_time(value["updated_at"], "updated_at")
         value["task_events"] = tuple(value.get("task_events", ()))
         value["human_decisions"] = tuple(value.get("human_decisions", ()))
-        record = IndependentVerificationRecord(**value)
+        record = VerificationTaskRecord(**value)
         if record.verification_id != path.stem:
             raise ValueError("verification task record identity mismatch")
         return record
 
-    def create(self, record: IndependentVerificationRecord) -> IndependentVerificationRecord:
+    def create(self, record: VerificationTaskRecord) -> VerificationTaskRecord:
         path = self._path(record.verification_id)
         with self._lock_repository._lock(path):
             if path.exists():
@@ -197,13 +197,13 @@ class JsonIndependentVerificationRepository:
             self._write(path, record)
         return record
 
-    def load(self, verification_id: str) -> IndependentVerificationRecord:
+    def load(self, verification_id: str) -> VerificationTaskRecord:
         path = self._path(verification_id)
         if not path.is_file():
             raise VerificationRecordNotFoundError("verification task was not found")
         return self._decode(path)
 
-    def list_for_project(self, project_id: str, *, limit: int = 100) -> tuple[IndependentVerificationRecord, ...]:
+    def list_for_project(self, project_id: str, *, limit: int = 100) -> tuple[VerificationTaskRecord, ...]:
         if not isinstance(project_id, str) or not project_id.strip():
             raise ValueError("project_id must not be empty")
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
@@ -215,7 +215,7 @@ class JsonIndependentVerificationRepository:
         return tuple(sorted(values, key=lambda item: (item.created_at, item.verification_id), reverse=True)[:limit])
 
     def sync_task(self, task: dict[str, Any], events: list[dict[str, Any]], report: dict[str, Any] | None,
-                  *, project_id: str | None = None) -> IndependentVerificationRecord:
+                  *, project_id: str | None = None) -> VerificationTaskRecord:
         task_id = task.get("task_id")
         path = self._path(task_id)
         with self._lock_repository._lock(path):
@@ -252,7 +252,7 @@ class JsonIndependentVerificationRepository:
             verdict = report.get("test_verdict", report.get("verdict")) if report else details.get("test_verdict")
             execution_status = report.get("execution_status") if report else details.get("execution_status")
             agent = report.get("agent", {}) if report else {}
-            record = IndependentVerificationRecord(
+            record = VerificationTaskRecord(
                 verification_id=task_id, task_id=task_id, project_id=task["project_id"],
                 repository_url=task["repository_url"], base_commit_sha=task["base_commit_sha"],
                 target_commit_sha=task["target_commit_sha"], requirement_snapshot=task["requirement_snapshot"],
@@ -264,7 +264,7 @@ class JsonIndependentVerificationRepository:
             self._write(path, record)
             return record
 
-    def append_decision(self, verification_id: str, *, decision: str, actor: str, note: str) -> IndependentVerificationRecord:
+    def append_decision(self, verification_id: str, *, decision: str, actor: str, note: str) -> VerificationTaskRecord:
         path = self._path(verification_id)
         with self._lock_repository._lock(path):
             if not path.is_file():
