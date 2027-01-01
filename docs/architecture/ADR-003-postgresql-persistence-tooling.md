@@ -14,4 +14,4 @@ Alembic manages schema changes. PostgreSQL integration tests validate constraint
 - Immutable snapshots and structured reports may use JSONB alongside indexed identity columns.
 - Large artifact bytes may be stored in a controlled artifact store with database metadata and SHA-256 integrity.
 - Task dispatch and event ingestion require transactional, idempotent persistence.
-- SQLite is not used as an alternate production store or as a substitute for PostgreSQL integration tests.
+- PostgreSQL is the only relational persistence implementation across all environments.

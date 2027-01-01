@@ -48,4 +48,4 @@ The database stores the artifact metadata and digest. A report must not rely on 
 
 ## Technology rules
 
-Use PostgreSQL JSONB for structured snapshots and report payloads where appropriate, relational columns for identities and queryable state, Alembic for schema evolution, and explicit transactions for multi-entity changes. SQLite is not a production or test substitute for PostgreSQL.
+Use PostgreSQL JSONB for structured snapshots and report payloads where appropriate, relational columns for identities and queryable state, Alembic for schema evolution, and explicit transactions for multi-entity changes. PostgreSQL is used consistently across development, integration tests, and production.

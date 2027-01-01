@@ -14,7 +14,7 @@ qe-monitor validates the task schema and all digests, fetches the exact commits,
 
 The task binds project_id, task_id, repository_url, base_commit_sha, target_commit_sha, requirement_snapshot, code_change, and task_sha256. The requirement and Diff snapshots are immutable.
 
-The task contains no user-authored acceptance_prompt, test plan, test scope, or test cases. Execution instructions are maintained internally by the execution adapter.
+The task contains the confirmed requirement snapshot and exact code change. Execution instructions are maintained internally by the execution adapter.
 
 ## Deployment invariants
 

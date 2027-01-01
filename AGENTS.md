@@ -1,6 +1,6 @@
 # 仓库协作规则
 
-本文件是所有参与者在本仓库工作的强制规则。产品范围以 [PRD](docs/PRD.md) 为准，通用人机协作规范见 [knowledge-base](knowledge-base/README.md)。
+本文件是所有参与者在本仓库工作的强制规则。产品范围以 [PRD](docs/PRD.md) 和 [产品规范](docs/PRODUCT_SPECIFICATION.md) 为准。
 
 ## 1. 角色边界
 
@@ -11,7 +11,7 @@
 
 ## 2. 产品范围
 
-当前唯一近期产品目标是 PRD 定义的 Claude 独立测试闭环。不要擅自扩展为完整质量管理平台。通用 AI/Vibecoding 方法论写入 `knowledge-base/`，不要混入产品架构。
+当前产品范围以 PRD 和产品规范定义的需求到验证闭环为准。不要擅自扩展为完整质量管理平台或引入与该闭环无关的通用能力。
 
 ## 3. 分支与提交
 
