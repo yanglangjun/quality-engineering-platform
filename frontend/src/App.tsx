@@ -12,7 +12,7 @@ type Revision = { sha: string; short_sha: string; message: string; author: strin
 type Finding = { severity: string; title: string; detail: string; file?: string };
 type Evidence = { file: string; detail: string };
 type VerificationTask = {
-  task_id: string; project_id: string; status: string; verdict?: string | null;
+  task_id: string; project_id: string; status: string; requested_attempt: number; verdict?: string | null;
   created_at: string; target_commit_sha: string; base_commit_sha: string;
   task_sha256: string; requirement_snapshot: Requirement; report?: {
     summary: string; verdict: string; findings: Finding[]; evidence: Evidence[];
@@ -174,6 +174,18 @@ export default function App() {
     });
   }
 
+  function retryTask() {
+    return perform(async () => {
+      if (!selectedTask) return;
+      const result = await api<{ task: VerificationTask }>(
+        `/api/projects/${projectId}/verification-tasks/${selectedTask.task_id}/retry`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      setSelectedTask(result.task);
+      await refreshProjectData(projectId);
+    });
+  }
+
   function decide(decision: "accepted" | "rejected" | "accepted_with_follow_up") {
     return perform(async () => {
       if (!selectedTask) return;
@@ -315,7 +327,12 @@ export default function App() {
                       </div>
                       <div className="decision-row">
                         <span>人工验收：<strong>{statusLabel(selectedTask.human_decision)}</strong></span>
-                        <div><button className="button secondary" disabled={busy || selectedTask.human_decision !== "pending"} onClick={() => decide("rejected")}>拒绝</button><button className="button secondary" disabled={busy || selectedTask.human_decision !== "pending"} onClick={() => decide("accepted_with_follow_up")}>接受并跟进</button><button className="button primary" disabled={busy || selectedTask.human_decision !== "pending"} onClick={() => decide("accepted")}>接受报告</button></div>
+                        <div>
+                          <button className="button secondary" disabled={busy || !["completed", "failed", "blocked", "cancelled"].includes(selectedTask.status)} onClick={retryTask}>重新验证 · 第 {selectedTask.requested_attempt + 1} 次</button>
+                          <button className="button secondary" disabled={busy || selectedTask.human_decision !== "pending"} onClick={() => decide("rejected")}>拒绝</button>
+                          <button className="button secondary" disabled={busy || selectedTask.human_decision !== "pending"} onClick={() => decide("accepted_with_follow_up")}>接受并跟进</button>
+                          <button className="button primary" disabled={busy || selectedTask.human_decision !== "pending"} onClick={() => decide("accepted")}>接受报告</button>
+                        </div>
                       </div>
                     </>
                   ) : <p className="empty-state">任务尚未生成验证报告。可刷新查看最新执行状态。</p>}
