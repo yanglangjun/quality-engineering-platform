@@ -260,3 +260,43 @@ execution_task_events = Table(
 )
 
 Index("ix_execution_task_events_task_sequence", execution_task_events.c.task_id, execution_task_events.c.sequence_number)
+
+
+requirements = Table(
+    "requirements",
+    metadata,
+    Column("project_id", String(36), ForeignKey("projects.project_id", ondelete="RESTRICT"), primary_key=True),
+    Column("requirement_id", String(36), primary_key=True),
+    Column("latest_version", Integer, nullable=False, server_default="1"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("latest_version > 0", name="requirement_latest_version_positive"),
+)
+
+requirement_versions = Table(
+    "requirement_versions",
+    metadata,
+    Column("project_id", String(36), nullable=False),
+    Column("requirement_id", String(36), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("title", String(240), nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("acceptance_criteria", JSONB, nullable=False),
+    Column("content_sha256", String(64), nullable=False),
+    Column("status", String(24), nullable=False, server_default="draft"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("confirmed_at", DateTime(timezone=True)),
+    PrimaryKeyConstraint("project_id", "requirement_id", "version", name="pk_requirement_versions"),
+    ForeignKeyConstraint(
+        ["project_id", "requirement_id"],
+        ["requirements.project_id", "requirements.requirement_id"],
+        name="fk_requirement_versions_requirement",
+        ondelete="RESTRICT",
+    ),
+    CheckConstraint("version > 0", name="requirement_version_positive"),
+    CheckConstraint("status IN ('draft', 'confirmed')", name="requirement_version_status"),
+    CheckConstraint("length(content_sha256) = 64", name="requirement_content_digest_length"),
+)
+
+Index("ix_requirement_versions_project_status", requirement_versions.c.project_id,
+      requirement_versions.c.status, requirement_versions.c.created_at)
