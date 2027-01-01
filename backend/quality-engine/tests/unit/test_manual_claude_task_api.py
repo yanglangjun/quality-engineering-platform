@@ -22,6 +22,16 @@ def _git(path, *args):
                           capture_output=True, text=True).stdout.strip()
 
 
+def _write_run_event(root, task_id, run_id, status="completed"):
+    events = root / "events"
+    events.mkdir(parents=True, exist_ok=True)
+    event = {"schema_version": 2, "event_id": uuid4().hex, "task_id": task_id,
+             "run_id": run_id, "sequence": 1, "status": status,
+             "occurred_at": "2027-01-01T00:00:00Z", "details": {}}
+    (events / (task_id + ".jsonl")).write_text(json.dumps(event) + "\\n", encoding="utf-8")
+    return event
+
+
 def test_inbox_requires_explicit_absolute_non_empty_path(tmp_path, monkeypatch):
     monkeypatch.setenv("QE_COLLABORATION_TASK_INBOX", str(tmp_path / "inbox"))
     assert collaboration_inbox_path(type("Registry", (), {"database": tmp_path / "db.sqlite3"})()) == (tmp_path / "inbox")
@@ -56,9 +66,11 @@ def test_event_stream_rejects_non_object_and_contract_mismatch(tmp_path):
 
 def test_report_rejects_invalid_verdict(tmp_path):
     task_id = "a" * 32
-    path = tmp_path / "reports" / (task_id + ".json")
-    path.parent.mkdir()
-    base = {"task_id": task_id, "execution_status": "completed", "verdict": "PASS",
+    run_id = "c" * 32
+    path = tmp_path / "reports" / task_id / (run_id + ".json")
+    path.parent.mkdir(parents=True)
+    _write_run_event(tmp_path, task_id, run_id)
+    base = {"task_id": task_id, "run_id": run_id, "execution_status": "completed", "verdict": "PASS",
             "summary": "ok", "findings": [], "evidence": [], "agent": {"model": "test"}}
     path.write_text(json.dumps(base), encoding="utf-8")
     assert read_task_report(tmp_path, task_id) == base
@@ -72,7 +84,7 @@ def test_report_preserves_bounded_diagnostics(tmp_path):
     task_id = "d" * 32
     path = tmp_path / "reports" / (task_id + ".json")
     path.parent.mkdir()
-    base = {"task_id": task_id, "execution_status": "failed", "verdict": "INCONCLUSIVE",
+    base = {"task_id": task_id, "run_id": run_id, "execution_status": "failed", "verdict": "INCONCLUSIVE",
             "summary": "Agent response was not valid JSON.", "findings": [], "evidence": [],
             "agent": {"model": "deepseek-flash"},
             "agent_diagnostics": {"schema_version": 1, "stage": "structured_output_validation",
@@ -168,19 +180,22 @@ def test_confirmed_requirement_and_diff_create_immutable_verification_task(app, 
     assert json.loads(record_path.read_text(encoding="utf-8"))["record"]["task_sha256"] == stored["task_sha256"]
     with urlopen(base + "/api/verification-tasks/" + task_id) as response:
         assert json.loads(response.read())["status"] == "queued"
-    event = {"schema_version": 1, "event_id": uuid4().hex, "task_id": task_id,
-             "status": "completed", "occurred_at": "2027-01-01T00:00:00Z",
+    run_id = uuid4().hex
+    event = {"schema_version": 2, "event_id": uuid4().hex, "task_id": task_id,
+             "run_id": run_id, "sequence": 1, "status": "completed",
+             "occurred_at": "2027-01-01T00:00:00Z",
              "details": {"execution_status": "completed", "test_verdict": "PASS"}}
     (inbox / "events").mkdir()
     (inbox / "events" / (task_id + ".jsonl")).write_text(json.dumps(event) + "\n", encoding="utf-8")
-    report = {"task_id": task_id, "project_id": project["id"], "repository_url": stored["repository_url"],
+    report = {"task_id": task_id, "run_id": run_id, "project_id": project["id"], "repository_url": stored["repository_url"],
         "base_commit_sha": base_sha, "target_commit_sha": target_sha, "task_sha256": stored["task_sha256"],
         "requirement_snapshot_sha256": stored["requirement_snapshot"]["content_sha256"],
         "diff_sha256": stored["code_change"]["diff_sha256"], "execution_status": "completed",
         "test_verdict": "PASS", "verdict": "PASS", "summary": "verified", "findings": [],
         "evidence": [], "agent": {"model": "test"}}
-    (inbox / "reports").mkdir()
-    (inbox / "reports" / (task_id + ".json")).write_text(json.dumps(report), encoding="utf-8")
+    report_dir = inbox / "reports" / task_id
+    report_dir.mkdir(parents=True)
+    (report_dir / (run_id + ".json")).write_text(json.dumps(report), encoding="utf-8")
     with urlopen(base + "/api/verification-tasks/" + task_id) as response:
         state = json.loads(response.read())
     assert state["status"] == "completed"
