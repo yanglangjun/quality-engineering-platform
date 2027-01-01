@@ -291,7 +291,7 @@ def create_handler(registry, quality_assets=None, risk_analysis=None):
     execution_tasks = JsonExecutionTaskRepository(execution_task_root)
     verification_record_root = Path(os.environ.get("QE_VERIFICATION_RECORD_ROOT", registry.database.parent / "verification-records"))
     independent_verifications = JsonIndependentVerificationRepository(verification_record_root)
-    requirements = RequirementService(registry.engine)
+    requirements = RequirementService(registry.engine) if getattr(registry, "engine", None) is not None else None
     verification_records = JsonVerificationRepository(verification_record_root)
     verification_artifact_root = Path(os.environ.get(
         "QE_VERIFICATION_ARTIFACT_ROOT",
